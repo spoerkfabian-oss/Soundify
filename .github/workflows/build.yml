@@ -25,7 +25,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6 # older ones cannot read this repository (SHA-256 commits)
         with:
           persist-credentials: false
       - name: Install toolchain (from rust-toolchain.toml)
@@ -68,7 +68,7 @@ jobs:
     # An older system, so that the program also runs on older systems.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6 # older ones cannot read this repository (SHA-256 commits)
         with:
           persist-credentials: false
       - name: Install system libraries
