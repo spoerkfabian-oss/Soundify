@@ -1004,3 +1004,42 @@ fn the_drive_has_little_aliasing() {
         }
     }
 }
+
+#[test]
+fn the_filter_and_fm_do_not_delay_the_sound() {
+    // A tone that comes late starts when its envelope is already open: a step.
+    let start = |mut p: Patch| {
+        p.oscillators[0].position = 0.0;
+        p.oscillators[0].unison = 2;
+        p.amp_envelope.attack = 0.001;
+        let mut e = engine(p);
+        e.note_on(48, 1.0);
+        largest_step(&render(&mut e, 200).0)
+    };
+    let mut p = filtered("Low 12", 20_000.0, 0.0);
+    let with = start(p);
+    p.filter.enabled = false;
+    let without = start(p);
+    assert!(with < without + 0.015, "{with}, without {without}");
+    p.oscillators[0].warp = WarpMode::Fm;
+    let fm = start(p);
+    assert!(fm < without + 0.015, "{fm}, without {without}");
+}
+
+#[test]
+fn filtered_and_unfiltered_sources_stay_together() {
+    let mut p = filtered("Low 12", 20_000.0, 0.0);
+    p.oscillators[0].position = 0.0;
+    p.oscillators[1] = p.oscillators[0];
+    let level = |p: Patch| {
+        let mut e = engine(p);
+        e.note_on(96, 1.0);
+        render(&mut e, 4_800);
+        peak(&render(&mut e, 4_800).0)
+    };
+    p.filter.sources = [true, false, false, false];
+    let one = level(p);
+    p.filter.sources = [false; 4];
+    let both_past = level(p);
+    assert!(one > 0.9 * both_past, "{one}, not {both_past}");
+}

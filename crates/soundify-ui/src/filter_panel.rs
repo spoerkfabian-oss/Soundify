@@ -4,7 +4,7 @@ use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stro
 use soundify_dsp::{filter_gain, FilterSettings, FILTER_SOURCES, FILTER_TYPES};
 use soundify_model::{patch, ParamAccess, ParamId};
 
-use crate::knob::knob;
+use crate::knob::{knob, respond};
 use crate::theme;
 
 const KNOBS: [ParamId; 4] = [
@@ -103,18 +103,10 @@ fn source_button(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, color: Colo
 
 /// Draws the curve; dragging sideways moves the cutoff.
 fn curve(ui: &mut Ui, params: &dyn ParamAccess, size: Vec2, accent: Color32) {
-    let (rect, response) = ui.allocate_exact_size(size, Sense::drag());
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let cutoff = ParamId::FILTER_CUTOFF;
-    if response.drag_started() {
-        params.begin(cutoff);
-    }
-    if response.dragged() {
-        let moved = response.drag_delta().x / rect.width();
-        params.set(cutoff, (params.get(cutoff) + moved).clamp(0.0, 1.0));
-    }
-    if response.drag_stopped() {
-        params.end(cutoff);
-    }
+    let movement = response.drag_delta().x / rect.width();
+    respond(ui, &response, params, cutoff, movement);
     let settings = patch(|id| params.get(id)).filter;
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 4.0, theme::WELL);
@@ -129,7 +121,8 @@ fn curve(ui: &mut Ui, params: &dyn ParamAccess, size: Vec2, accent: Color32) {
     painter.hline(rect.x_range(), y_of(rect, 0.0), line);
     let points = shape(&settings, rect);
     painter.add(Shape::line(points, Stroke::new(2.0_f32, accent)));
-    response.on_hover_text("Drag sideways to move the cutoff");
+    response
+        .on_hover_text("Drag sideways to move the cutoff, Shift = fine, double-click = default");
 }
 
 fn x_of(rect: Rect, hz: f32) -> f32 {

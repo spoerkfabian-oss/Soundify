@@ -28,7 +28,8 @@
 | 2026-12-23 | An own wavetable is switched on by a new parameter `osc_?_own_table` | the ranges of released parameters must not change, or old projects would sound different |
 | 2026-12-23 | Measuring for Timesaver is a feature of the app (`profiling`), not part of released builds or the plugin. `trace-client` is fixed to one commit | normal builds stay exactly as fast; a change in Timesaver cannot break ours. Its repository must stay public |
 | 2026-12-23 | With `profiling`, the audio thread allocates its buffer once, at its first block | the system starts that thread, so nobody else can do it; owner agreed |
-| 2026-12-23 | The filter always runs at the double sample rate, not only with drive | the same delay with and without drive, so the knob does not click; about 3 % of a core for 16 notes |
+| 2026-12-23 | The filter always runs at the double sample rate, not only with drive | no difference with and without drive, so the knob does not click; about 3 % of a core for 16 notes |
+| 2026-12-23 | Halfband filters are recursive (allpass chains) instead of linear-phase | the old one came 16 to 32 samples late: the envelope was already open, which clicked at every note, and filtered sources cancelled unfiltered ones |
 | 2026-12-23 | `filter_type` has exactly 8 types. Other kinds (comb, ladder, formant) get a new parameter | the range of a released parameter must not change |
 | 2026-12-23 | The filter is off in the start sound | old projects sound the same |
 | 2026-12-23 | The window is 1180 wide instead of 920, the filter stands beside the oscillators | still fits on 1366 x 768 |

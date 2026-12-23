@@ -24,36 +24,8 @@ const SWEEP: f32 = TAU * 0.75;
 pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32) -> Response {
     let spec = id.spec();
     let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click_and_drag());
-    let position = params.get(id);
-
-    // Stepped parameters need the exact dragged position, or slow drags would never reach
-    // the next step.
-    let drag_id = response.id.with("drag");
-    if response.drag_started() {
-        params.begin(id);
-        ui.data_mut(|d| d.insert_temp(drag_id, position));
-    }
-    if response.dragged() {
-        let fine = ui.input(|i| i.modifiers.shift);
-        let before = ui.data(|d| d.get_temp(drag_id)).unwrap_or(position);
-        let after = dragged(before, response.drag_delta().y, fine);
-        if after != before {
-            ui.data_mut(|d| d.insert_temp(drag_id, after));
-            params.set(id, snapped(spec, after));
-        }
-    }
-    if response.drag_stopped() {
-        params.end(id);
-    }
-    if response.double_clicked() {
-        params.change(id, spec.default);
-    }
-    if response.hovered() && !response.dragged() {
-        let notches = wheel_notches(ui);
-        if notches != 0.0 {
-            params.change(id, wheeled(spec, position, notches));
-        }
-    }
+    let movement = -response.drag_delta().y / DRAG_POINTS;
+    respond(ui, &response, params, id, movement);
 
     let active = response.hovered() || response.dragged();
     let shown = params.get(id);
@@ -82,6 +54,41 @@ pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32)
     ))
 }
 
+/// Applies mouse input to a parameter: dragging (`movement` is the part of the whole range,
+/// Shift makes it finer), mouse wheel, double click for the default.
+pub fn respond(ui: &Ui, response: &Response, params: &dyn ParamAccess, id: ParamId, movement: f32) {
+    let spec = id.spec();
+    let position = params.get(id);
+    // Stepped parameters need the exact dragged position, or slow drags would never reach
+    // the next step.
+    let drag_id = response.id.with("drag");
+    if response.drag_started() {
+        params.begin(id);
+        ui.data_mut(|d| d.insert_temp(drag_id, position));
+    }
+    if response.dragged() {
+        let fine = ui.input(|i| i.modifiers.shift);
+        let before = ui.data(|d| d.get_temp(drag_id)).unwrap_or(position);
+        let after = dragged(before, movement, fine);
+        if after != before {
+            ui.data_mut(|d| d.insert_temp(drag_id, after));
+            params.set(id, snapped(spec, after));
+        }
+    }
+    if response.drag_stopped() {
+        params.end(id);
+    }
+    if response.double_clicked() {
+        params.change(id, spec.default);
+    }
+    if response.hovered() && !response.dragged() {
+        let notches = wheel_notches(ui);
+        if notches != 0.0 {
+            params.change(id, wheeled(spec, position, notches));
+        }
+    }
+}
+
 /// Wheel movement in notches; takes it, so nothing behind the knob scrolls.
 fn wheel_notches(ui: &Ui) -> f32 {
     ui.input_mut(|i| {
@@ -100,10 +107,10 @@ fn wheel_notches(ui: &Ui) -> f32 {
     })
 }
 
-/// Knob position after dragging by `delta_y` points (down is positive).
-fn dragged(position: f32, delta_y: f32, fine: bool) -> f32 {
+/// Knob position after dragging by a part of the range.
+fn dragged(position: f32, movement: f32, fine: bool) -> f32 {
     let speed = if fine { FINE } else { 1.0 };
-    (position - delta_y * speed / DRAG_POINTS).clamp(0.0, 1.0)
+    (position + movement * speed).clamp(0.0, 1.0)
 }
 
 /// The nearest position the parameter can have.
@@ -180,10 +187,10 @@ mod tests {
 
     #[test]
     fn dragging_up_raises_the_value_and_stops_at_the_ends() {
-        assert!((dragged(0.5, -18.0, false) - 0.6).abs() < 1.0e-6);
-        assert!((dragged(0.5, -18.0, true) - 0.51).abs() < 1.0e-6);
-        assert_eq!(dragged(0.9, -500.0, false), 1.0);
-        assert_eq!(dragged(0.1, 500.0, false), 0.0);
+        assert!((dragged(0.5, 0.1, false) - 0.6).abs() < 1.0e-6);
+        assert!((dragged(0.5, 0.1, true) - 0.51).abs() < 1.0e-6);
+        assert_eq!(dragged(0.9, 3.0, false), 1.0);
+        assert_eq!(dragged(0.1, -3.0, false), 0.0);
     }
 
     #[test]

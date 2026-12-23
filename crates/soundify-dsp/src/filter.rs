@@ -295,8 +295,8 @@ impl Filter {
         if !used {
             let loud = |s: &f32| s.abs() > SILENCE;
             let rests = self.states.iter().flatten().flatten().any(loud)
-                || self.interpolator.contains(loud)
-                || sound.iter().flatten().any(loud);
+                || self.interpolator.rings()
+                || self.decimator.rings();
             if !rests {
                 *self = Self::default();
             }
