@@ -6,8 +6,6 @@ use crate::envelope::EnvelopeRates;
 use crate::fm::Ramp;
 use crate::halfband::Halfband;
 use crate::noise::NoiseControl;
-use crate::noise_library::noise_library;
-use crate::noise_sample::NoiseSample;
 use crate::oscillator::{OscillatorControl, Source, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::pitch::PitchControl;
@@ -41,7 +39,6 @@ pub struct Engine {
     halfband: Halfband,
     sub: OscillatorControl,
     noise: NoiseControl,
-    noises: Arc<[NoiseSample]>,
     pitch: PitchControl,
     /// Pitch bend from -1 to 1.
     bend: f32,
@@ -71,7 +68,6 @@ impl Engine {
             halfband: Halfband::new(),
             sub: Default::default(),
             noise: Default::default(),
-            noises: noise_library(),
             pitch: Default::default(),
             bend: 0.0,
             wheel: 0.0,
@@ -268,13 +264,6 @@ impl Engine {
             let source = Source::of(i, settings, tables);
             self.controls[i].next_block(&settings[i], source, warped, coefficient)
         };
-        let pitch_factor = self.pitch.next_block(
-            self.bend * self.patch.bend_range * 100.0,
-            self.wheel,
-            len,
-            self.sample_rate,
-            coefficient,
-        );
         let block = VoiceBlock {
             oscillators: [next(0), next(1)],
             sub: self.sub.next_block(
@@ -283,13 +272,14 @@ impl Engine {
                 Ramp::default(),
                 coefficient,
             ),
-            noise: self.noise.next_block(
-                &self.patch.noise,
-                pitch_factor,
+            noise: self.noise.next_block(&self.patch.noise, coefficient),
+            pitch_factor: self.pitch.next_block(
+                self.bend * self.patch.bend_range * 100.0,
+                self.wheel,
+                len,
                 self.sample_rate,
                 coefficient,
             ),
-            pitch_factor,
             envelope: EnvelopeRates::new(&self.patch.amp_envelope, self.sample_rate),
         };
         let target = self.patch.master_gain * HEADROOM;
@@ -314,7 +304,6 @@ impl Engine {
         let waves = Waves {
             tables: &self.tables,
             warped: &self.warped,
-            noises: &self.noises,
             halfband: &self.halfband,
         };
         soundify_profiling::zone!("Voices");

@@ -51,7 +51,6 @@ impl Voice {
         self.sustained = false;
         self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
         self.age = age;
-        self.noise.press(note);
         self.envelope.press();
     }
 
@@ -130,8 +129,7 @@ impl Voice {
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
             self.sub.start(&block.sub, pitch, self.velocity, || 0);
-            self.noise
-                .start(&block.noise, waves.noises, self.velocity, self.age);
+            self.noise.start(&block.noise, self.velocity, self.age);
         }
         self.sub.render(
             &block.sub,
@@ -143,7 +141,7 @@ impl Voice {
             &mut raw,
         );
         self.noise
-            .render(&block.noise, waves.noises, self.velocity, len, &mut raw);
+            .render(&block.noise, self.velocity, len, &mut raw);
         self.fresh = false;
         let [raw_left, raw_right] = &raw;
         let [left, right] = out;

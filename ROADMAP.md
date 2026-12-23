@@ -19,7 +19,6 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [x] Warp modes Bend +/-, Asym +/-, PWM, Sync, FM from the other oscillator, shown in the waveform display
 - [x] Sub oscillator: sine, triangle, saw, square
 - [x] Noise oscillator: white, pink
-- [x] Noise from samples, for attacks and textures (12 built in)
 - [x] Import of single-cycle WAVs and of files with several cycles; simple wavetable editor (draw, harmonics)
 - [x] MIDI input in the app; pitch bend, mod wheel, sustain pedal
 - [ ] **Accepted when**: aliasing tests cover every warp mode and an imported WAV plays in app and plugin

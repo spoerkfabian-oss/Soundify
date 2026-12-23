@@ -46,9 +46,6 @@ fn patch() -> Patch {
         noise: NoiseSettings {
             enabled: false,
             kind: 0,
-            sample: 0,
-            semitones: 0,
-            follows_keys: false,
             level: 1.0,
         },
         amp_envelope: EnvelopeSettings {
@@ -521,82 +518,6 @@ fn noise_follows_the_envelope_and_differs_between_sides_and_notes() {
         e.note_on(60, 1.0);
         assert_ne!(render(&mut e, 4_800).0, l);
     }
-}
-
-/// Number of a built-in noise.
-fn noise_named(name: &str) -> usize {
-    NOISE_SAMPLES.iter().position(|n| *n == name).unwrap()
-}
-
-#[test]
-fn built_in_noises_follow_the_keys_or_not() {
-    let play = |note: u8, semitones: i32, follows_keys: bool, bend: f32| {
-        let mut p = without_oscillators();
-        p.noise.enabled = true;
-        p.noise.sample = noise_named("Pluck");
-        p.noise.semitones = semitones;
-        p.noise.follows_keys = follows_keys;
-        p.bend_range = 12.0;
-        let mut e = engine(p);
-        e.set_pitch_bend(bend);
-        e.note_on(note, 1.0);
-        render(&mut e, 4_800).0
-    };
-    let normal = play(60, 0, false, 0.0);
-    assert!(peak(&normal) > 0.1);
-    assert_eq!(play(72, 0, false, 0.0), normal);
-    assert_eq!(
-        play(60, 0, true, 0.0),
-        normal,
-        "middle C is the natural pitch"
-    );
-    let octave = play(60, 12, false, 0.0);
-    assert_ne!(octave, normal);
-    assert_eq!(play(72, 0, true, 0.0), octave);
-    assert_eq!(play(60, 0, false, 1.0), octave);
-}
-
-#[test]
-fn an_attack_starts_again_with_every_key() {
-    let mut p = without_oscillators();
-    p.noise.enabled = true;
-    p.noise.sample = noise_named("Knock");
-    let mut e = engine(p);
-    e.note_on(60, 1.0);
-    let first = peak(&render(&mut e, 2_400).0);
-    // The note is held, but the attack is over.
-    render(&mut e, 24_000);
-    assert_eq!(peak(&render(&mut e, 2_400).0), 0.0);
-    e.note_on(60, 1.0);
-    let again = peak(&render(&mut e, 2_400).0);
-    assert!(again > 0.8 * first, "{again}, not {first}");
-}
-
-#[test]
-fn changing_the_noise_does_not_click() {
-    let mut p = without_oscillators();
-    p.noise.enabled = true;
-    p.noise.semitones = -24;
-    let noises = ["Wind", "Bow"].map(noise_named);
-    let normal = noises.map(|sample| {
-        p.noise.sample = sample;
-        let mut e = engine(p);
-        e.note_on(60, 1.0);
-        largest_step(&render(&mut e, 96_000).0)
-    });
-    let mut e = engine(p);
-    e.note_on(60, 1.0);
-    let mut out = Vec::new();
-    for i in 0..80 {
-        p.noise.sample = noises[i % 2];
-        p.noise.semitones = -24 + (i % 3) as i32;
-        e.set_patch(p);
-        out.extend(render(&mut e, 1_600).0);
-    }
-    // A fade within 32 samples is steeper than these dark noises themselves.
-    let limit = normal[0].max(normal[1]) + peak(&out) / 32.0;
-    let step = largest_step(&out);
-    assert!(step < limit, "{step}, limit {limit}");
 }
 
 #[test]

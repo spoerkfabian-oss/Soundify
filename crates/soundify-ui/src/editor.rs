@@ -3,7 +3,7 @@
 use egui::{vec2, Color32, Frame, Margin, RichText, Ui, Vec2};
 use std::sync::Arc;
 
-use soundify_dsp::{Tables, Wavetable, NOISE_KINDS, NOISE_SAMPLES};
+use soundify_dsp::{Tables, Wavetable};
 use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
 use crate::envelope_view::envelope_view;
@@ -18,7 +18,7 @@ use crate::wave_view::WaveView;
 pub const EDITOR_SIZE: Vec2 = vec2(920.0, 668.0);
 
 const WAVE_HEIGHT: f32 = 128.0;
-const ENVELOPE_VIEW: Vec2 = vec2(132.0, 70.0);
+const ENVELOPE_VIEW: Vec2 = vec2(205.0, 70.0);
 const KEYBOARD_HEIGHT: f32 = 72.0;
 const KNOB_ROWS: [&[OscParam]; 2] = [
     &[
@@ -39,11 +39,7 @@ const KNOB_ROWS: [&[OscParam]; 2] = [
     ],
 ];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
-const NOISE: [ParamId; 3] = [
-    ParamId::NOISE_SEMITONES,
-    ParamId::NOISE_FOLLOWS_KEYS,
-    ParamId::NOISE_LEVEL,
-];
+const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
 const ENVELOPE: [ParamId; 4] = [
     ParamId::AMP_ATTACK,
     ParamId::AMP_DECAY,
@@ -112,13 +108,9 @@ impl Editor {
                 theme::ACCENT_SUB,
                 ParamId::SUB_ENABLED,
                 &SUB,
-                |_| {},
             );
             let accent = theme::ACCENT_NOISE;
-            let enabled = ParamId::NOISE_ENABLED;
-            small_source(ui, params, "NOISE", accent, enabled, &NOISE, |ui| {
-                choose_noise(ui, params);
-            });
+            small_source(ui, params, "NOISE", accent, ParamId::NOISE_ENABLED, &NOISE);
             envelope(ui, params);
         });
         let size = vec2(ui.available_width(), KEYBOARD_HEIGHT);
@@ -241,43 +233,7 @@ fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
     }
 }
 
-/// The menu with white and pink noise and the built-in noises. These are two parameters,
-/// because the noises came later.
-fn choose_noise(ui: &mut Ui, params: &dyn ParamAccess) {
-    let settings = patch(|id| params.get(id)).noise;
-    let generators = NOISE_KINDS.iter().enumerate();
-    let generators = generators.map(|(i, name)| (*name, (i, 0)));
-    // "Off" stands for the generators.
-    let samples = NOISE_SAMPLES.iter().enumerate().skip(1);
-    let samples = samples.map(|(i, name)| (*name, (settings.kind, i)));
-    let chosen = (settings.kind, settings.sample);
-    let name = match settings.sample {
-        0 => NOISE_KINDS.get(settings.kind),
-        sample => NOISE_SAMPLES.get(sample),
-    };
-    let choose = |ui: &mut Ui, (name, choice): (&str, (usize, usize))| {
-        if ui.selectable_label(choice == chosen, name).clicked() {
-            for (id, value) in [
-                (ParamId::NOISE_KIND, choice.0),
-                (ParamId::NOISE_SAMPLE, choice.1),
-            ] {
-                params.change(id, id.spec().curve.position(value as f32));
-            }
-        }
-    };
-    egui::ComboBox::from_id_salt("noise")
-        .selected_text(*name.unwrap_or(&"?"))
-        .width(92.0)
-        .height(400.0)
-        .show_ui(ui, |ui| {
-            generators.for_each(|g| choose(ui, g));
-            ui.separator();
-            samples.for_each(|s| choose(ui, s));
-        });
-}
-
-/// A sound source that needs only a switch and a few knobs. `extra` adds items beside the
-/// title.
+/// A sound source that needs only a switch and a few knobs.
 fn small_source(
     ui: &mut Ui,
     params: &dyn ParamAccess,
@@ -285,7 +241,6 @@ fn small_source(
     accent: Color32,
     enabled: ParamId,
     knobs: &[ParamId],
-    extra: impl FnOnce(&mut Ui),
 ) {
     let on = params.get(enabled) >= 0.5;
     let accent = if on { accent } else { theme::TEXT_DIM };
@@ -294,7 +249,6 @@ fn small_source(
             ui.horizontal(|ui| {
                 switch(ui, params, enabled);
                 title(ui, name, accent);
-                extra(ui);
             });
             ui.horizontal(|ui| {
                 for id in knobs {
