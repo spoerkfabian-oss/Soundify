@@ -84,8 +84,9 @@ impl SharedState {
 
     /// Audio thread: keys that are down, and keys pressed since the last call.
     pub(crate) fn take_keys(&self) -> (Keys, Keys) {
-        let tapped = self.tapped.take();
-        (self.held.load(), tapped)
+        // `held` first: a key pressed between the two is then found as tapped and starts once.
+        let held = self.held.load();
+        (held, self.tapped.take())
     }
 
     /// Interface: starts the self-test, or stops it if it runs.

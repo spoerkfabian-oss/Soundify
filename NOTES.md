@@ -26,6 +26,10 @@
 | 2026-12-23 | Parameter keys stay as they are, new ones are only added | owner approved: Musiton's presets and its AI tools address them by name |
 | 2026-12-23 | Setup and `.tar.gz` contain a `build.txt` with the build number | the owner's hub shows the installed build; the `.deb` has the number in its version |
 | 2026-12-23 | An own wavetable is switched on by a new parameter `osc_?_own_table` | the ranges of released parameters must not change, or old projects would sound different |
+| 2026-12-23 | MIDI keyboards pass on a state (how often a note was pressed, how many keyboards hold it), not events | no queue can overflow and no note can hang; unplugging one keyboard releases only its own keys |
+| 2026-12-23 | The app opens all MIDI keyboards by itself and looks for new ones every second; a button switches them off | nothing to set up; on Windows often only one program at a time can use a keyboard |
+| 2026-12-23 | The mod wheel makes a vibrato: 5.5 waves per second, up to 50 cents | it should do something useful at once. Phase 4 must keep this as the default modulation, or saved songs change |
+| 2026-12-23 | The pedal counts as down from 64 of 127, not from exactly the middle | hidden VST3 parameters report 0.5 when they were never touched |
 | 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | owner decided: a song sounds the same on every computer and after the WAV was moved; the rounding noise is 98 dB down |
 | 2026-12-23 | At most 64 frames; longer files are thinned out evenly | 256 frames would take over 30 MB per oscillator; frames are blended anyway |
 | 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
@@ -48,5 +52,5 @@
 - A Windows setup that is cancelled because Soundify runs has already written the new `build.txt`; the next complete setup corrects it.
 
 ## Phase log
-- **Phase 2 (in progress).** Sub oscillator, noise, warp modes and own wavetables (import, drawing) are built. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
+- **Phase 2 (in progress).** Sub oscillator, noise, warp modes, own wavetables (import, drawing) and MIDI (keyboards, pitch bend, mod wheel, pedal) are built. MIDI was not tried with a real keyboard. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
 - **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.

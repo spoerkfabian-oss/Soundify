@@ -21,7 +21,7 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [x] Noise oscillator: white, pink
 - [ ] Noise from samples, for attacks and textures
 - [x] Import of single-cycle WAVs and of files with several cycles; simple wavetable editor (draw, harmonics)
-- [ ] MIDI input in the app; pitch bend, mod wheel, sustain pedal
+- [x] MIDI input in the app; pitch bend, mod wheel, sustain pedal
 - [ ] **Accepted when**: aliasing tests cover every warp mode and an imported WAV plays in app and plugin
 
 ## Phase 3 — Filter

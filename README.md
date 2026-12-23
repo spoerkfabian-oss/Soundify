@@ -29,6 +29,8 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 ## Use
 
 - **▶ Self-test** plays a phrase with the current sound.
+- MIDI keyboards (app): connect one and play. The **MIDI** button in the header shows their names and switches them off, which other programs on Windows may need.
+- Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
 - Click a waveform to switch between 2D and 3D.

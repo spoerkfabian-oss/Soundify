@@ -11,7 +11,7 @@ Dependencies point only upwards in this table.
 | Core | `soundify-dsp` | wavetables, oscillators, noise, envelope, voices, engine, self-test phrase |
 | Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, state shared with the audio thread |
 | Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
-| Services | `soundify-services` | sound output (cpal), finding and downloading updates |
+| Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
 | App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
@@ -22,7 +22,7 @@ App and plugin differ only in where parameters live and who asks for samples. Bo
 ```
 interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin)
     │                                   │ patch()
-    └── SharedState (keys, self-test, meter) ──▶ Instrument ──▶ Engine ──▶ samples
+    └── SharedState (keys, MIDI, self-test, meter) ──▶ Instrument ──▶ Engine ──▶ samples
 ```
 
 ## Parameters

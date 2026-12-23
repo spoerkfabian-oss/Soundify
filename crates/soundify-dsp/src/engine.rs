@@ -138,13 +138,23 @@ impl Engine {
     }
 
     /// Bends all notes, from -1 (down) to 1 (up). `Patch::bend_range` says how far.
+    /// Nonsense is the centre.
     pub fn set_pitch_bend(&mut self, bend: f32) {
-        self.bend = bend.clamp(-1.0, 1.0);
+        self.bend = if bend.is_finite() {
+            bend.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
-    /// Moves the mod wheel, 0 to 1. It makes a vibrato.
+    /// Moves the mod wheel, 0 to 1. It makes a vibrato. Nonsense is
+    /// its rest position.
     pub fn set_mod_wheel(&mut self, wheel: f32) {
-        self.wheel = wheel.clamp(0.0, 1.0);
+        self.wheel = if wheel.is_finite() {
+            wheel.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
     /// Releases all notes and the sustain pedal, and stops the self-test.

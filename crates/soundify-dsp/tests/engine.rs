@@ -682,7 +682,7 @@ fn pitch_bend_moves_every_source_by_the_range() {
         }),
     ];
     for (name, change) in choices {
-        for (bend, semitones) in [(1.0, 2), (-1.0, -2), (9.0, 2), (0.0, 0)] {
+        for (bend, semitones) in [(1.0, 2), (-1.0, -2), (9.0, 2), (0.0, 0), (f32::NAN, 0)] {
             let mut p = smooth_patch();
             change(&mut p);
             let mut e = engine(p);
