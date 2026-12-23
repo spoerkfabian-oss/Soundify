@@ -1,0 +1,46 @@
+# Architecture
+
+How Soundify is built today. Plans are in `ROADMAP.md`, reasons for decisions in `NOTES.md`.
+
+## Crates
+
+Dependencies point only upwards in this table.
+
+| Layer | Crate | Holds |
+|---|---|---|
+| Core | `soundify-dsp` | wavetables, oscillators, envelope, voices, engine, self-test phrase |
+| Model | `soundify-model` | list of all parameters, conversion to engine settings, state shared with the audio thread |
+| Services | `soundify-services` | sound output (cpal), WAV files, finding and downloading updates |
+| Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
+| App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
+| App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
+| Tools | `xtask` | `cargo xtask check` and `cargo xtask bundle` |
+
+App and plugin differ only in where parameters live and who asks for samples. Both show `soundify_ui::Editor` and play `soundify_model::Instrument`.
+
+```
+interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin)
+    │                                   │ patch()
+    └── SharedState (keys, self-test, meter) ──▶ Instrument ──▶ Engine ──▶ samples
+```
+
+## Parameters
+
+`soundify-model/src/params.rs` lists every parameter once: key, name, label, range (`Curve`), text (`Format`), default. The interface works only with knob positions from 0 to 1 through the trait `ParamAccess`. `patch()` turns all positions into a `Patch` with real values at the start of every block; this is also where broken values from a host are caught. The plugin builds its nih-plug parameters from the same list.
+
+## Sound engine
+
+- **Control blocks.** Sound is made in stretches of at most 32 samples. Per block, settings move a step towards their target (5 ms lag) and gains and wavetable position are ramped in between.
+- **Wavetables.** A table has up to 64 frames (built-in ones have 64). Each frame is stored in 21 versions with 1024 down to 1 harmonics, two per octave, made by FFT. A voice picks the richest version whose harmonics stay below half the sample rate. Between samples it reads with a cubic curve, between frames linearly. Measured on a saw over the whole keyboard, false tones are at least 79 dB below the loudest partial.
+- **Unison.** Up to 16 copies per oscillator, spread evenly from -detune to +detune. Partners go to opposite sides; the power sum is constant, so the knobs do not change the loudness.
+- **Phases** are `u32`, one full range per cycle: exact wrap-around, no drift.
+- **Voices.** 16. A repeated note reuses its voice; otherwise a silent, then the quietest fading, then the oldest voice is taken over. It keeps phases and levels, so stealing does not click.
+- **Switching tables** fades out and in over two control blocks.
+
+## Threads
+
+The audio thread never waits. Parameters are atomics. On-screen keys are shared as "these keys are down" and not as events, so a lost message cannot leave a note hanging. Meter and voice count go back the same way. Everything else (files, network) runs on ordinary threads that report through channels.
+
+## App and updates
+
+The app opens the default output device with the device's own sample rate and reopens it after a failure. Builds from `main` carry a build number and are published as GitHub releases `build-<n>` by `.github/workflows/build.yml`. At its start the app compares its number with the newest release. A copy from the Windows installer downloads the new installer, checks its SHA-256 and starts it; other copies open the download page. The installer also puts the plugins into the user's VST3 and CLAP folders, so they are updated together.
