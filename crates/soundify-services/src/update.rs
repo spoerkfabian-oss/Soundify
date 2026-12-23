@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -15,6 +16,9 @@ const LATEST: &str = "https://api.github.com/repos/spoerkfabian-oss/Soundify/rel
 const SETUP: &str = "Soundify-setup.exe";
 /// The installer puts this next to the program.
 const UNINSTALLER: &str = "uninstall.exe";
+
+/// A connection that stays silent for this long is given up.
+const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Why an update did not work.
 #[derive(Debug, thiserror::Error)]
@@ -92,6 +96,10 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .https_only(true)
+        .timeout_resolve(Some(TIMEOUT))
+        .timeout_connect(Some(TIMEOUT))
+        .timeout_recv_response(Some(TIMEOUT))
+        .timeout_per_read(Some(TIMEOUT))
         .user_agent("Soundify")
         .build()
         .into()
@@ -135,6 +143,8 @@ fn parse(json: &str) -> Option<Release> {
 /// Downloads and checks the installer. Blocks: call it on a thread of its own.
 pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, UpdateError> {
     let folder = std::env::temp_dir().join("soundify-update");
+    // Installers of earlier updates. Best effort: one may still be in use.
+    let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)?;
     let mut response = agent().get(&release.setup.url).call()?;
     let status = response.status().as_u16();
@@ -143,7 +153,10 @@ pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, 
     }
     let length = response.body().content_length().unwrap_or(0);
     progress.total.store(length, Ordering::Relaxed);
-    let file = folder.join(SETUP);
+    // A name of its own: a cancelled download may still be about to end on its thread.
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let file = folder.join(format!("{}-{n}-{SETUP}", std::process::id()));
     let body = response.body_mut().with_config().limit(u64::MAX).reader();
     let result = save(body, &file, &release.setup.sha256, progress);
     if result.is_err() {
@@ -188,9 +201,12 @@ fn save(
     }
 }
 
-/// Starts a downloaded installer. Soundify must close right after, or its files are in use.
+/// Starts a downloaded installer without its questions (`/P`); it starts Soundify again when
+/// done (`/R`). Soundify must close right after, or the installer ends it.
 pub fn start_setup(setup: &Path) -> Result<(), UpdateError> {
-    std::process::Command::new(setup).spawn()?;
+    std::process::Command::new(setup)
+        .args(["/P", "/R"])
+        .spawn()?;
     Ok(())
 }
 

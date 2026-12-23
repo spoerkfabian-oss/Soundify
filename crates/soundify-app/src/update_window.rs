@@ -138,7 +138,13 @@ impl Updater {
                 .show(ctx, content);
         };
         match &self.state {
-            State::Idle | State::Checking { .. } => {}
+            State::Idle | State::Checking { asked: false, .. } => {}
+            State::Checking { asked: true, .. } => window("Updates", &mut |ui| {
+                ui.label("Looking for updates…");
+                if ui.button("Cancel").clicked() {
+                    next = Some(State::Idle);
+                }
+            }),
             State::Offer(release) => window("Update available", &mut |ui| {
                 ui.label(format!(
                     "Build {} is out. You have: {}.",
@@ -171,11 +177,13 @@ impl Updater {
                 );
                 if ui.button("Cancel").clicked() {
                     progress.cancel();
+                    // The thread ends by itself at its next read; nobody waits for it.
+                    next = Some(State::Idle);
                 }
                 ctx.request_repaint();
             }),
             State::Ready(setup) => window("Update ready", &mut |ui| {
-                ui.label("Soundify closes and the installer starts.");
+                ui.label("Soundify closes, updates itself and starts again.");
                 ui.label("Please close your DAW first if it uses the Soundify plugin.");
                 ui.horizontal(|ui| {
                     if ui.button("Install now").clicked() {

@@ -33,7 +33,7 @@ impl App {
             params,
             shared,
             library: factory_library(),
-            editor: Editor::default(),
+            editor: Editor::new(true),
             updater,
         }
     }

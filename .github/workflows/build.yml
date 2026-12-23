@@ -33,6 +33,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format, lint, test
         run: cargo xtask check
+      # The installer and the list of installed programs show the version.
+      - name: Put the build number into the version
+        shell: bash
+        run: |
+          sed -i "s/^version = \"0\.1\.0\"$/version = \"0.1.$SOUNDIFY_BUILD\"/" Cargo.toml
+          grep -q "^version = \"0.1.$SOUNDIFY_BUILD\"" Cargo.toml
       - name: Plugins
         run: cargo xtask bundle soundify-plugin --release
       - name: Install cargo-packager
