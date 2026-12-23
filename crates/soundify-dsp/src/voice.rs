@@ -2,9 +2,8 @@
 
 use crate::envelope::{Envelope, EnvelopeRates};
 use crate::noise::{Noise, NoiseBlock};
-use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock};
+use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
 use crate::patch::OSCILLATOR_COUNT;
-use crate::wavetable::Wavetable;
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
@@ -92,7 +91,7 @@ impl Voice {
     pub fn render(
         &mut self,
         block: &VoiceBlock,
-        library: &[Wavetable],
+        waves: &Waves,
         random: &mut impl FnMut() -> u32,
         len: usize,
         out: &mut StereoBlock,
@@ -101,11 +100,22 @@ impl Voice {
             return;
         }
         let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
-        for (oscillator, osc_block) in self.oscillators.iter_mut().zip(&block.oscillators) {
+        // Every oscillator can be modulated by the other one.
+        let others = block.oscillators.iter().rev();
+        let blocks = block.oscillators.iter().zip(others);
+        for (oscillator, (osc_block, other)) in self.oscillators.iter_mut().zip(blocks) {
             if self.fresh {
                 oscillator.start(osc_block, self.velocity, &mut *random);
             }
-            oscillator.render(osc_block, library, self.pitch, self.velocity, len, &mut raw);
+            oscillator.render(
+                osc_block,
+                other,
+                waves,
+                self.pitch,
+                self.velocity,
+                len,
+                &mut raw,
+            );
         }
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
@@ -114,7 +124,8 @@ impl Voice {
         }
         self.sub.render(
             &block.sub,
-            library,
+            &block.sub,
+            waves,
             self.pitch,
             self.velocity,
             len,

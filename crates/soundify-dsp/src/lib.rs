@@ -7,12 +7,15 @@
 mod engine;
 mod envelope;
 mod factory;
+mod fm;
+mod halfband;
 mod noise;
 mod oscillator;
 mod patch;
 mod self_test;
 mod smoothing;
 mod voice;
+mod warp;
 mod wavetable;
 
 pub use engine::{Engine, MAX_VOICES};
@@ -24,6 +27,7 @@ pub use patch::{
     NoiseSettings, OscillatorSettings, Patch, SubSettings, OSCILLATOR_COUNT, SUB_SHAPES,
 };
 pub use self_test::SELF_TEST_SECONDS;
+pub use warp::{draw_oscillator, WarpMode, WARP_MODES};
 pub use wavetable::{Spectrum, Wavetable};
 
 /// The longest stretch rendered with one set of control values. Knob movements reach the

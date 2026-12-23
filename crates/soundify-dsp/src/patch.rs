@@ -1,6 +1,7 @@
 //! The settings of a sound, as plain values the engine reads.
 
 use crate::envelope::EnvelopeSettings;
+use crate::warp::WarpMode;
 
 /// Number of wavetable oscillators (A and B).
 pub const OSCILLATOR_COUNT: usize = 2;
@@ -14,6 +15,10 @@ pub struct OscillatorSettings {
     pub table: usize,
     /// Wavetable position, 0 (first frame) to 1 (last frame).
     pub position: f32,
+    /// What happens to the waveform before it is played.
+    pub warp: WarpMode,
+    /// Strength of the warp, 0 to 1.
+    pub warp_amount: f32,
     /// Transposition in octaves.
     pub octave: i32,
     /// Transposition in semitones.
@@ -32,6 +37,33 @@ pub struct OscillatorSettings {
     pub pan: f32,
     /// Linear gain.
     pub level: f32,
+}
+
+impl OscillatorSettings {
+    /// A single plain voice in the centre at full level.
+    pub fn plain(table: usize) -> Self {
+        Self {
+            enabled: true,
+            table,
+            position: 0.0,
+            warp: WarpMode::Off,
+            warp_amount: 0.0,
+            octave: 0,
+            semitones: 0,
+            fine_cents: 0.0,
+            unison: 1,
+            detune_cents: 0.0,
+            blend: 0.0,
+            width: 0.0,
+            pan: 0.0,
+            level: 1.0,
+        }
+    }
+
+    /// Transposition in semitones, without the fine tuning.
+    pub(crate) fn semitone_shift(&self) -> f32 {
+        self.semitones as f32 + 12.0 * self.octave as f32
+    }
 }
 
 /// Names of the sub oscillator's shapes, in the order of the first built-in wavetable. Part
@@ -57,17 +89,10 @@ impl SubSettings {
     pub(crate) fn as_oscillator(&self) -> OscillatorSettings {
         OscillatorSettings {
             enabled: self.enabled,
-            table: 0,
             position: self.shape as f32 / (SUB_SHAPES.len() - 1) as f32,
             octave: self.octave,
-            semitones: 0,
-            fine_cents: 0.0,
-            unison: 1,
-            detune_cents: 0.0,
-            blend: 0.0,
-            width: 0.0,
-            pan: 0.0,
             level: self.level,
+            ..OscillatorSettings::plain(0)
         }
     }
 }

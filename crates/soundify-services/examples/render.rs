@@ -3,7 +3,9 @@
 
 use std::time::Instant;
 
-use soundify_dsp::{factory_library, Engine, MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS};
+use soundify_dsp::{
+    factory_library, Engine, Patch, WarpMode, MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS,
+};
 use soundify_model::patch;
 
 const RATE: u32 = 48_000;
@@ -28,13 +30,50 @@ fn main() -> anyhow::Result<()> {
     }
     patch.sub.enabled = true;
     patch.noise.enabled = true;
-    let mut engine = Engine::new(factory_library(), RATE as f32, patch);
-    for i in 0..MAX_VOICES {
-        engine.note_on(36 + 3 * i as u8, 1.0);
+    let mut measure = |name: &str, patch: Patch| {
+        let mut engine = Engine::new(factory_library(), RATE as f32, patch);
+        for i in 0..MAX_VOICES {
+            engine.note_on(36 + 3 * i as u8, 1.0);
+        }
+        let start = Instant::now();
+        engine.process(&mut left, &mut right);
+        let load = start.elapsed().as_secs_f32() / seconds * 100.0;
+        println!("{name}: {load:.0} % of one core");
+    };
+    println!("{MAX_VOICES} voices, 2 oscillators x {MAX_UNISON} unison, sub and noise");
+    measure("no warp", patch);
+    patch.oscillators[0].warp = WarpMode::Fm;
+    patch.oscillators[0].warp_amount = 0.5;
+    measure("A with FM", patch);
+    patch.oscillators[1].warp = WarpMode::Fm;
+    patch.oscillators[1].warp_amount = 0.5;
+    measure("both with FM", patch);
+    for oscillator in &mut patch.oscillators {
+        oscillator.unison = 5;
     }
-    let start = Instant::now();
-    engine.process(&mut left, &mut right);
-    let load = start.elapsed().as_secs_f32() / seconds * 100.0;
-    println!("{MAX_VOICES} voices x 2 oscillators x {MAX_UNISON} unison, sub and noise: {load:.0} % of one core");
+    measure("both with FM, 5 unison", patch);
+
+    // The cost of a moving warp knob: a new cycle every few milliseconds.
+    patch.oscillators[1].warp = WarpMode::Sync;
+    patch.oscillators[0].warp = WarpMode::Sync;
+    let moving = |moves: bool| {
+        let mut engine = Engine::new(factory_library(), RATE as f32, patch);
+        engine.note_on(60, 1.0);
+        let mut patch = patch;
+        let start = Instant::now();
+        for i in 0..1_000 {
+            if moves {
+                patch.oscillators[0].warp_amount = i as f32 / 1_000.0;
+                patch.oscillators[1].warp_amount = i as f32 / 1_000.0;
+            }
+            engine.set_patch(patch);
+            engine.process(&mut [0.0; 256], &mut [0.0; 256]);
+        }
+        start.elapsed().as_secs_f32() / (256_000.0 / RATE as f32) * 100.0
+    };
+    println!(
+        "both warp knobs moving: {:.1} % more",
+        moving(true) - moving(false)
+    );
     Ok(())
 }

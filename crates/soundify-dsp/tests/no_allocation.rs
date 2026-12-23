@@ -33,6 +33,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         enabled: true,
         table: 2,
         position: 0.3,
+        warp: WarpMode::Off,
+        warp_amount: 0.0,
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
@@ -79,6 +81,10 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[0].position = i as f32 / 400.0;
         patch.oscillators[1].table = i % 4;
         patch.oscillators[1].unison = 1 + i % 16;
+        patch.oscillators[0].warp = WarpMode::from_index(i / 10 % 8);
+        patch.oscillators[1].warp = WarpMode::from_index(i / 25 % 8);
+        patch.oscillators[0].warp_amount = i as f32 / 400.0;
+        patch.oscillators[1].warp_amount = i as f32 / 400.0;
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
         engine.set_patch(patch);

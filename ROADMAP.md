@@ -16,7 +16,7 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [ ] **Accepted when**: the app plays on the owner's Windows computer without dropouts, and the plugin plays in Musiton with its window open
 
 ## Phase 2 — Full sound sources
-- [ ] Warp modes Bend +/-, Asym, PWM, Sync, FM from the other oscillator, shown in the waveform display. *Design:* warps change the phase before the table is read; the oscillator runs at 2x (Sync and FM 4x) and picks its table version by the steepest phase speed
+- [x] Warp modes Bend +/-, Asym +/-, PWM, Sync, FM from the other oscillator, shown in the waveform display
 - [x] Sub oscillator: sine, triangle, saw, square
 - [x] Noise oscillator: white, pink
 - [ ] Noise from samples, for attacks and textures

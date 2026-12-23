@@ -4,8 +4,8 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    EnvelopeSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FACTORY_NAMES,
-    MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES,
+    EnvelopeSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, WarpMode,
+    FACTORY_NAMES, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::value::{Curve, Format};
@@ -29,6 +29,8 @@ pub enum OscParam {
     Enabled,
     Table,
     Position,
+    Warp,
+    WarpAmount,
     Octave,
     Semitones,
     Fine,
@@ -40,10 +42,12 @@ pub enum OscParam {
     Level,
 }
 
-const OSC_PARAMS: [OscParam; 12] = [
+const OSC_PARAMS: [OscParam; 14] = [
     OscParam::Enabled,
     OscParam::Table,
     OscParam::Position,
+    OscParam::Warp,
+    OscParam::WarpAmount,
     OscParam::Octave,
     OscParam::Semitones,
     OscParam::Fine,
@@ -270,6 +274,22 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
             Format::Percent,
             if is_a { 2.0 / 3.0 } else { 0.0 },
         ),
+        OscParam::Warp => (
+            "warp",
+            "Warp Mode",
+            "WARP",
+            steps(0, WARP_MODES.len() as i32 - 1),
+            Format::Choice(&WARP_MODES),
+            0.0,
+        ),
+        OscParam::WarpAmount => (
+            "warp_amount",
+            "Warp Amount",
+            "AMOUNT",
+            linear(0.0, 1.0),
+            Format::Percent,
+            0.0,
+        ),
         OscParam::Octave => (
             "octave",
             "Octave",
@@ -410,6 +430,8 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             enabled: value(OscParam::Enabled) >= 0.5,
             table: value(OscParam::Table) as usize,
             position: value(OscParam::Position),
+            warp: WarpMode::from_index(value(OscParam::Warp) as usize),
+            warp_amount: value(OscParam::WarpAmount),
             octave: value(OscParam::Octave) as i32,
             semitones: value(OscParam::Semitones) as i32,
             fine_cents: value(OscParam::Fine),

@@ -20,15 +20,17 @@ const KEYBOARD_HEIGHT: f32 = 72.0;
 const KNOB_ROWS: [&[OscParam]; 2] = [
     &[
         OscParam::Position,
+        OscParam::Warp,
+        OscParam::WarpAmount,
+        OscParam::Octave,
+        OscParam::Semitones,
+        OscParam::Fine,
+    ],
+    &[
         OscParam::Unison,
         OscParam::Detune,
         OscParam::Blend,
         OscParam::Width,
-    ],
-    &[
-        OscParam::Octave,
-        OscParam::Semitones,
-        OscParam::Fine,
         OscParam::Pan,
         OscParam::Level,
     ],
@@ -193,11 +195,9 @@ fn oscillator(
                 choose_table(ui, params, library, table_id, table);
             });
         });
-        if let Some(t) = library.get(table) {
-            let position = params.get(id(OscParam::Position));
-            let size = vec2(ui.available_width(), WAVE_HEIGHT);
-            wave.show(ui, size, table, t, position, accent);
-        }
+        let size = vec2(ui.available_width(), WAVE_HEIGHT);
+        let oscillators = patch(|id| params.get(id)).oscillators;
+        wave.show(ui, size, library, &oscillators, which as usize, accent);
         for row in KNOB_ROWS {
             ui.columns(row.len(), |columns| {
                 for (column, param) in columns.iter_mut().zip(row) {
