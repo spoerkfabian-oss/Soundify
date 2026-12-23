@@ -5,7 +5,8 @@ use std::sync::LazyLock;
 
 use soundify_dsp::{
     EnvelopeSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, WarpMode,
-    FACTORY_NAMES, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
+    FACTORY_NAMES, MAX_UNISON, NOISE_KINDS, NOISE_SAMPLES, OSCILLATOR_COUNT, SUB_SHAPES,
+    WARP_MODES,
 };
 
 use crate::value::{Curve, Format};
@@ -222,6 +223,40 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         Format::Semitones,
         2.0,
     ));
+    // After the others, because they came later.
+    for (key, name, label, curve, format) in [
+        (
+            "noise_sample",
+            "Noise Sample",
+            "SAMPLE",
+            steps(0, last(&NOISE_SAMPLES)),
+            Format::Choice(&NOISE_SAMPLES),
+        ),
+        (
+            "noise_semitones",
+            "Noise Semitones",
+            "SEMI",
+            steps(-24, 24),
+            Format::Semitones,
+        ),
+        (
+            "noise_follows_keys",
+            "Noise Follows Keys",
+            "KEYS",
+            steps(0, 1),
+            Format::Switch,
+        ),
+    ] {
+        specs.push(spec(
+            key.into(),
+            name.into(),
+            label,
+            NOISE,
+            curve,
+            format,
+            0.0,
+        ));
+    }
     specs
 });
 
@@ -386,7 +421,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_SOURCES + 6;
+    pub const COUNT: usize = AFTER_SOURCES + 9;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -413,6 +448,12 @@ impl ParamId {
     pub const MASTER: Self = Self(AFTER_SOURCES + 4);
     /// How far pitch bend goes.
     pub const BEND_RANGE: Self = Self(AFTER_SOURCES + 5);
+    /// Built-in noise instead of white or pink.
+    pub const NOISE_SAMPLE: Self = Self(AFTER_SOURCES + 6);
+    /// Pitch of the built-in noise.
+    pub const NOISE_SEMITONES: Self = Self(AFTER_SOURCES + 7);
+    /// Whether the built-in noise follows the keys.
+    pub const NOISE_FOLLOWS_KEYS: Self = Self(AFTER_SOURCES + 8);
 
     /// A parameter of an oscillator.
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
@@ -477,6 +518,9 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
         noise: NoiseSettings {
             enabled: value(ParamId::NOISE_ENABLED) >= 0.5,
             kind: value(ParamId::NOISE_KIND) as usize,
+            sample: value(ParamId::NOISE_SAMPLE) as usize,
+            semitones: value(ParamId::NOISE_SEMITONES) as i32,
+            follows_keys: value(ParamId::NOISE_FOLLOWS_KEYS) >= 0.5,
             level: value(ParamId::NOISE_LEVEL),
         },
         amp_envelope: EnvelopeSettings {
@@ -524,6 +568,9 @@ mod tests {
         assert_eq!(key(ParamId::AMP_RELEASE), "amp_release");
         assert_eq!(key(ParamId::MASTER), "master");
         assert_eq!(key(ParamId::BEND_RANGE), "bend_range");
+        assert_eq!(key(ParamId::NOISE_SAMPLE), "noise_sample");
+        assert_eq!(key(ParamId::NOISE_SEMITONES), "noise_semitones");
+        assert_eq!(key(ParamId::NOISE_FOLLOWS_KEYS), "noise_follows_keys");
         for (i, p) in OSC_PARAMS.into_iter().enumerate() {
             assert_eq!(p as usize, i);
         }

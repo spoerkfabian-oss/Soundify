@@ -10,6 +10,8 @@ mod factory;
 mod fm;
 mod halfband;
 mod noise;
+mod noise_library;
+mod noise_sample;
 mod oscillator;
 mod patch;
 mod pitch;
@@ -24,6 +26,8 @@ pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
 pub use factory::{factory_library, FACTORY_NAMES};
 pub use noise::NOISE_KINDS;
+pub use noise_library::{noise_library, NOISE_SAMPLES};
+pub use noise_sample::NoiseSample;
 pub use oscillator::MAX_UNISON;
 pub use patch::{
     NoiseSettings, OscillatorSettings, Patch, SubSettings, OSCILLATOR_COUNT, SUB_SHAPES,

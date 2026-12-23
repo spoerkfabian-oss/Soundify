@@ -2,7 +2,7 @@
 
 A wavetable synthesizer for Windows 10/11 and Linux: a desktop app that updates itself, and a VST3/CLAP plugin.
 
-Now: two wavetable oscillators with up to 16 unison voices and warp modes (Bend, Asym, PWM, Sync, FM), sub oscillator, noise, 16 notes, four built-in wavetables with 2D/3D display, own wavetables (import WAV files, draw, set harmonics), amp envelope, on-screen piano. Coming: filter, modulation, effects, presets — see [ROADMAP.md](ROADMAP.md).
+Now: two wavetable oscillators with up to 16 unison voices and warp modes (Bend, Asym, PWM, Sync, FM), sub oscillator, noise with 12 built-in attacks and textures, MIDI keyboards, 16 notes, four built-in wavetables with 2D/3D display, own wavetables (import WAV files, draw, set harmonics), amp envelope, on-screen piano. Coming: filter, modulation, effects, presets — see [ROADMAP.md](ROADMAP.md).
 
 ## Install on Windows
 

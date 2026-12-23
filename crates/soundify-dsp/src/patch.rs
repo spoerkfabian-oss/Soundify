@@ -107,6 +107,12 @@ pub struct NoiseSettings {
     pub enabled: bool,
     /// Index into [`NOISE_KINDS`](crate::NOISE_KINDS).
     pub kind: usize,
+    /// Index into [`NOISE_SAMPLES`](crate::NOISE_SAMPLES); 0 for white or pink noise.
+    pub sample: usize,
+    /// Pitch of the sample.
+    pub semitones: i32,
+    /// Whether the pitch of the sample follows the keys.
+    pub follows_keys: bool,
     /// Linear gain.
     pub level: f32,
 }

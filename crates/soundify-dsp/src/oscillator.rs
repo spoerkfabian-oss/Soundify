@@ -2,6 +2,7 @@
 
 use crate::fm::{fm_depth, Fm, FmInput, Ramp};
 use crate::halfband::Halfband;
+use crate::noise_sample::NoiseSample;
 use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
 use crate::smoothing::Smoother;
 use crate::tables::{TableRef, Tables};
@@ -73,6 +74,8 @@ pub struct Waves<'a> {
     pub tables: &'a Tables,
     /// The reshaped cycles of oscillators A and B.
     pub warped: &'a [WarpedCycle; OSCILLATOR_COUNT],
+    /// The built-in noises.
+    pub noises: &'a [NoiseSample],
     /// Filter for the double sample rate.
     pub halfband: &'a Halfband,
 }
@@ -552,6 +555,7 @@ mod tests {
         let waves = Waves {
             tables: &tables,
             warped: &warped,
+            noises: &[],
             halfband: &halfband,
         };
         let with = |blend| {

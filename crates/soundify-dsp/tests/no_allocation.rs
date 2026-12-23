@@ -58,6 +58,9 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         noise: NoiseSettings {
             enabled: true,
             kind: 0,
+            sample: 0,
+            semitones: 0,
+            follows_keys: false,
             level: 1.0,
         },
         amp_envelope: EnvelopeSettings {
@@ -99,6 +102,9 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         engine.set_own_tables(&[choose(i), choose(i / 2)]);
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
+        patch.noise.sample = i / 3 % NOISE_SAMPLES.len();
+        patch.noise.semitones = i as i32 % 49 - 24;
+        patch.noise.follows_keys = i % 7 < 3;
         engine.set_pitch_bend((i as f32 * 0.1).sin());
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);
