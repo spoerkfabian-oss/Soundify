@@ -650,7 +650,7 @@ mod tests {
     use super::*;
     use egui::{Event, Modifiers, PointerButton, RawInput};
     use soundify_dsp::factory_library;
-    use soundify_model::ParamStore;
+    use soundify_model::{OwnSound, ParamStore};
 
     /// Oscillator A's open window without a screen.
     struct Window {
@@ -685,7 +685,7 @@ mod tests {
 
         fn picture(&mut self, events: Vec<Event>) {
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920.0, 668.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 668.0))),
                 events,
                 ..Default::default()
             };
@@ -768,7 +768,7 @@ mod tests {
             let mut events = vec![Event::PointerMoved(pos)];
             events.extend(button);
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920.0, 668.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024.0, 668.0))),
                 events,
                 ..Default::default()
             };

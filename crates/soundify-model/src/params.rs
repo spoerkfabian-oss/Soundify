@@ -4,8 +4,9 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    EnvelopeSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, WarpMode,
-    FACTORY_NAMES, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
+    EnvelopeSettings, NoiseSettings, NoiseSound, OscillatorSettings, Patch, SubSettings, WarpMode,
+    FACTORY_NAMES, FACTORY_SAMPLES, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES,
+    WARP_MODES,
 };
 
 use crate::value::{Curve, Format};
@@ -65,7 +66,7 @@ const OSC_PARAMS: [OscParam; 15] = [
 const AFTER_OSCILLATORS: usize = OSCILLATOR_COUNT * OSC_PARAMS.len();
 
 /// The sub oscillator has 4 parameters, the noise source 3.
-const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
+const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 12;
 
 /// Everything there is to know about a parameter except its current value.
 #[derive(Debug, Clone, PartialEq)]
@@ -170,6 +171,52 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
             Format::Decibels,
             0.25,
         ),
+        (
+            "noise_source",
+            "Noise Source",
+            "SOURCE",
+            NOISE,
+            // More than there are, so that new samples do not move the old ones.
+            steps(0, 31),
+            Format::Choice(&NOISE_SOURCES),
+            0.0,
+        ),
+        (
+            "noise_pitch",
+            "Noise Pitch",
+            "PITCH",
+            NOISE,
+            steps(-48, 48),
+            Format::Semitones,
+            0.0,
+        ),
+        (
+            "noise_start",
+            "Noise Start",
+            "START",
+            NOISE,
+            Curve::Linear { min: 0.0, max: 1.0 },
+            Format::Percent,
+            0.0,
+        ),
+        (
+            "noise_loop",
+            "Noise Loop",
+            "LOOP",
+            NOISE,
+            steps(0, 1),
+            Format::Switch,
+            1.0,
+        ),
+        (
+            "noise_key_tracking",
+            "Noise Key Tracking",
+            "KEY",
+            NOISE,
+            steps(0, 1),
+            Format::Switch,
+            0.0,
+        ),
     ] {
         specs.push(spec(
             key.into(),
@@ -218,6 +265,19 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
 
 const SUB: &str = "Sub";
 const NOISE: &str = "Noise";
+
+/// Sources in front of the built-in samples in [`NOISE_SOURCES`].
+const OTHER_SOURCES: usize = 2;
+/// Names of what the noise source can play.
+static NOISE_SOURCES: [&str; OTHER_SOURCES + FACTORY_SAMPLES.len()] = {
+    let mut names = ["Noise", "Own Sample", "", "", "", "", "", ""];
+    let mut i = 0;
+    while i < FACTORY_SAMPLES.len() {
+        names[OTHER_SOURCES + i] = FACTORY_SAMPLES[i].0;
+        i += 1;
+    }
+    names
+};
 
 /// Gain knobs: most of the way is spent on the loud, useful part.
 const LEVEL: Curve = Curve::Power {
@@ -392,6 +452,16 @@ impl ParamId {
     pub const NOISE_KIND: Self = Self(AFTER_OSCILLATORS + 5);
     /// Level of the noise.
     pub const NOISE_LEVEL: Self = Self(AFTER_OSCILLATORS + 6);
+    /// What the noise source plays: noise, the own sample or a built-in one.
+    pub const NOISE_SOURCE: Self = Self(AFTER_OSCILLATORS + 7);
+    /// Transposition of the noise source's samples.
+    pub const NOISE_PITCH: Self = Self(AFTER_OSCILLATORS + 8);
+    /// Where the noise source's samples start.
+    pub const NOISE_START: Self = Self(AFTER_OSCILLATORS + 9);
+    /// Whether the noise source's samples start again at their end.
+    pub const NOISE_LOOP: Self = Self(AFTER_OSCILLATORS + 10);
+    /// Whether the noise source's samples follow the played note.
+    pub const NOISE_KEY_TRACKING: Self = Self(AFTER_OSCILLATORS + 11);
     /// Attack time of the volume envelope.
     pub const AMP_ATTACK: Self = Self(AFTER_SOURCES);
     /// Decay time of the volume envelope.
@@ -465,7 +535,16 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
         },
         noise: NoiseSettings {
             enabled: value(ParamId::NOISE_ENABLED) >= 0.5,
+            sound: match value(ParamId::NOISE_SOURCE) as usize {
+                0 => NoiseSound::Noise,
+                1 => NoiseSound::OwnSample,
+                n => NoiseSound::Sample(n - OTHER_SOURCES),
+            },
             kind: value(ParamId::NOISE_KIND) as usize,
+            semitones: value(ParamId::NOISE_PITCH),
+            start: value(ParamId::NOISE_START),
+            looped: value(ParamId::NOISE_LOOP) >= 0.5,
+            key_tracking: value(ParamId::NOISE_KEY_TRACKING) >= 0.5,
             level: value(ParamId::NOISE_LEVEL),
         },
         amp_envelope: EnvelopeSettings {

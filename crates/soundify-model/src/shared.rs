@@ -1,7 +1,7 @@
 //! Exchange between the interface and the audio thread, apart from parameters.
 
 use crate::midi::MidiState;
-use crate::own_tables::OwnTables;
+use crate::own_sounds::{OwnSampleSpace, OwnTables};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// A set of MIDI notes: bit `n` stands for note `n`.
@@ -60,6 +60,7 @@ pub struct SharedState {
     peak: AtomicU32,
     voices: AtomicU32,
     own_tables: OwnTables,
+    own_sample: OwnSampleSpace,
     midi: MidiState,
 }
 
@@ -67,6 +68,11 @@ impl SharedState {
     /// The own wavetables. Not for the audio thread.
     pub fn own_tables(&self) -> &OwnTables {
         &self.own_tables
+    }
+
+    /// The own sample of the noise source, at place 0. Not for the audio thread.
+    pub fn own_sample(&self) -> &OwnSampleSpace {
+        &self.own_sample
     }
 
     /// What the MIDI keyboards of the app play. A plugin gets its notes from the DAW.

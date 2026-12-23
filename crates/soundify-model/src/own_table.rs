@@ -1,8 +1,9 @@
 //! A wavetable made by the user: imported, drawn or built from harmonics. Every edit gives a
 //! new table, so undo is keeping the old one.
 
-use base64::prelude::{Engine as _, BASE64_STANDARD};
 use soundify_dsp::{cycle_of, spectrum_of, Wavetable};
+
+use crate::own_sounds::{decode, encode, LoadError, OwnSound};
 
 /// Samples of every frame. Common among synthesizers, so files can be exchanged.
 pub const FRAME_LEN: usize = 2048;
@@ -11,21 +12,8 @@ pub const MAX_FRAMES: usize = 64;
 
 /// Longest name in characters.
 const MAX_NAME: usize = 60;
-/// Samples are saved as 16-bit numbers.
-const FULL_SCALE: f32 = 32_767.0;
 /// Number of the format that [`OwnTable::to_text`] writes.
 const FORMAT: u64 = 1;
-
-/// Why a saved table cannot be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum LoadError {
-    /// Broken or not a table at all.
-    #[error("the saved wavetable is damaged")]
-    Damaged,
-    /// Written by a newer version.
-    #[error("the saved wavetable needs a newer version of Soundify")]
-    TooNew,
-}
 
 /// Single-cycle waveforms with a name: 1 to [`MAX_FRAMES`] frames of [`FRAME_LEN`] samples
 /// from -1 to 1.
@@ -130,10 +118,14 @@ impl OwnTable {
         }
         table
     }
+}
 
-    /// Makes the table playable. Slow and allocates. Playing leaves out the constant offset;
-    /// a frame that would get louder than full level without it is turned down.
-    pub fn build(&self) -> Wavetable {
+impl OwnSound for OwnTable {
+    type Playable = Wavetable;
+
+    /// Playing leaves out the constant offset; a frame that would get louder than full level
+    /// without it is turned down.
+    fn build(&self) -> Wavetable {
         let frames: Vec<_> = self
             .frames
             .iter()
@@ -149,56 +141,31 @@ impl OwnTable {
         Wavetable::from_cycles_as_loud(&self.name, &frames)
     }
 
-    /// Text for DAW projects and presets.
-    pub fn to_text(&self) -> String {
-        let bytes: Vec<u8> = self
-            .frames
-            .iter()
-            .flatten()
-            .flat_map(|s| ((s * FULL_SCALE).round() as i16).to_le_bytes())
-            .collect();
+    fn to_text(&self) -> String {
         serde_json::json!({
             "format": FORMAT,
             "name": self.name,
             "frame_len": FRAME_LEN,
-            "samples": BASE64_STANDARD.encode(bytes),
+            "samples": encode(self.frames.iter().flatten()),
         })
         .to_string()
     }
 
-    /// Reads what [`OwnTable::to_text`] wrote.
-    pub fn from_text(text: &str) -> Result<Self, LoadError> {
+    fn from_text(text: &str) -> Result<Self, LoadError> {
         let value: serde_json::Value =
             serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
-        let format = value["format"].as_u64().ok_or(LoadError::Damaged)?;
-        if format > FORMAT {
+        if value["format"].as_u64().ok_or(LoadError::Damaged)? > FORMAT {
             return Err(LoadError::TooNew);
         }
-        let (name, samples) = value["name"]
-            .as_str()
-            .zip(value["samples"].as_str())
-            .ok_or(LoadError::Damaged)?;
-        let bytes = BASE64_STANDARD
-            .decode(samples)
-            .map_err(|_| LoadError::Damaged)?;
-        let frame_bytes = FRAME_LEN * 2;
-        let fits = value["frame_len"].as_u64() == Some(FRAME_LEN as u64)
-            && bytes.len() % frame_bytes == 0
-            && (1..=MAX_FRAMES).contains(&(bytes.len() / frame_bytes));
-        if !fits {
-            return Err(LoadError::Damaged);
-        }
-        let frames: Vec<Vec<f32>> = bytes
-            .chunks_exact(frame_bytes)
-            .map(|frame| {
-                frame
-                    .chunks_exact(2)
-                    .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / FULL_SCALE)
-                    .map(|s| s.max(-1.0))
-                    .collect()
-            })
-            .collect();
-        Ok(Self::new(name, &frames))
+        let read = || {
+            let samples = decode(value["samples"].as_str()?)?;
+            let fits = value["frame_len"].as_u64() == Some(FRAME_LEN as u64)
+                && samples.len().is_multiple_of(FRAME_LEN)
+                && (1..=MAX_FRAMES).contains(&(samples.len() / FRAME_LEN));
+            let frames: Vec<_> = samples.chunks(FRAME_LEN).map(<[f32]>::to_vec).collect();
+            fits.then_some(Self::new(value["name"].as_str()?, &frames))
+        };
+        read().ok_or(LoadError::Damaged)
     }
 }
 
