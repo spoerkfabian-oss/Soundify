@@ -103,10 +103,11 @@ impl Format {
             Format::Seconds => format!("{value:.2} s"),
             Format::Count => format!("{value:.0}"),
             Format::Switch => if value >= 0.5 { "On" } else { "Off" }.into(),
-            // Places kept free for later have no name yet.
             Format::Choice(names) => names
                 .get(value.max(0.0) as usize)
-                .map_or_else(|| format!("{value:.0}"), |n| (*n).into()),
+                .copied()
+                .unwrap_or("?")
+                .into(),
         }
     }
 
@@ -136,10 +137,7 @@ impl Format {
                 _ => return None,
             },
             Format::Choice(names) => {
-                match names.iter().position(|n| n.eq_ignore_ascii_case(&text)) {
-                    Some(place) => place as f32,
-                    None => text.parse().ok()?,
-                }
+                names.iter().position(|n| n.eq_ignore_ascii_case(&text))? as f32
             }
             _ => number.ok()?,
         })
@@ -166,7 +164,7 @@ mod tests {
             (Format::Semitones, 7.0, "+7 st"),
             (Format::Cents, -0.01, "0.0 ct"),
             (CHOICE, 1.0, "Saw to Square"),
-            (CHOICE, 99.0, "99"),
+            (CHOICE, 99.0, "?"),
         ] {
             assert_eq!(format.text(value), text);
         }

@@ -72,7 +72,7 @@ pub struct SynthParams {
     /// Never changes after creation: the DAW holds pointers to the entries.
     list: Box<[HostParam]>,
     pub window: Arc<EguiState>,
-    /// Holds the own wavetables and sample, which the DAW saves together with the parameters.
+    /// Holds the own wavetables, which the DAW saves together with the parameters.
     shared: Arc<SharedState>,
     /// Place of the parameter whose knob is being dragged, or [`NONE`].
     dragged: AtomicUsize,
@@ -80,9 +80,6 @@ pub struct SynthParams {
 
 /// Names of the own wavetables of oscillators A and B in DAW projects. Never change them.
 const OWN_TABLES: [&str; OSCILLATOR_COUNT] = ["osc_a_own_table_data", "osc_b_own_table_data"];
-
-/// Name of the own sample of the noise source in DAW projects. Never change it.
-const OWN_SAMPLE: &str = "noise_sample_data";
 
 const NONE: usize = usize::MAX;
 
@@ -127,9 +124,7 @@ unsafe impl Params for SynthParams {
         let own = self.shared.own_tables();
         (0..OSCILLATOR_COUNT)
             .zip(OWN_TABLES)
-            .map(|(which, key)| (key, own.save(which)))
-            .chain([(OWN_SAMPLE, self.shared.own_sample().save(0))])
-            .filter_map(|(key, text)| Some((key.to_owned(), text?)))
+            .filter_map(|(which, key)| Some((key.to_owned(), own.save(which)?)))
             .collect()
     }
 
@@ -140,10 +135,6 @@ unsafe impl Params for SynthParams {
             if let Err(e) = self.shared.own_tables().load(which, text) {
                 nih_error!("{key}: {e}");
             }
-        }
-        let text = saved.get(OWN_SAMPLE).map(String::as_str);
-        if let Err(e) = self.shared.own_sample().load(0, text) {
-            nih_error!("{OWN_SAMPLE}: {e}");
         }
     }
 }
@@ -200,7 +191,7 @@ impl ParamAccess for HostParams<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soundify_model::{OwnSample, OwnTable};
+    use soundify_model::OwnTable;
 
     #[test]
     fn the_daw_starts_with_the_same_sound_as_the_app() {
@@ -273,19 +264,5 @@ mod tests {
             SynthParams::new(Default::default()).param_map().len(),
             ParamId::COUNT
         );
-    }
-
-    #[test]
-    fn the_own_sample_is_saved_in_the_project() {
-        let sample = || Some(Arc::new(OwnSample::new("Kick", 44_100, &[0.5], &[0.5])));
-        let params = SynthParams::new(Default::default());
-        params.shared.own_sample().set(0, sample());
-        let saved = params.serialize_fields();
-        let other = SynthParams::new(Default::default());
-        other.deserialize_fields(&saved);
-        assert_eq!(other.shared.own_sample().get(0).unwrap().name(), "Kick");
-        // A project without one.
-        other.deserialize_fields(&BTreeMap::new());
-        assert!(other.shared.own_sample().get(0).is_none());
     }
 }

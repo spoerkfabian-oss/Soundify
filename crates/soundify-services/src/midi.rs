@@ -1,136 +1,167 @@
-//! Input from MIDI keyboards.
+//! Listens to all MIDI keyboards of the computer, also to those plugged in later.
 
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use midir::{Ignore, MidiInput, MidiInputConnection};
+use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort};
 
-/// Pause between looks for new and unplugged keyboards.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
-/// Name of this program in the system's list of MIDI connections.
-const CLIENT: &str = "Soundify";
-/// Ports that every Linux system has and that are no keyboards.
-const NO_KEYBOARDS: [&str; 2] = ["Midi Through", CLIENT];
+const NAME: &str = "Soundify";
+/// How often to look for new and vanished keyboards.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// The same on systems without MIDI, where every look fails.
+const RETRY_EVERY: Duration = Duration::from_secs(30);
 
-/// What to do with MIDI input. Called on the system's MIDI threads.
-pub trait MidiReceiver: Send + Sync + 'static {
-    /// One complete message.
-    fn message(&self, bytes: &[u8]);
-    /// A keyboard was unplugged, so its keys will not be reported as released.
-    fn disconnected(&self);
+/// Names of the keyboards that were found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MidiDevices {
+    /// They can be played.
+    pub open: Vec<String>,
+    /// They cannot be opened, usually because another program uses them.
+    pub refused: Vec<String>,
 }
 
-/// Listens to all MIDI keyboards, also to those connected later. Dropping it closes them.
-pub struct MidiKeyboards {
-    names: Arc<Mutex<Vec<String>>>,
-    /// Closing this ends the thread.
-    _stop: Sender<()>,
+/// Keeps all MIDI keyboards open until it is dropped.
+#[derive(Debug)]
+pub struct MidiInputs {
+    devices: Arc<Mutex<MidiDevices>>,
+    /// Closing this channel ends the thread.
+    _running: Sender<()>,
 }
 
-impl MidiKeyboards {
-    /// Starts to listen, on a thread of its own because looking for devices can take long.
-    pub fn listen(receiver: Arc<dyn MidiReceiver>) -> Self {
-        let names = Arc::new(Mutex::new(Vec::new()));
-        let (stop, stopped) = channel::<()>();
-        let shown = names.clone();
+impl MidiInputs {
+    /// Starts to listen. `make` creates a receiver for each keyboard; it gets one message per
+    /// call and is dropped when the keyboard vanishes.
+    pub fn start<R>(make: impl Fn() -> R + Send + 'static) -> Self
+    where
+        R: FnMut(&[u8]) + Send + 'static,
+    {
+        let devices = Arc::new(Mutex::new(MidiDevices::default()));
+        let (running, stop) = channel::<()>();
+        let found = devices.clone();
+        // An own thread: opening and closing a device can take a while.
         std::thread::spawn(move || {
-            let mut open: Vec<Keyboard> = Vec::new();
+            let mut listener = Listener::default();
             loop {
-                look_for_keyboards(&mut open, &receiver);
-                *shown.lock().unwrap_or_else(PoisonError::into_inner) =
-                    open.iter().map(|k| k.name.clone()).collect();
-                if stopped.recv_timeout(LOOK_EVERY) == Err(RecvTimeoutError::Disconnected) {
-                    break;
+                let pause = match listener.look(&make) {
+                    Some(now) => {
+                        *lock(&found) = now;
+                        LOOK_EVERY
+                    }
+                    None => RETRY_EVERY,
+                };
+                if stop.recv_timeout(pause) != Err(RecvTimeoutError::Timeout) {
+                    return;
                 }
             }
-            drop(open);
-            receiver.disconnected();
         });
-        Self { names, _stop: stop }
+        Self {
+            devices,
+            _running: running,
+        }
     }
 
-    /// Names of the connected keyboards.
-    pub fn names(&self) -> Vec<String> {
-        self.names
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    /// The keyboards of the moment.
+    pub fn devices(&self) -> MidiDevices {
+        lock(&self.devices).clone()
     }
 }
 
-struct Keyboard {
+fn lock(devices: &Mutex<MidiDevices>) -> MutexGuard<'_, MidiDevices> {
+    // Always replaced as a whole, so a panic elsewhere leaves nothing half done.
+    devices.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+struct Open {
     id: String,
     name: String,
     _connection: MidiInputConnection<()>,
 }
 
-/// Closes keyboards that are gone and opens new ones. One that another program uses alone
-/// is tried again next time.
-fn look_for_keyboards(open: &mut Vec<Keyboard>, receiver: &Arc<dyn MidiReceiver>) {
-    // Without MIDI in the system there are no keyboards.
-    let Ok(input) = MidiInput::new(CLIENT) else {
-        return;
-    };
-    let ports = input.ports();
-    let before = open.len();
-    open.retain(|k| ports.iter().any(|p| p.id() == k.id));
-    if open.len() < before {
-        receiver.disconnected();
-    }
-    for port in &ports {
-        let id = port.id();
-        let Ok(name) = input.port_name(port) else {
-            continue;
-        };
-        let known = open.iter().any(|k| k.id == id);
-        if known || NO_KEYBOARDS.iter().any(|n| name.starts_with(n)) {
-            continue;
+/// The state of the thread.
+#[derive(Default)]
+struct Listener {
+    /// Only for looking; every connection has one of its own.
+    looking: Option<MidiInput>,
+    open: Vec<Open>,
+}
+
+impl Listener {
+    /// Closes vanished keyboards and opens new ones. `None` if the system has no MIDI.
+    fn look<R>(&mut self, make: &impl Fn() -> R) -> Option<MidiDevices>
+    where
+        R: FnMut(&[u8]) + Send + 'static,
+    {
+        if self.looking.is_none() {
+            self.looking = MidiInput::new(NAME).ok();
         }
-        // Every connection uses up a client.
-        let Ok(mut client) = MidiInput::new(CLIENT) else {
-            continue;
-        };
-        client.ignore(Ignore::All);
-        let receiver = receiver.clone();
-        let connection = client.connect(
-            port,
-            "keyboard",
-            move |_, bytes, _| receiver.message(bytes),
-            (),
-        );
-        if let Ok(connection) = connection {
-            open.push(Keyboard {
-                id,
-                name,
-                _connection: connection,
-            });
+        let looking = self.looking.as_ref()?;
+        let ports: Vec<(String, String, MidiInputPort)> = looking
+            .ports()
+            .into_iter()
+            // One that vanishes right now has no name any more.
+            .filter_map(|p| Some((p.id(), looking.port_name(&p).ok()?, p)))
+            .filter(|(_, name, _)| is_keyboard(name))
+            .collect();
+        // The name too: on Linux another device can get the number of the last one.
+        self.open.retain(|o| {
+            ports
+                .iter()
+                .any(|(id, name, _)| *id == o.id && *name == o.name)
+        });
+        let mut refused = Vec::new();
+        for (id, name, port) in ports {
+            if self.open.iter().any(|o| o.id == id) {
+                continue;
+            }
+            match connect(&port, make()) {
+                Some(connection) => self.open.push(Open {
+                    id,
+                    name,
+                    _connection: connection,
+                }),
+                // Tried again at the next look.
+                None => refused.push(name),
+            }
         }
+        Some(MidiDevices {
+            open: self.open.iter().map(|o| o.name.clone()).collect(),
+            refused,
+        })
     }
+}
+
+/// Linux offers a loop from MIDI output to input that is not a device.
+fn is_keyboard(name: &str) -> bool {
+    !name.contains("Midi Through")
+}
+
+fn connect<R>(port: &MidiInputPort, mut receiver: R) -> Option<MidiInputConnection<()>>
+where
+    R: FnMut(&[u8]) + Send + 'static,
+{
+    let mut input = MidiInput::new(NAME).ok()?;
+    // SysEx, clock and active sensing.
+    input.ignore(Ignore::All);
+    input
+        .connect(port, NAME, move |_, bytes, ()| receiver(bytes), ())
+        .ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
-    fn closing_reports_that_all_keys_are_up() {
-        struct Closed(AtomicBool);
-        impl MidiReceiver for Closed {
-            fn message(&self, _bytes: &[u8]) {}
-            fn disconnected(&self) {
-                self.0.store(true, Ordering::Release);
-            }
-        }
-        let closed = Arc::new(Closed(AtomicBool::new(false)));
-        drop(MidiKeyboards::listen(closed.clone()));
-        for _ in 0..500 {
-            if closed.0.load(Ordering::Acquire) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("nothing was reported");
+    fn a_computer_without_midi_is_no_problem() {
+        let inputs = MidiInputs::start(|| |_: &[u8]| {});
+        std::thread::sleep(Duration::from_millis(100));
+        let _ = inputs.devices();
+    }
+
+    #[test]
+    fn the_loop_of_linux_is_no_keyboard() {
+        assert!(!is_keyboard("Midi Through:Midi Through Port-0 14:0"));
+        assert!(is_keyboard("Launchkey Mini:Launchkey Mini MIDI 1 24:0"));
     }
 }

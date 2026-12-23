@@ -15,6 +15,7 @@ Dependencies point only upwards in this table.
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
 | App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
+| Tools | `soundify-profiling` | measuring points for the Timesaver profiler; empty in normal builds |
 | Tools | `xtask` | `cargo xtask check` and `cargo xtask bundle` |
 
 App and plugin differ only in where parameters live and who asks for samples. Both show `soundify_ui::Editor` and play `soundify_model::Instrument`.
@@ -22,7 +23,7 @@ App and plugin differ only in where parameters live and who asks for samples. Bo
 ```
 interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin)
     │                                   │ patch()
-    └── SharedState (keys, self-test, meter) ──▶ Instrument ──▶ Engine ──▶ samples
+    └── SharedState (keys, MIDI, self-test, meter) ──▶ Instrument ──▶ Engine ──▶ samples
 ```
 
 ## Parameters
@@ -43,7 +44,7 @@ interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin
 
 ## Threads
 
-The audio thread never waits. Parameters are atomics. On-screen keys are shared as "these keys are down" and not as events, so a lost message cannot leave a note hanging. MIDI keyboards of the app work the same way (`MidiState`: keys, velocities, wheel, pedal); the plugin gets exact events from the DAW instead. Meter and voice count go back the same way. Own wavetables are handed over through a triple buffer: the newest state wins, nobody waits, and `OwnTables` keeps every table until the audio thread has let go of it, so memory is never freed there. Everything else (files, network) runs on ordinary threads that report through channels.
+The audio thread never waits. Parameters are atomics. On-screen keys are shared as "these keys are down" and not as events, so a lost message cannot leave a note hanging. Meter and voice count go back the same way. Own wavetables are handed over through a triple buffer: the newest state wins, nobody waits, and `OwnTables` keeps every table until the audio thread has let go of it, so memory is never freed there. Everything else (files, network) runs on ordinary threads that report through channels.
 
 ## Own wavetables in projects
 

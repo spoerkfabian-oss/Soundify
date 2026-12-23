@@ -18,8 +18,13 @@ assert_no_alloc.workspace = true
 eframe.workspace = true
 soundify-dsp.workspace = true
 soundify-model.workspace = true
+soundify-profiling.workspace = true
 soundify-services.workspace = true
 soundify-ui.workspace = true
+
+[features]
+# Lets `--profile` record for the Timesaver profiler. Not in released builds.
+profiling = ["soundify-profiling/on"]
 
 [build-dependencies]
 winresource = "0.1"

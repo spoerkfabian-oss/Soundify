@@ -6,15 +6,13 @@
 
 mod engine;
 mod envelope;
-mod exchange;
 mod factory;
-mod factory_samples;
 mod fm;
 mod halfband;
 mod noise;
 mod oscillator;
 mod patch;
-mod sample;
+mod pitch;
 mod self_test;
 mod smoothing;
 mod tables;
@@ -25,13 +23,11 @@ mod wavetable;
 pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
 pub use factory::{factory_library, FACTORY_NAMES};
-pub use factory_samples::{factory_samples, FACTORY_SAMPLES};
 pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
 pub use patch::{
-    NoiseSettings, NoiseSound, OscillatorSettings, Patch, SubSettings, OSCILLATOR_COUNT, SUB_SHAPES,
+    NoiseSettings, OscillatorSettings, Patch, SubSettings, OSCILLATOR_COUNT, SUB_SHAPES,
 };
-pub use sample::{OwnSampleSlot, Sample};
 pub use self_test::SELF_TEST_SECONDS;
 pub use tables::{OwnWavetables, Tables};
 pub use warp::{draw_oscillator, WarpMode, WARP_MODES};

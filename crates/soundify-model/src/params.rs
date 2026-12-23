@@ -4,9 +4,8 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    EnvelopeSettings, NoiseSettings, NoiseSound, OscillatorSettings, Patch, SubSettings, WarpMode,
-    FACTORY_NAMES, FACTORY_SAMPLES, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES,
-    WARP_MODES,
+    EnvelopeSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, WarpMode,
+    FACTORY_NAMES, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::value::{Curve, Format};
@@ -66,7 +65,7 @@ const OSC_PARAMS: [OscParam; 15] = [
 const AFTER_OSCILLATORS: usize = OSCILLATOR_COUNT * OSC_PARAMS.len();
 
 /// The sub oscillator has 4 parameters, the noise source 3.
-const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 12;
+const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
 
 /// Everything there is to know about a parameter except its current value.
 #[derive(Debug, Clone, PartialEq)]
@@ -171,52 +170,6 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
             Format::Decibels,
             0.25,
         ),
-        (
-            "noise_source",
-            "Noise Source",
-            "SOURCE",
-            NOISE,
-            // More than there are, so that new samples do not move the old ones.
-            steps(0, 31),
-            Format::Choice(&NOISE_SOURCES),
-            0.0,
-        ),
-        (
-            "noise_pitch",
-            "Noise Pitch",
-            "PITCH",
-            NOISE,
-            steps(-48, 48),
-            Format::Semitones,
-            0.0,
-        ),
-        (
-            "noise_start",
-            "Noise Start",
-            "START",
-            NOISE,
-            Curve::Linear { min: 0.0, max: 1.0 },
-            Format::Percent,
-            0.0,
-        ),
-        (
-            "noise_loop",
-            "Noise Loop",
-            "LOOP",
-            NOISE,
-            steps(0, 1),
-            Format::Switch,
-            1.0,
-        ),
-        (
-            "noise_key_tracking",
-            "Noise Key Tracking",
-            "KEY",
-            NOISE,
-            steps(0, 1),
-            Format::Switch,
-            0.0,
-        ),
     ] {
         specs.push(spec(
             key.into(),
@@ -260,24 +213,20 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         Format::Decibels,
         1.0,
     ));
+    specs.push(spec(
+        "bend_range".into(),
+        "Pitch Bend Range".into(),
+        "BEND",
+        "Master",
+        steps(0, 24),
+        Format::Semitones,
+        2.0,
+    ));
     specs
 });
 
 const SUB: &str = "Sub";
 const NOISE: &str = "Noise";
-
-/// Sources in front of the built-in samples in [`NOISE_SOURCES`].
-const OTHER_SOURCES: usize = 2;
-/// Names of what the noise source can play.
-static NOISE_SOURCES: [&str; OTHER_SOURCES + FACTORY_SAMPLES.len()] = {
-    let mut names = ["Noise", "Own Sample", "", "", "", "", "", ""];
-    let mut i = 0;
-    while i < FACTORY_SAMPLES.len() {
-        names[OTHER_SOURCES + i] = FACTORY_SAMPLES[i].0;
-        i += 1;
-    }
-    names
-};
 
 /// Gain knobs: most of the way is spent on the loud, useful part.
 const LEVEL: Curve = Curve::Power {
@@ -437,7 +386,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_SOURCES + 5;
+    pub const COUNT: usize = AFTER_SOURCES + 6;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -452,16 +401,6 @@ impl ParamId {
     pub const NOISE_KIND: Self = Self(AFTER_OSCILLATORS + 5);
     /// Level of the noise.
     pub const NOISE_LEVEL: Self = Self(AFTER_OSCILLATORS + 6);
-    /// What the noise source plays: noise, the own sample or a built-in one.
-    pub const NOISE_SOURCE: Self = Self(AFTER_OSCILLATORS + 7);
-    /// Transposition of the noise source's samples.
-    pub const NOISE_PITCH: Self = Self(AFTER_OSCILLATORS + 8);
-    /// Where the noise source's samples start.
-    pub const NOISE_START: Self = Self(AFTER_OSCILLATORS + 9);
-    /// Whether the noise source's samples start again at their end.
-    pub const NOISE_LOOP: Self = Self(AFTER_OSCILLATORS + 10);
-    /// Whether the noise source's samples follow the played note.
-    pub const NOISE_KEY_TRACKING: Self = Self(AFTER_OSCILLATORS + 11);
     /// Attack time of the volume envelope.
     pub const AMP_ATTACK: Self = Self(AFTER_SOURCES);
     /// Decay time of the volume envelope.
@@ -472,6 +411,8 @@ impl ParamId {
     pub const AMP_RELEASE: Self = Self(AFTER_SOURCES + 3);
     /// Output volume.
     pub const MASTER: Self = Self(AFTER_SOURCES + 4);
+    /// How far pitch bend goes.
+    pub const BEND_RANGE: Self = Self(AFTER_SOURCES + 5);
 
     /// A parameter of an oscillator.
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
@@ -535,16 +476,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
         },
         noise: NoiseSettings {
             enabled: value(ParamId::NOISE_ENABLED) >= 0.5,
-            sound: match value(ParamId::NOISE_SOURCE) as usize {
-                0 => NoiseSound::Noise,
-                1 => NoiseSound::OwnSample,
-                n => NoiseSound::Sample(n - OTHER_SOURCES),
-            },
             kind: value(ParamId::NOISE_KIND) as usize,
-            semitones: value(ParamId::NOISE_PITCH),
-            start: value(ParamId::NOISE_START),
-            looped: value(ParamId::NOISE_LOOP) >= 0.5,
-            key_tracking: value(ParamId::NOISE_KEY_TRACKING) >= 0.5,
             level: value(ParamId::NOISE_LEVEL),
         },
         amp_envelope: EnvelopeSettings {
@@ -554,6 +486,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             release: value(ParamId::AMP_RELEASE),
         },
         master_gain: value(ParamId::MASTER),
+        bend_range: value(ParamId::BEND_RANGE),
     }
 }
 
@@ -590,6 +523,7 @@ mod tests {
         assert_eq!(key(ParamId::AMP_ATTACK), "amp_attack");
         assert_eq!(key(ParamId::AMP_RELEASE), "amp_release");
         assert_eq!(key(ParamId::MASTER), "master");
+        assert_eq!(key(ParamId::BEND_RANGE), "bend_range");
         for (i, p) in OSC_PARAMS.into_iter().enumerate() {
             assert_eq!(p as usize, i);
         }

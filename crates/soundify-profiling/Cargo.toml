@@ -1,0 +1,27 @@
+[package]
+name = "soundify-profiling"
+description = "Measuring points for the Timesaver profiler. Empty unless switched on."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Switched on by the feature `profiling` of soundify-app only.
+on = ["dep:trace-client"]
+
+[dependencies]
+trace-client = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "5ed051611611dab6dd1fc4ef372131b99f592ade", optional = true }
+
+[dev-dependencies]
+assert_no_alloc.workspace = true
+soundify-model.workspace = true
+
+[[test]]
+name = "recording"
+required-features = ["on"]
+
+[lints]
+workspace = true

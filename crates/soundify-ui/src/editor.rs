@@ -10,16 +10,15 @@ use crate::envelope_view::envelope_view;
 use crate::keyboard::Keyboard;
 use crate::knob::knob;
 use crate::meter::Meter;
-use crate::noise_panel::NoisePanel;
 use crate::table_editor::TableEditor;
 use crate::theme;
 use crate::wave_view::WaveView;
 
 /// Size the screen is made for, in points.
-pub const EDITOR_SIZE: Vec2 = vec2(1024.0, 668.0);
+pub const EDITOR_SIZE: Vec2 = vec2(920.0, 668.0);
 
 const WAVE_HEIGHT: f32 = 128.0;
-const ENVELOPE_VIEW: Vec2 = vec2(187.0, 70.0);
+const ENVELOPE_VIEW: Vec2 = vec2(205.0, 70.0);
 const KEYBOARD_HEIGHT: f32 = 72.0;
 const KNOB_ROWS: [&[OscParam]; 2] = [
     &[
@@ -40,6 +39,7 @@ const KNOB_ROWS: [&[OscParam]; 2] = [
     ],
 ];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
+const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
 const ENVELOPE: [ParamId; 4] = [
     ParamId::AMP_ATTACK,
     ParamId::AMP_DECAY,
@@ -53,7 +53,6 @@ pub struct Editor {
     tables: Tables,
     waves: [WaveView; 2],
     table_editors: [TableEditor; 2],
-    noise: NoisePanel,
     keyboard: Keyboard,
     meter: Meter,
     hint: &'static str,
@@ -68,7 +67,6 @@ impl Editor {
             tables: Tables::new(library),
             table_editors: [Oscillator::A, Oscillator::B].map(TableEditor::new),
             waves: Default::default(),
-            noise: NoisePanel::default(),
             keyboard: Keyboard::new(computer_keys),
             meter: Meter::default(),
             hint: if computer_keys {
@@ -111,7 +109,8 @@ impl Editor {
                 ParamId::SUB_ENABLED,
                 &SUB,
             );
-            self.noise.show(ui, params, shared);
+            let accent = theme::ACCENT_NOISE;
+            small_source(ui, params, "NOISE", accent, ParamId::NOISE_ENABLED, &NOISE);
             envelope(ui, params);
         });
         let size = vec2(ui.available_width(), KEYBOARD_HEIGHT);
@@ -148,6 +147,7 @@ impl Editor {
             extra(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 knob(ui, params, ParamId::MASTER, theme::ACCENT_MAIN);
+                knob(ui, params, ParamId::BEND_RANGE, theme::ACCENT_MAIN);
                 let layout = egui::Layout::top_down(egui::Align::Min);
                 ui.allocate_ui_with_layout(vec2(140.0, 74.0), layout, |ui| {
                     ui.add_space(20.0);
@@ -163,7 +163,7 @@ impl Editor {
     }
 }
 
-pub(crate) fn panel() -> Frame {
+fn panel() -> Frame {
     Frame::new()
         .fill(theme::PANEL)
         .corner_radius(6.0)
@@ -178,7 +178,7 @@ fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     });
 }
 
-pub(crate) fn title(ui: &mut Ui, text: &str, color: Color32) {
+fn title(ui: &mut Ui, text: &str, color: Color32) {
     ui.label(
         RichText::new(text)
             .font(theme::title_font())
@@ -225,7 +225,7 @@ fn oscillator(
 }
 
 /// Checkbox that switches a sound source on or off.
-pub(crate) fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
+fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
     let mut on = params.get(id) >= 0.5;
     let response = ui.checkbox(&mut on, "");
     if response.on_hover_text("Switch on or off").changed() {

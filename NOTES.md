@@ -26,34 +26,35 @@
 | 2026-12-23 | Parameter keys stay as they are, new ones are only added | owner approved: Musiton's presets and its AI tools address them by name |
 | 2026-12-23 | Setup and `.tar.gz` contain a `build.txt` with the build number | the owner's hub shows the installed build; the `.deb` has the number in its version |
 | 2026-12-23 | An own wavetable is switched on by a new parameter `osc_?_own_table` | the ranges of released parameters must not change, or old projects would sound different |
+| 2026-12-23 | Measuring for Timesaver is a feature of the app (`profiling`), not part of released builds or the plugin. `trace-client` is fixed to one commit | normal builds stay exactly as fast; a change in Timesaver cannot break ours. Its repository must stay public |
+| 2026-12-23 | With `profiling`, the audio thread allocates its buffer once, at its first block | the system starts that thread, so nobody else can do it; owner agreed |
+| 2026-12-23 | MIDI keyboards pass on a state (how often a note was pressed, how many keyboards hold it), not events | no queue can overflow and no note can hang; unplugging one keyboard releases only its own keys |
+| 2026-12-23 | The app opens all MIDI keyboards by itself and looks for new ones every second; a button switches them off | nothing to set up; on Windows often only one program at a time can use a keyboard |
+| 2026-12-23 | The mod wheel makes a vibrato: 5.5 waves per second, up to 50 cents | it should do something useful at once. Phase 4 must keep this as the default modulation, or saved songs change |
+| 2026-12-23 | The pedal counts as down from 64 of 127, not from exactly the middle | hidden VST3 parameters report 0.5 when they were never touched |
 | 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | owner decided: a song sounds the same on every computer and after the WAV was moved; the rounding noise is 98 dB down |
 | 2026-12-23 | At most 64 frames; longer files are thinned out evenly | 256 frames would take over 30 MB per oscillator; frames are blended anyway |
 | 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
-| 2026-12-23 | The goal is the range of functions of Serum 2; order: rest of phase 2, Timesaver, filters (owner) | presets, tables and artwork of Serum are protected, so everything is made here |
-| 2026-12-23 | A larger window that can be scaled, with tabs (owner) | the functions of Serum 2 do not fit into 920 x 668 |
-| 2026-12-23 | Only one session works on this repository (owner) | two at a time easily build the same thing twice |
-| 2026-12-23 | The app listens to all MIDI keyboards at once; a button switches MIDI off | plays without any setup; on Windows a keyboard can only be used by one program at a time |
-| 2026-12-23 | The pitch wheel reaches two semitones | usual; to be adjustable in phase 8 |
 
 ## Open issues
-- A review by another tool said that the limit of the FM depth lacks a factor of 2π (`fm.rs`, `largest_shift`). Checked: it does not. The limit is divided by the steepness of the modulator, which is 2π per cycle for a sine and so turns radians into cycles.
-- MIDI keyboards were not tested with a real one; the build computers have none.
 - An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
 - The window for choosing files has no owner window. If a DAW puts it behind its own window, it has to be brought to the front by hand. Not tested on Windows yet.
-- FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 10 should help.
+- FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.
 - Switching a table or warp mode fades over a fixed number of samples, not a fixed time. At 192 kHz that is short (0.17 ms); no click was measured at 44.1 and 48 kHz.
 - Musiton opens plugin windows only on Windows (`window::SUPPORTED` in its `musiton-plugin-host`). On Linux it shows sliders instead of Soundify's window. To be solved in Musiton.
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
 - Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
-- The plugin window has a fixed size of 920 x 668 pixels, which is small on high-resolution screens (phase 3).
+- The plugin window has a fixed size of 920 x 668 pixels, which is small on high-resolution screens (phase 7).
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
 - If a DAW sends blocks of only a few samples, a moving pitch changes the mip level there without a blend, and a stolen low voice reads its old level for up to 32 samples. Whether that can be heard is not known.
 - **Import WAV…** needs a desktop portal or `zenity` on Linux. Without either, nothing visible happens.
 - To be checked in Musiton: does it notice a drawing as a change of the project if the own wavetable was already on?
 - A Windows setup that is cancelled because Soundify runs has already written the new `build.txt`; the next complete setup corrects it.
+- Screen, computer keys, MIDI keyboards and the DAW share one voice per note: releasing a note on one of them ends it for all.
+- To be checked in Musiton: a held note must stay steady right after a project was loaded. A host that sends the values of hidden MIDI parameters nobody touched (0.5) would cause a permanent vibrato.
 
 ## Phase log
-- **Phase 2 (in progress).** Sub oscillator, noise, warp modes and own wavetables (import, drawing) and MIDI keyboards are built. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
+- **Phase 2 (in progress).** Sub oscillator, noise, warp modes, own wavetables (import, drawing) and MIDI (keyboards, pitch bend, mod wheel, pedal) are built. MIDI was not tried with a real keyboard. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
 - **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.

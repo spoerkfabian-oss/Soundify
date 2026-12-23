@@ -45,12 +45,7 @@ fn patch() -> Patch {
         },
         noise: NoiseSettings {
             enabled: false,
-            sound: NoiseSound::Noise,
             kind: 0,
-            semitones: 0.0,
-            start: 0.0,
-            looped: true,
-            key_tracking: false,
             level: 1.0,
         },
         amp_envelope: EnvelopeSettings {
@@ -60,6 +55,7 @@ fn patch() -> Patch {
             release: 0.05,
         },
         master_gain: 1.0,
+        bend_range: 2.0,
     }
 }
 
@@ -232,55 +228,6 @@ fn notes_are_in_tune() {
         let cycles = l.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32;
         assert!((cycles - hz(note)).abs() <= 1.0, "note {note}: {cycles} Hz");
     }
-}
-
-#[test]
-fn the_pitch_wheel_reaches_two_semitones_without_clicks() {
-    for (bend, semitones) in [(1.0, 2.0), (-0.5, -1.0), (f32::NAN, 0.0)] {
-        let mut e = engine(smooth_patch());
-        e.set_pitch_bend(bend);
-        e.note_on(69, 1.0);
-        render(&mut e, 4_800);
-        let (l, _) = render(&mut e, 48_000);
-        let crossings = l.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
-        let wanted = 440.0 * (semitones / 12.0_f32).exp2();
-        assert!(
-            (crossings as f32 - wanted).abs() < 1.5,
-            "{bend}: {crossings} Hz"
-        );
-    }
-    assert_no_click("pitch wheel", |e| e.set_pitch_bend(1.0));
-}
-
-#[test]
-fn the_pedal_holds_released_notes_until_it_is_lifted() {
-    let mut e = engine(patch());
-    e.set_pedal(true);
-    e.note_on(60, 1.0);
-    e.note_on(64, 1.0);
-    e.note_off(60);
-    render(&mut e, 24_000);
-    assert_eq!(e.active_voices(), 2);
-    e.set_pedal(false);
-    render(&mut e, 24_000);
-    assert_eq!(e.active_voices(), 1, "the key that is still down goes on");
-    e.note_off(64);
-    render(&mut e, 24_000);
-    assert_eq!(e.active_voices(), 0);
-
-    // Played again while the pedal is down: held by the key, not by the pedal any more.
-    e.set_pedal(true);
-    e.note_on(60, 1.0);
-    e.note_off(60);
-    e.note_on(60, 1.0);
-    e.set_pedal(false);
-    render(&mut e, 24_000);
-    assert_eq!(e.active_voices(), 1);
-    e.set_pedal(true);
-    e.note_off(60);
-    e.release_all();
-    render(&mut e, 24_000);
-    assert_eq!(e.active_voices(), 0);
 }
 
 #[test]
@@ -573,129 +520,6 @@ fn noise_follows_the_envelope_and_differs_between_sides_and_notes() {
     }
 }
 
-/// Only a sample: a sine of 1 kHz that lasts a tenth of a second.
-fn with_sample(change: impl Fn(&mut NoiseSettings)) -> Engine {
-    let mut p = without_oscillators();
-    p.noise.enabled = true;
-    p.noise.sound = NoiseSound::OwnSample;
-    change(&mut p.noise);
-    let mut e = engine(p);
-    assert!(e.set_own_sample(&[Some(Arc::new(sine_sample(1_000.0)))]));
-    e
-}
-
-fn sine_sample(hz: f32) -> Sample {
-    let sine: Vec<f32> = (0..4_410)
-        .map(|i| (i as f32 / 44_100.0 * hz * std::f32::consts::TAU).sin())
-        .collect();
-    Sample::new("sine", 44_100.0, &sine, &sine)
-}
-
-/// Frequency of the loudest partial.
-fn loudest_hz(e: &mut Engine) -> f32 {
-    render(e, 4_800);
-    let bins = spectrum(&render(e, 1 << 15).0);
-    let loudest = (0..bins.len()).max_by(|a, b| bins[*a].total_cmp(&bins[*b]));
-    loudest.unwrap_or(0) as f32 * RATE / (1 << 15) as f32
-}
-
-#[test]
-fn a_sample_has_the_right_pitch() {
-    for (semitones, key_tracking, note, wanted) in [
-        (0.0, false, 72, 1_000.0),
-        (12.0, false, 60, 2_000.0),
-        (0.0, true, 60, 1_000.0),
-        (-12.0, true, 72, 1_000.0),
-        (0.0, true, 48, 500.0),
-    ] {
-        let mut e = with_sample(|n| {
-            n.semitones = semitones;
-            n.key_tracking = key_tracking;
-        });
-        e.note_on(note, 1.0);
-        let hz = loudest_hz(&mut e);
-        assert!((hz - wanted).abs() < 3.0, "{semitones} {note}: {hz} Hz");
-    }
-}
-
-#[test]
-fn a_fast_sample_has_no_audible_aliasing() {
-    let mut p = without_oscillators();
-    p.noise.enabled = true;
-    p.noise.sound = NoiseSound::OwnSample;
-    for semitones in [0.0, 7.0, 13.0, 24.0, 36.0] {
-        p.noise.semitones = semitones;
-        let mut e = engine(p);
-        let low = 1_000.0;
-        // A low tone to compare with and high ones that come near half the sample rate.
-        let tones = [low, 6_000.0, 11_000.0, 17_000.0];
-        let sum: Vec<f32> = (0..44_100)
-            .map(|i| {
-                let t = i as f32 / 44_100.0;
-                let waves = tones.map(|hz| (t * hz * std::f32::consts::TAU).sin());
-                waves.iter().sum::<f32>() / 4.0
-            })
-            .collect();
-        e.set_own_sample(&[Some(Arc::new(Sample::new("s", 44_100.0, &sum, &sum)))]);
-        e.note_on(60, 1.0);
-        render(&mut e, 4_800);
-        let bins = spectrum(&render(&mut e, 1 << 15).0);
-        let per_bin = RATE / (1 << 15) as f32;
-        let ratio = (semitones / 12.0).exp2();
-        let loudest = bins.iter().fold(0.0_f32, |p, b| p.max(*b));
-        let worst = (8..bins.len())
-            .filter(|i| {
-                let hz = *i as f32 * per_bin;
-                hz < 20_000.0 && tones.iter().all(|t| (t * ratio - hz).abs() > 30.0)
-            })
-            .fold(0.0_f32, |p, i| p.max(bins[i]));
-        let db = 20.0 * (worst / loudest).log10();
-        assert!(db < -48.0, "{semitones} semitones: {db:.1} dB");
-    }
-}
-
-#[test]
-fn a_sample_plays_once_or_goes_on() {
-    for looped in [false, true] {
-        let mut e = with_sample(|n| n.looped = looped);
-        e.note_on(60, 1.0);
-        assert!(peak(&render(&mut e, 4_000).0) > 0.1);
-        render(&mut e, 2_000);
-        assert_eq!(peak(&render(&mut e, 4_000).0) > 0.1, looped);
-    }
-    // Starting later leaves less to play.
-    let mut e = with_sample(|n| {
-        n.looped = false;
-        n.start = 0.5;
-    });
-    e.note_on(60, 1.0);
-    assert!(peak(&render(&mut e, 1_000).0) > 0.1);
-    render(&mut e, 2_000);
-    assert_eq!(peak(&render(&mut e, 4_000).0), 0.0);
-}
-
-#[test]
-fn changing_the_sample_while_a_note_plays_does_not_click() {
-    let sample = |hz| [Some(Arc::new(sine_sample(hz)))];
-    let mut e = with_sample(|_| {});
-    e.note_on(60, 1.0);
-    let normal = largest_step(&render(&mut e, 4_800).0);
-    for new in [sample(500.0), sample(900.0), [None], sample(1_000.0)] {
-        assert!(e.set_own_sample(&new));
-        let step = largest_step(&render(&mut e, 1_003).0);
-        assert!(step < normal * 1.5, "step {step}, normal {normal}");
-    }
-    // The end of a sample that stops in the middle of a wave.
-    let mut e = with_sample(|n| {
-        n.looped = false;
-        n.semitones = 0.3;
-    });
-    e.set_own_sample(&sample(1_003.0));
-    e.note_on(60, 1.0);
-    let step = largest_step(&render(&mut e, 9_600).0);
-    assert!(step < normal * 1.5, "end: step {step}, normal {normal}");
-}
-
 #[test]
 fn switching_the_noise_off_silences_it() {
     let mut p = without_oscillators();
@@ -833,4 +657,151 @@ fn the_self_test_ends_by_itself() {
     render(&mut e, (SELF_TEST_SECONDS * RATE) as usize);
     assert!(!e.self_test_is_running());
     assert_eq!(e.active_voices(), 0);
+}
+
+/// Pitch of the only sound in Hz, for sines.
+fn heard_hz(e: &mut Engine) -> f32 {
+    render(e, 9_600);
+    let (l, _) = render(e, RATE as usize);
+    l.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32
+}
+
+#[test]
+fn pitch_bend_moves_every_source_by_the_range() {
+    /// Name of a source and how to hear only it.
+    type Choice = (&'static str, fn(&mut Patch));
+    let choices: [Choice; 3] = [
+        ("A", |_| {}),
+        ("B", |p| {
+            p.oscillators[0].enabled = false;
+            p.oscillators[1].enabled = true;
+        }),
+        ("sub", |p| {
+            p.oscillators[0].enabled = false;
+            p.sub.enabled = true;
+        }),
+    ];
+    for (name, change) in choices {
+        for (bend, semitones) in [(1.0, 2), (-1.0, -2), (9.0, 2), (0.0, 0), (f32::NAN, 0)] {
+            let mut p = smooth_patch();
+            change(&mut p);
+            let mut e = engine(p);
+            e.note_on(69, 1.0);
+            render(&mut e, 480);
+            e.set_pitch_bend(bend);
+            let (heard, wanted) = (heard_hz(&mut e), hz((69 + semitones) as u8));
+            assert!((heard - wanted).abs() <= 1.0, "{name} {bend}: {heard} Hz");
+        }
+    }
+}
+
+#[test]
+fn bent_notes_have_no_audible_aliasing() {
+    for note in [60, 84, 108] {
+        for mode in [0, 7] {
+            // Bent up by an octave it must sound like the note an octave higher.
+            let mut p = warped(mode, 0.5);
+            p.bend_range = 12.0;
+            let mut e = engine(p);
+            e.set_pitch_bend(1.0);
+            e.note_on(note, 1.0);
+            render(&mut e, 4_800);
+            let bent = spectrum(&render(&mut e, 1 << 14).0);
+            let mut e = engine(p);
+            e.note_on(note + 12, 1.0);
+            render(&mut e, 4_800);
+            let played = spectrum(&render(&mut e, 1 << 14).0);
+            let loudest = peak(&played);
+            for (a, b) in bent.iter().zip(&played) {
+                assert!((a - b).abs() < 1.0e-3 * loudest, "note {note}, mode {mode}");
+            }
+        }
+    }
+}
+
+#[test]
+fn bend_and_wheel_do_not_click() {
+    assert_no_click("bend", |e| e.set_pitch_bend(1.0));
+    assert_no_click("wheel", |e| e.set_mod_wheel(1.0));
+    // Dense controller data cuts the sound into tiny blocks.
+    let mut e = engine(smooth_patch());
+    e.note_on(45, 1.0);
+    let normal = largest_step(&render(&mut e, 4_800).0);
+    let mut out = Vec::new();
+    for i in 0..4_800 {
+        e.set_pitch_bend((i as f32 * 0.002).sin());
+        out.extend(render(&mut e, 1).0);
+    }
+    assert!(largest_step(&out) < normal * 1.5);
+}
+
+/// True if the notes still sound after the time a release takes.
+fn still_sounds(e: &mut Engine) -> bool {
+    render(e, 24_000);
+    e.active_voices() > 0
+}
+
+#[test]
+fn the_pedal_holds_released_notes_until_it_comes_up() {
+    let mut e = engine(patch());
+    e.note_on(60, 1.0);
+    e.set_sustain(true);
+    e.note_off(60);
+    assert!(still_sounds(&mut e));
+    e.set_sustain(false);
+    assert!(!still_sounds(&mut e));
+
+    // A key that is still down is not released by the pedal.
+    e.note_on(60, 1.0);
+    e.set_sustain(true);
+    e.set_sustain(false);
+    assert!(still_sounds(&mut e));
+    e.note_off(60);
+    assert!(!still_sounds(&mut e));
+}
+
+#[test]
+fn a_note_played_again_under_the_pedal_belongs_to_its_key() {
+    let mut e = engine(patch());
+    e.set_sustain(true);
+    e.note_on(60, 1.0);
+    e.note_off(60);
+    e.note_on(60, 1.0);
+    assert_eq!(e.active_voices(), 1);
+    e.set_sustain(false);
+    assert!(still_sounds(&mut e));
+}
+
+#[test]
+fn notes_held_by_the_pedal_are_taken_over_before_held_keys() {
+    let mut e = engine(patch());
+    e.note_on(30, 1.0);
+    e.set_sustain(true);
+    e.note_on(31, 1.0);
+    e.note_off(31);
+    for note in 40..40 + MAX_VOICES as u8 - 1 {
+        e.note_on(note, 1.0);
+    }
+    e.set_sustain(false);
+    render(&mut e, 24_000);
+    // The pedal note had to go, the older key stayed.
+    assert_eq!(e.active_voices(), MAX_VOICES);
+}
+
+#[test]
+fn nothing_hangs_on_the_pedal_after_release_all_and_the_self_test() {
+    let mut e = engine(patch());
+    e.set_sustain(true);
+    e.note_on(60, 1.0);
+    e.release_all();
+    assert!(!still_sounds(&mut e));
+    e.note_on(60, 1.0);
+    e.note_off(60);
+    assert!(!still_sounds(&mut e), "the pedal is up again");
+
+    e.set_sustain(true);
+    e.start_self_test();
+    render(&mut e, 24_000);
+    e.stop_self_test();
+    assert!(!still_sounds(&mut e));
 }

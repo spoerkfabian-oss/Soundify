@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/soundify-app", "crates/soundify-dsp", "crates/soundify-files", "crates/soundify-model", "crates/soundify-plugin", "crates/soundify-services", "crates/soundify-ui", "xtask"]
+members = ["crates/soundify-app", "crates/soundify-dsp", "crates/soundify-files", "crates/soundify-model", "crates/soundify-plugin", "crates/soundify-profiling", "crates/soundify-services", "crates/soundify-ui", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ publish = false
 soundify-dsp = { path = "crates/soundify-dsp" }
 soundify-files = { path = "crates/soundify-files" }
 soundify-model = { path = "crates/soundify-model" }
+soundify-profiling = { path = "crates/soundify-profiling" }
 soundify-services = { path = "crates/soundify-services" }
 soundify-ui = { path = "crates/soundify-ui" }
 

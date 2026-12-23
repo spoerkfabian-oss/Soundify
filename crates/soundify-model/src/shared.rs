@@ -1,7 +1,7 @@
 //! Exchange between the interface and the audio thread, apart from parameters.
 
 use crate::midi::MidiState;
-use crate::own_sounds::{OwnSampleSpace, OwnTables};
+use crate::own_tables::OwnTables;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// A set of MIDI notes: bit `n` stands for note `n`.
@@ -9,7 +9,7 @@ pub type Keys = u128;
 
 /// A [`Keys`] set in atomics.
 #[derive(Debug, Default)]
-pub(crate) struct AtomicKeys([AtomicU64; 2]);
+struct AtomicKeys([AtomicU64; 2]);
 
 impl AtomicKeys {
     fn halves(keys: Keys) -> [u64; 2] {
@@ -20,29 +20,23 @@ impl AtomicKeys {
         Keys::from(low) | Keys::from(high) << 64
     }
 
-    pub fn store(&self, keys: Keys) {
+    fn store(&self, keys: Keys) {
         for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
             atomic.store(half, Ordering::Release);
         }
     }
 
-    pub fn remove(&self, keys: Keys) {
-        for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
-            atomic.fetch_and(!half, Ordering::Release);
-        }
-    }
-
-    pub fn add(&self, keys: Keys) {
+    fn add(&self, keys: Keys) {
         for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
             atomic.fetch_or(half, Ordering::Release);
         }
     }
 
-    pub fn load(&self) -> Keys {
+    fn load(&self) -> Keys {
         Self::join([0, 1].map(|i| self.0[i].load(Ordering::Acquire)))
     }
 
-    pub fn take(&self) -> Keys {
+    fn take(&self) -> Keys {
         Self::join([0, 1].map(|i| self.0[i].swap(0, Ordering::AcqRel)))
     }
 }
@@ -60,7 +54,6 @@ pub struct SharedState {
     peak: AtomicU32,
     voices: AtomicU32,
     own_tables: OwnTables,
-    own_sample: OwnSampleSpace,
     midi: MidiState,
 }
 
@@ -70,13 +63,8 @@ impl SharedState {
         &self.own_tables
     }
 
-    /// The own sample of the noise source, at place 0. Not for the audio thread.
-    pub fn own_sample(&self) -> &OwnSampleSpace {
-        &self.own_sample
-    }
-
-    /// What the MIDI keyboards of the app play. A plugin gets its notes from the DAW.
-    pub fn midi(&self) -> &MidiState {
+    /// What MIDI keyboards do.
+    pub(crate) fn midi(&self) -> &MidiState {
         &self.midi
     }
 

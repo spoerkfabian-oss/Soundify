@@ -3,7 +3,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-/// Larger files are certainly neither wavetables nor short samples.
+/// Larger files are certainly no wavetables.
 const MAX_BYTES: u64 = 100_000_000;
 /// Longer recordings are cut: 4096 cycles of the usual length.
 const MAX_SAMPLES: usize = 4096 * USUAL_CYCLE;
@@ -26,7 +26,7 @@ pub enum WavError {
     #[error("not a WAV file that Soundify can read: {0}")]
     Format(#[from] hound::Error),
     /// More than [`MAX_BYTES`].
-    #[error("the file is too large (more than 100 MB)")]
+    #[error("the file is too large for a wavetable (more than 100 MB)")]
     TooLarge,
     /// No sound in it.
     #[error("the file contains no sound")]
@@ -44,74 +44,23 @@ pub struct WavSound {
     pub cycle_len: usize,
 }
 
-/// A recording read from a file.
-#[derive(Debug, Clone, PartialEq)]
-pub struct WavRecording {
-    /// File name without its ending.
-    pub name: String,
-    /// Samples per second.
-    pub sample_rate: u32,
-    /// The first channel.
-    pub left: Vec<f32>,
-    /// The second channel, or the first again if there is only one.
-    pub right: Vec<f32>,
-}
-
 /// Reads the first channel of a WAV file with whole numbers or 32-bit floats.
 pub fn read(path: &Path) -> Result<WavSound, WavError> {
-    let (name, bytes) = open(path)?;
-    parse(&name, &bytes)
-}
-
-/// Reads the first two channels of such a file.
-pub fn read_recording(path: &Path) -> Result<WavRecording, WavError> {
-    let (name, bytes) = open(path)?;
-    parse_recording(&name, &bytes)
-}
-
-/// Name and content of a file.
-fn open(path: &Path) -> Result<(String, Vec<u8>), WavError> {
     if std::fs::metadata(path)?.len() > MAX_BYTES {
         return Err(WavError::TooLarge);
     }
     let bytes = std::fs::read(path)?;
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    Ok((name.into_owned(), bytes))
+    parse(&name, &bytes)
 }
 
 fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
-    let (samples, _) = channel(bytes, 0)?;
-    Ok(WavSound {
-        name: name.to_owned(),
-        cycle_len: noted_cycle_len(bytes).unwrap_or_else(|| guess_cycle_len(samples.len())),
-        samples,
-    })
-}
-
-fn parse_recording(name: &str, bytes: &[u8]) -> Result<WavRecording, WavError> {
-    let (left, spec) = channel(bytes, 0)?;
-    let right = if spec.channels > 1 {
-        channel(bytes, 1)?.0
-    } else {
-        left.clone()
-    };
-    Ok(WavRecording {
-        name: name.to_owned(),
-        sample_rate: spec.sample_rate,
-        left,
-        right,
-    })
-}
-
-/// The samples of one channel, and the format of the file.
-fn channel(bytes: &[u8], which: usize) -> Result<(Vec<f32>, hound::WavSpec), WavError> {
     let mut reader = hound::WavReader::new(Cursor::new(essential(bytes)))?;
     let spec = reader.spec();
     let channels = usize::from(spec.channels.max(1));
     let samples: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader
             .samples::<f32>()
-            .skip(which)
             .step_by(channels)
             .take(MAX_SAMPLES)
             .collect::<Result<_, _>>()?,
@@ -119,7 +68,6 @@ fn channel(bytes: &[u8], which: usize) -> Result<(Vec<f32>, hound::WavSpec), Wav
             let full_scale = (f32::from(spec.bits_per_sample.clamp(1, 32)) - 1.0).exp2();
             reader
                 .samples::<i32>()
-                .skip(which)
                 .step_by(channels)
                 .take(MAX_SAMPLES)
                 .map(|s| Ok(s? as f32 / full_scale))
@@ -129,7 +77,11 @@ fn channel(bytes: &[u8], which: usize) -> Result<(Vec<f32>, hound::WavSpec), Wav
     if samples.is_empty() {
         return Err(WavError::Empty);
     }
-    Ok((samples, spec))
+    Ok(WavSound {
+        name: name.to_owned(),
+        cycle_len: noted_cycle_len(bytes).unwrap_or_else(|| guess_cycle_len(samples.len())),
+        samples,
+    })
 }
 
 fn guess_cycle_len(samples: usize) -> usize {
@@ -272,17 +224,6 @@ mod tests {
     fn only_the_first_channel_counts() {
         let sound = parse("a", &file(spec(2, 16), &[16384, 1, -16384, 2])).unwrap();
         assert_eq!(sound.samples, [0.5, -0.5]);
-    }
-
-    #[test]
-    fn recordings_have_two_sides() {
-        let stereo = parse_recording("a", &file(spec(2, 16), &[16384, 0, -16384, 8192])).unwrap();
-        assert_eq!(stereo.left, [0.5, -0.5]);
-        assert_eq!(stereo.right, [0.0, 0.25]);
-        assert_eq!(stereo.sample_rate, 44_100);
-        let mono = parse_recording("a", &file(spec(1, 16), &[16384, 0])).unwrap();
-        assert_eq!(mono.left, mono.right);
-        assert!(parse_recording("a", b"nonsense").is_err());
     }
 
     #[test]

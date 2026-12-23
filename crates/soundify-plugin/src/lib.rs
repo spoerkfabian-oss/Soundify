@@ -9,7 +9,7 @@ use std::sync::Arc;
 use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, egui};
 use soundify_dsp::factory_library;
-use soundify_model::{Instrument, SharedState};
+use soundify_model::{Instrument, MidiMessage, SharedState};
 use soundify_ui::{theme, Editor as Screen};
 
 use params::{HostParams, SynthParams};
@@ -45,7 +45,6 @@ impl Plugin for Soundify {
         main_output_channels: NonZeroU32::new(2),
         ..AudioIOLayout::const_default()
     }];
-    // More than notes: the pitch wheel and the sustain pedal.
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = true;
 
@@ -122,27 +121,34 @@ impl Plugin for Soundify {
                     // CLAP's "all notes" (-1) arrives as 255.
                     if note > 127 {
                         instrument.release_all();
+                    } else if matches!(event, NoteEvent::Choke { .. }) {
+                        instrument.cut_off(note);
                     } else {
                         instrument.note_off(note);
                     }
                 }
-                // The centre is 0.5.
-                NoteEvent::MidiPitchBend { value, .. } => {
-                    instrument.set_pitch_bend(2.0 * value - 1.0);
-                }
-                NoteEvent::MidiCC { cc, value, .. } => match cc {
-                    control_change::DAMPER_PEDAL => instrument.set_pedal(value >= 0.5),
-                    control_change::ALL_SOUND_OFF | control_change::ALL_NOTES_OFF => {
-                        instrument.release_all();
+                event => {
+                    if let Some(message) = controller(&event) {
+                        instrument.midi(message);
                     }
-                    _ => {}
-                },
-                _ => {}
+                }
             }
         }
         instrument.process(&mut left[done..samples], &mut right[done..samples]);
         // Notes can start from the plugin's own keyboard at any time.
         ProcessStatus::KeepAlive
+    }
+}
+
+/// What pitch bend and controllers from the DAW mean.
+fn controller(event: &NoteEvent<()>) -> Option<MidiMessage> {
+    match *event {
+        // 0 to 1, at rest in the middle.
+        NoteEvent::MidiPitchBend { value, .. } if value.is_finite() => {
+            Some(MidiMessage::PitchBend(value * 2.0 - 1.0))
+        }
+        NoteEvent::MidiCC { cc, value, .. } => MidiMessage::from_controller(cc, value),
+        _ => None,
     }
 }
 
@@ -167,3 +173,34 @@ impl Vst3Plugin for Soundify {
 
 nih_export_clap!(Soundify);
 nih_export_vst3!(Soundify);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bend_and_controllers_of_the_daw_are_understood() {
+        let bend = |value| {
+            controller(&NoteEvent::MidiPitchBend {
+                timing: 0,
+                channel: 3,
+                value,
+            })
+        };
+        assert_eq!(bend(0.5), Some(MidiMessage::PitchBend(0.0)));
+        assert_eq!(bend(1.0), Some(MidiMessage::PitchBend(1.0)));
+        assert_eq!(bend(f32::NAN), None);
+        let cc = |cc, value| {
+            controller(&NoteEvent::MidiCC {
+                timing: 0,
+                channel: 0,
+                cc,
+                value,
+            })
+        };
+        assert_eq!(cc(64, 1.0), Some(MidiMessage::Sustain(true)));
+        assert_eq!(cc(64, 0.5), Some(MidiMessage::Sustain(false)));
+        assert_eq!(cc(123, 0.0), Some(MidiMessage::AllNotesOff));
+        assert_eq!(cc(20, 1.0), None);
+    }
+}

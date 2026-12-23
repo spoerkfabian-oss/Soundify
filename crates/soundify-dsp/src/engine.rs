@@ -3,13 +3,12 @@
 use std::sync::Arc;
 
 use crate::envelope::EnvelopeRates;
-use crate::factory_samples::factory_samples;
 use crate::fm::Ramp;
 use crate::halfband::Halfband;
 use crate::noise::NoiseControl;
 use crate::oscillator::{OscillatorControl, Source, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
-use crate::sample::{OwnSampleSlot, Samples};
+use crate::pitch::PitchControl;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::tables::{OwnWavetables, Tables};
@@ -24,18 +23,12 @@ pub const MAX_VOICES: usize = 16;
 /// Level of a single full note, so that chords stay below full scale.
 const HEADROOM: f32 = 0.35;
 
-/// How far the pitch wheel reaches, in semitones.
-const BEND_RANGE: f32 = 2.0;
-
 /// The sound engine. Creating it allocates; everything else is real-time safe.
 #[derive(Debug, Clone)]
 pub struct Engine {
     tables: Tables,
-    samples: Samples,
     /// Every note has switched to the newest own tables, so older ones are out of use.
     tables_settled: bool,
-    /// The same for the own sample.
-    samples_settled: bool,
     sample_rate: f32,
     patch: Patch,
     voices: [Voice; MAX_VOICES],
@@ -46,12 +39,15 @@ pub struct Engine {
     halfband: Halfband,
     sub: OscillatorControl,
     noise: NoiseControl,
+    pitch: PitchControl,
+    /// Pitch bend from -1 to 1.
+    bend: f32,
+    /// Mod wheel from 0 to 1.
+    wheel: f32,
+    /// The sustain pedal is down.
+    pedal: bool,
     master: Smoother,
     last_master: f32,
-    /// Pitch wheel, -1 to 1.
-    bend: f32,
-    bend_smoother: Smoother,
-    pedal: bool,
     notes_started: u64,
     random_state: u32,
     self_test: Option<PhrasePlayer>,
@@ -63,8 +59,6 @@ impl Engine {
         Self {
             tables: Tables::new(library),
             tables_settled: true,
-            samples: Samples::new(factory_samples()),
-            samples_settled: true,
             sample_rate,
             patch,
             voices: Default::default(),
@@ -74,11 +68,12 @@ impl Engine {
             halfband: Halfband::new(),
             sub: Default::default(),
             noise: Default::default(),
+            pitch: Default::default(),
+            bend: 0.0,
+            wheel: 0.0,
+            pedal: false,
             master: Smoother::default(),
             last_master: 0.0,
-            bend: 0.0,
-            bend_smoother: Smoother::default(),
-            pedal: false,
             notes_started: 0,
             random_state: 0x9E37_79B9,
             self_test: None,
@@ -102,15 +97,6 @@ impl Engine {
         true
     }
 
-    /// Like [`Engine::set_own_tables`], for the own sample of the noise source.
-    pub fn set_own_sample(&mut self, own: &OwnSampleSlot) -> bool {
-        if !self.samples_settled {
-            return false;
-        }
-        self.samples_settled = !self.samples.set_own(own);
-        true
-    }
-
     /// Starts a note. `velocity` is 0 to 1. A note that still sounds is played again in its
     /// slot; with all slots busy the least audible one is taken over.
     pub fn note_on(&mut self, note: u8, velocity: f32) {
@@ -126,28 +112,33 @@ impl Engine {
     }
 
     /// Releases a note; unknown notes are ignored. While the sustain pedal is down, the note
-    /// goes on.
+    /// goes on until the pedal comes up.
     pub fn note_off(&mut self, note: u8) {
-        let pedal = self.pedal;
-        for voice in self.voices.iter_mut().filter(|v| v.holds(note)) {
-            if pedal {
-                voice.sustain();
-            } else {
-                voice.release();
-            }
+        if self.pedal {
+            let held = self.voices.iter_mut().filter(|v| v.holds(note));
+            held.for_each(Voice::sustain);
+        } else {
+            self.release(note);
         }
     }
 
-    /// Presses or lifts the sustain pedal. Lifting it releases the notes it held.
-    pub fn set_pedal(&mut self, down: bool) {
+    /// Releases a note, whatever the pedal does.
+    pub fn release(&mut self, note: u8) {
+        let held = self.voices.iter_mut().filter(|v| v.holds(note));
+        held.for_each(Voice::release);
+    }
+
+    /// The sustain pedal goes down or comes up.
+    pub fn set_sustain(&mut self, down: bool) {
         self.pedal = down;
         if !down {
-            let held = self.voices.iter_mut().filter(|v| v.is_sustained());
-            held.for_each(Voice::release);
+            let sustained = self.voices.iter_mut().filter(|v| v.is_sustained());
+            sustained.for_each(Voice::release);
         }
     }
 
-    /// Moves the pitch wheel: -1 (two semitones down) to 1 (two up). Nonsense is the centre.
+    /// Bends all notes, from -1 (down) to 1 (up). `Patch::bend_range` says how far.
+    /// Nonsense is the centre.
     pub fn set_pitch_bend(&mut self, bend: f32) {
         self.bend = if bend.is_finite() {
             bend.clamp(-1.0, 1.0)
@@ -156,17 +147,29 @@ impl Engine {
         };
     }
 
-    /// Releases all notes, also those held by the pedal, and stops the self-test.
+    /// Moves the mod wheel, 0 to 1. It makes a vibrato. Nonsense is
+    /// its rest position.
+    pub fn set_mod_wheel(&mut self, wheel: f32) {
+        self.wheel = if wheel.is_finite() {
+            wheel.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Releases all notes and the sustain pedal, and stops the self-test.
     pub fn release_all(&mut self) {
-        self.pedal = false;
         self.self_test = None;
+        self.pedal = false;
         self.voices.iter_mut().for_each(Voice::release);
     }
 
-    /// Silences everything at once.
+    /// Silences everything at once and puts pedal, pitch bend and mod wheel at rest.
     pub fn reset(&mut self) {
-        self.self_test = None;
         self.pedal = false;
+        self.bend = 0.0;
+        self.wheel = 0.0;
+        self.self_test = None;
         self.voices = Default::default();
     }
 
@@ -179,7 +182,7 @@ impl Engine {
     /// Stops the self-test phrase; its notes fade out.
     pub fn stop_self_test(&mut self) {
         if self.self_test.take().is_some() {
-            PhrasePlayer::notes().for_each(|note| self.note_off(note));
+            PhrasePlayer::notes().for_each(|note| self.release(note));
         }
     }
 
@@ -221,7 +224,7 @@ impl Engine {
         };
         player.play_current(|event| match event {
             PhraseEvent::Press(note, velocity) => self.note_on(note, velocity),
-            PhraseEvent::Release(note) => self.note_off(note),
+            PhraseEvent::Release(note) => self.release(note),
         });
         let len = player.until_next(available);
         player.advance(len);
@@ -231,10 +234,10 @@ impl Engine {
 
     /// Renders one control block into silent buffers.
     fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
+        soundify_profiling::zone!("Control block");
         let len = left.len().min(right.len()).min(CONTROL_BLOCK);
-        // At the end of this block every sounding note plays the newest tables and sample.
+        // At the end of this block every sounding note plays the newest tables.
         self.tables_settled = true;
-        self.samples_settled = true;
         // Nothing sounds: new settings can apply at once, without a glide.
         if self.voices.iter().all(|v| !v.is_active()) {
             // No warp has to be computed, and the next note starts with the settings of then.
@@ -254,15 +257,14 @@ impl Engine {
         self.turn = 1 - self.turn.min(1);
         let turn = self.turn;
         let mut next = |i: usize| {
+            soundify_profiling::zone!("Oscillator settings and warp");
             let s = &settings[i];
             let wave = tables.choose(i, s);
             let warped = self.warped[i].advance(tables, wave, s, len, rate, silent, i == turn);
             let source = Source::of(i, settings, tables);
             self.controls[i].next_block(&settings[i], source, warped, coefficient)
         };
-        let bend = self.bend_smoother.follow(self.bend, coefficient);
         let block = VoiceBlock {
-            bend: (bend * BEND_RANGE / 12.0).exp2(),
             oscillators: [next(0), next(1)],
             sub: self.sub.next_block(
                 &self.patch.sub.as_oscillator(),
@@ -270,9 +272,11 @@ impl Engine {
                 Ramp::default(),
                 coefficient,
             ),
-            noise: self.noise.next_block(
-                &self.patch.noise,
-                &self.samples,
+            noise: self.noise.next_block(&self.patch.noise, coefficient),
+            pitch_factor: self.pitch.next_block(
+                self.bend * self.patch.bend_range * 100.0,
+                self.wheel,
+                len,
                 self.sample_rate,
                 coefficient,
             ),
@@ -302,8 +306,9 @@ impl Engine {
             warped: &self.warped,
             halfband: &self.halfband,
         };
+        soundify_profiling::zone!("Voices");
         for voice in &mut self.voices {
-            voice.render(&block, &waves, &self.samples, &mut random, len, &mut mix);
+            voice.render(&block, &waves, &mut random, len, &mut mix);
         }
         let [mix_left, mix_right] = &mix;
         for (((l, r), ml), mr) in left.iter_mut().zip(right).zip(mix_left).zip(mix_right) {

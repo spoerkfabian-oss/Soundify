@@ -30,8 +30,8 @@ impl App {
         let mut updater = Updater::default();
         updater.check_at_start(ctx);
         Self {
-            sound: Sound::new(params.clone(), shared.clone()),
             midi: MidiButton::new(shared.clone()),
+            sound: Sound::new(params.clone(), shared.clone()),
             params,
             shared,
             editor: Editor::new(true, factory_library()),
@@ -42,10 +42,11 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        soundify_profiling::zone!("Window");
         self.sound.keep_running();
         let status = self.sound.status();
-        let updater = &mut self.updater;
         let midi = &mut self.midi;
+        let updater = &mut self.updater;
         egui::CentralPanel::default().show(ctx, |ui| {
             let extra = |ui: &mut egui::Ui| {
                 if ui
@@ -55,18 +56,20 @@ impl eframe::App for App {
                 {
                     updater.check_now(ctx);
                 }
-                midi.show(ui);
                 match &status {
                     Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
                     Err(problem) => ui
                         .colored_label(theme::WARNING, "No sound")
                         .on_hover_text(problem),
                 };
+                midi.show(ui);
             };
+            soundify_profiling::zone!("Editor");
             self.editor.show(ui, &*self.params, &self.shared, extra);
         });
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.
         ctx.request_repaint();
+        soundify_profiling::frame_mark!("Frame");
     }
 }

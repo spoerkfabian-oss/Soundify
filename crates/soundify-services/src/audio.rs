@@ -92,8 +92,15 @@ where
     device.build_output_stream(
         config,
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+            // The system starts this thread, so it can only introduce itself. Does nothing in
+            // normal builds.
+            soundify_profiling::register_thread("Audio");
             // In debug builds any allocation in here ends the program.
-            assert_no_alloc(|| fill(data, channels, &mut source, &mut left, &mut right));
+            assert_no_alloc(|| {
+                soundify_profiling::zone!("Audio block");
+                fill(data, channels, &mut source, &mut left, &mut right);
+            });
+            soundify_profiling::frame_mark!("Audio block");
         },
         move |error: cpal::Error| match error.kind() {
             // Short dropouts; the stream goes on.
