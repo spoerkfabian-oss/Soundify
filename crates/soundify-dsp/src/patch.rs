@@ -100,13 +100,34 @@ impl SubSettings {
     }
 }
 
+/// What the noise source plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoiseSound {
+    /// Calculated noise.
+    Noise,
+    /// The user's own sample. Silent if there is none.
+    OwnSample,
+    /// Index into [`FACTORY_SAMPLES`](crate::FACTORY_SAMPLES).
+    Sample(usize),
+}
+
 /// Settings of the noise source.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoiseSettings {
     /// Off means silent and free of cost.
     pub enabled: bool,
-    /// Index into [`NOISE_KINDS`](crate::NOISE_KINDS).
+    /// What it plays.
+    pub sound: NoiseSound,
+    /// Kind of calculated noise: index into [`NOISE_KINDS`](crate::NOISE_KINDS).
     pub kind: usize,
+    /// Transposition of samples in semitones.
+    pub semitones: f32,
+    /// Where samples start, 0 to 1.
+    pub start: f32,
+    /// Samples start again at their end.
+    pub looped: bool,
+    /// Samples follow the played note; C4 plays them as recorded.
+    pub key_tracking: bool,
     /// Linear gain.
     pub level: f32,
 }

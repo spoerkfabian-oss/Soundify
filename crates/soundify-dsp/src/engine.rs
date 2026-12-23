@@ -3,11 +3,13 @@
 use std::sync::Arc;
 
 use crate::envelope::EnvelopeRates;
+use crate::factory_samples::factory_samples;
 use crate::fm::Ramp;
 use crate::halfband::Halfband;
 use crate::noise::NoiseControl;
 use crate::oscillator::{OscillatorControl, Source, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
+use crate::sample::{OwnSampleSlot, Samples};
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::tables::{OwnWavetables, Tables};
@@ -29,8 +31,11 @@ const BEND_RANGE: f32 = 2.0;
 #[derive(Debug, Clone)]
 pub struct Engine {
     tables: Tables,
+    samples: Samples,
     /// Every note has switched to the newest own tables, so older ones are out of use.
     tables_settled: bool,
+    /// The same for the own sample.
+    samples_settled: bool,
     sample_rate: f32,
     patch: Patch,
     voices: [Voice; MAX_VOICES],
@@ -58,6 +63,8 @@ impl Engine {
         Self {
             tables: Tables::new(library),
             tables_settled: true,
+            samples: Samples::new(factory_samples()),
+            samples_settled: true,
             sample_rate,
             patch,
             voices: Default::default(),
@@ -92,6 +99,15 @@ impl Engine {
             return false;
         }
         self.tables_settled = !self.tables.set_own(own);
+        true
+    }
+
+    /// Like [`Engine::set_own_tables`], for the own sample of the noise source.
+    pub fn set_own_sample(&mut self, own: &OwnSampleSlot) -> bool {
+        if !self.samples_settled {
+            return false;
+        }
+        self.samples_settled = !self.samples.set_own(own);
         true
     }
 
@@ -216,8 +232,9 @@ impl Engine {
     /// Renders one control block into silent buffers.
     fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
         let len = left.len().min(right.len()).min(CONTROL_BLOCK);
-        // At the end of this block every sounding note plays the newest tables.
+        // At the end of this block every sounding note plays the newest tables and sample.
         self.tables_settled = true;
+        self.samples_settled = true;
         // Nothing sounds: new settings can apply at once, without a glide.
         if self.voices.iter().all(|v| !v.is_active()) {
             // No warp has to be computed, and the next note starts with the settings of then.
@@ -253,7 +270,12 @@ impl Engine {
                 Ramp::default(),
                 coefficient,
             ),
-            noise: self.noise.next_block(&self.patch.noise, coefficient),
+            noise: self.noise.next_block(
+                &self.patch.noise,
+                &self.samples,
+                self.sample_rate,
+                coefficient,
+            ),
             envelope: EnvelopeRates::new(&self.patch.amp_envelope, self.sample_rate),
         };
         let target = self.patch.master_gain * HEADROOM;
@@ -281,7 +303,7 @@ impl Engine {
             halfband: &self.halfband,
         };
         for voice in &mut self.voices {
-            voice.render(&block, &waves, &mut random, len, &mut mix);
+            voice.render(&block, &waves, &self.samples, &mut random, len, &mut mix);
         }
         let [mix_left, mix_right] = &mix;
         for (((l, r), ml), mr) in left.iter_mut().zip(right).zip(mix_left).zip(mix_right) {

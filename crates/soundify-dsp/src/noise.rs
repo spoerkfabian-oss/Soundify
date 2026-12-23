@@ -1,7 +1,8 @@
-//! Noise source, one per note, with independent noise on both sides.
+//! Noise source, one per note: calculated noise, independent on both sides, or a sample.
 
 use crate::oscillator::StereoBlock;
-use crate::patch::NoiseSettings;
+use crate::patch::{NoiseSettings, NoiseSound};
+use crate::sample::{Sample, SampleRef, Samples};
 use crate::smoothing::Smoother;
 
 /// Names of the kinds of noise. The order is part of saved sounds: never reorder.
@@ -18,9 +19,28 @@ const PINK_POLES: [(f32, f32); 3] = [
 ];
 const PINK_DIRECT: f32 = 0.1848;
 
+/// Pitch that plays samples as recorded, in Hz.
+const C4: f32 = 261.625_58;
+
+/// What a note plays. A change of it is faded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Source {
+    #[default]
+    Noise,
+    Sample(SampleRef),
+    Nothing,
+}
+
 /// What the noise does during one control block. Shared by all notes.
 #[derive(Debug, Clone, Copy)]
 pub struct NoiseBlock {
+    source: Source,
+    /// Speed of samples: pitch factor, and the part that depends on the note.
+    ratio: f32,
+    key_tracking: bool,
+    start: f64,
+    looped: bool,
+    sample_rate: f32,
     gain: f32,
     /// Share of pink noise at the start and the end, 0 to 1.
     pink_from: f32,
@@ -31,6 +51,7 @@ pub struct NoiseBlock {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoiseControl {
     level: Smoother,
+    semitones: Smoother,
     pink: Smoother,
     last_pink: f32,
 }
@@ -38,13 +59,30 @@ pub struct NoiseControl {
 impl NoiseControl {
     /// Prepares the next block. `coefficient` is how far to move towards the settings
     /// (1 = jump).
-    pub fn next_block(&mut self, s: &NoiseSettings, coefficient: f32) -> NoiseBlock {
+    pub fn next_block(
+        &mut self,
+        s: &NoiseSettings,
+        samples: &Samples,
+        sample_rate: f32,
+        coefficient: f32,
+    ) -> NoiseBlock {
+        let source = match s.sound {
+            NoiseSound::Noise => Source::Noise,
+            NoiseSound::Sample(index) => Source::Sample(SampleRef::BuiltIn(index)),
+            NoiseSound::OwnSample => samples.own().map_or(Source::Nothing, Source::Sample),
+        };
         let level = if s.enabled { s.level } else { 0.0 };
         let pink_to = self
             .pink
             .follow(if s.kind == 0 { 0.0 } else { 1.0 }, coefficient);
         let last = std::mem::replace(&mut self.last_pink, pink_to);
         NoiseBlock {
+            source,
+            ratio: (self.semitones.follow(s.semitones, coefficient) / 12.0).exp2(),
+            key_tracking: s.key_tracking,
+            start: f64::from(s.start),
+            looped: s.looped,
+            sample_rate,
             // As loud per side as an oscillator in the centre.
             gain: self.level.follow(level, coefficient) * std::f32::consts::FRAC_1_SQRT_2,
             pink_from: if coefficient >= 1.0 { pink_to } else { last },
@@ -60,6 +98,9 @@ pub struct Noise {
     /// State of the pink filter per side.
     filters: [[f32; PINK_POLES.len()]; 2],
     gain: f32,
+    source: Source,
+    /// Place in the sample, 0 to 1; 1 after its end.
+    phase: f64,
 }
 
 impl Noise {
@@ -71,16 +112,97 @@ impl Noise {
             random: (seed as u32).wrapping_mul(0x9E37_79B9) | 1,
             filters: Default::default(),
             gain: block.gain * velocity,
+            source: block.source,
+            phase: block.start,
         };
     }
 
-    /// Adds `len` samples (at most a control block) to `out`.
-    pub fn render(&mut self, block: &NoiseBlock, velocity: f32, len: usize, out: &mut StereoBlock) {
-        let target = block.gain * velocity;
-        let mut gain = std::mem::replace(&mut self.gain, target);
-        if gain == 0.0 && target == 0.0 {
-            return;
+    /// Adds `len` samples (at most a control block) to `out`. `note` is the played pitch in
+    /// cycles per sample.
+    pub fn render(
+        &mut self,
+        block: &NoiseBlock,
+        samples: &Samples,
+        note: f32,
+        velocity: f32,
+        len: usize,
+        out: &mut StereoBlock,
+    ) {
+        // Switching the source would click: fade out in this block, switch, fade in in the
+        // next.
+        let switching = self.source != block.source;
+        let target = if switching {
+            0.0
+        } else {
+            block.gain * velocity
+        };
+        let from = std::mem::replace(&mut self.gain, target);
+        if from != 0.0 || target != 0.0 {
+            match self.source {
+                Source::Noise => self.render_noise(block, from, target, len, out),
+                Source::Sample(sample) => {
+                    let sample = samples.get(sample);
+                    self.render_sample(block, sample, note, [from, target], len, out);
+                }
+                Source::Nothing => {}
+            }
         }
+        if switching {
+            self.source = block.source;
+            self.phase = block.start;
+        }
+    }
+
+    fn render_sample(
+        &mut self,
+        block: &NoiseBlock,
+        sample: Option<&Sample>,
+        note: f32,
+        [from, to]: [f32; 2],
+        len: usize,
+        out: &mut StereoBlock,
+    ) {
+        let Some(sample) = sample else {
+            return;
+        };
+        let tracking = if block.key_tracking {
+            note * block.sample_rate / C4
+        } else {
+            1.0
+        };
+        let speed = sample.natural_speed(block.sample_rate) * f64::from(block.ratio * tracking);
+        let view = sample.view(speed);
+        let mut gain = from;
+        let gain_step = (to - from) / len.max(1) as f32;
+        let [left, right] = out;
+        for (l, r) in left.iter_mut().zip(right).take(len) {
+            if self.phase >= 1.0 {
+                if !block.looped {
+                    return;
+                }
+                self.phase = self.phase.fract();
+            }
+            let end = if block.looped {
+                1.0
+            } else {
+                view.end_gain(self.phase)
+            };
+            let [a, b] = view.read(self.phase);
+            *l += a * gain * end;
+            *r += b * gain * end;
+            self.phase += speed;
+            gain += gain_step;
+        }
+    }
+
+    fn render_noise(
+        &mut self,
+        block: &NoiseBlock,
+        mut gain: f32,
+        target: f32,
+        len: usize,
+        out: &mut StereoBlock,
+    ) {
         let per_sample = 1.0 / len.max(1) as f32;
         let gain_step = (target - gain) * per_sample;
         let mut pink = block.pink_from;
@@ -101,7 +223,7 @@ impl Noise {
 
 /// Evenly distributed from -1 to 1.
 #[inline]
-fn next_white(state: &mut u32) -> f32 {
+pub(crate) fn next_white(state: &mut u32) -> f32 {
     // xorshift32
     *state ^= *state << 13;
     *state ^= *state >> 17;

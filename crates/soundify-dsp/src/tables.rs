@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::exchange::Exchangeable;
 use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
 use crate::wavetable::Wavetable;
 
@@ -23,20 +24,7 @@ pub(crate) enum TableRef {
 #[derive(Debug, Clone)]
 pub struct Tables {
     library: Arc<[Wavetable]>,
-    own: [Exchangeable; OSCILLATOR_COUNT],
-}
-
-/// The own table of one oscillator and the one before it, taking turns.
-#[derive(Debug, Clone, Default)]
-struct Exchangeable {
-    tables: [Option<Arc<Wavetable>>; 2],
-    revision: u32,
-}
-
-impl Exchangeable {
-    fn at(&self, revision: u32) -> Option<&Arc<Wavetable>> {
-        self.tables[(revision % 2) as usize].as_ref()
-    }
+    own: [Exchangeable<Wavetable>; OSCILLATOR_COUNT],
 }
 
 impl Tables {
@@ -59,16 +47,7 @@ impl Tables {
     pub fn set_own(&mut self, tables: &OwnWavetables) -> bool {
         let mut changed = false;
         for (own, new) in self.own.iter_mut().zip(tables) {
-            let same = match (own.at(own.revision), new) {
-                (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-                (None, None) => true,
-                _ => false,
-            };
-            if !same {
-                own.revision = own.revision.wrapping_add(1);
-                own.tables[(own.revision % 2) as usize].clone_from(new);
-                changed = true;
-            }
+            changed |= own.set(new);
         }
         changed
     }
@@ -76,19 +55,17 @@ impl Tables {
     /// The table that oscillator `which` plays with these settings. Without an own table it
     /// is the built-in one.
     pub(crate) fn choose(&self, which: usize, s: &OscillatorSettings) -> TableRef {
-        match self.own.get(which) {
-            Some(own) if s.own_table && own.at(own.revision).is_some() => TableRef::Own {
-                which,
-                revision: own.revision,
-            },
-            _ => TableRef::BuiltIn(s.table),
+        let own = self.own.get(which).filter(|_| s.own_table);
+        match own.and_then(Exchangeable::newest) {
+            Some(revision) => TableRef::Own { which, revision },
+            None => TableRef::BuiltIn(s.table),
         }
     }
 
     pub(crate) fn get(&self, table: TableRef) -> Option<&Wavetable> {
         match table {
             TableRef::BuiltIn(index) => self.library.get(index),
-            TableRef::Own { which, revision } => self.own.get(which)?.at(revision).map(|t| &**t),
+            TableRef::Own { which, revision } => self.own.get(which)?.at(revision),
         }
     }
 }

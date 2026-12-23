@@ -57,7 +57,12 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         },
         noise: NoiseSettings {
             enabled: true,
+            sound: NoiseSound::Noise,
             kind: 0,
+            semitones: 0.0,
+            start: 0.0,
+            looped: true,
+            key_tracking: false,
             level: 1.0,
         },
         amp_envelope: EnvelopeSettings {
@@ -73,6 +78,10 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
     let own = [0.2, 0.9].map(|level| {
         let cycle = cycle_of(&[(level, 0.0), (0.1, 0.0)], 2048);
         Arc::new(Wavetable::from_cycles_as_loud("", &[cycle]))
+    });
+    let own_samples = [0.5, 1.0].map(|level| {
+        let side = vec![level; 900];
+        Arc::new(Sample::new("", 44_100.0, &side, &side))
     });
     let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
 
@@ -100,6 +109,15 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         engine.set_pitch_bend((i as f32 / 10.0).sin());
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
+        patch.noise.sound = match i / 7 % 4 {
+            0 => NoiseSound::Noise,
+            1 => NoiseSound::OwnSample,
+            n => NoiseSound::Sample(n + i % 4),
+        };
+        patch.noise.semitones = (i % 80) as f32 - 40.0;
+        patch.noise.looped = i % 6 != 0;
+        patch.noise.key_tracking = i % 4 != 0;
+        engine.set_own_sample(&[(i % 11 != 0).then(|| own_samples[i / 3 % 2].clone())]);
         engine.set_patch(patch);
         engine.process(&mut l, &mut r);
     }

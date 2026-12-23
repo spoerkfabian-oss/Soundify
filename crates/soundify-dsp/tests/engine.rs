@@ -45,7 +45,12 @@ fn patch() -> Patch {
         },
         noise: NoiseSettings {
             enabled: false,
+            sound: NoiseSound::Noise,
             kind: 0,
+            semitones: 0.0,
+            start: 0.0,
+            looped: true,
+            key_tracking: false,
             level: 1.0,
         },
         amp_envelope: EnvelopeSettings {
@@ -566,6 +571,129 @@ fn noise_follows_the_envelope_and_differs_between_sides_and_notes() {
         e.note_on(60, 1.0);
         assert_ne!(render(&mut e, 4_800).0, l);
     }
+}
+
+/// Only a sample: a sine of 1 kHz that lasts a tenth of a second.
+fn with_sample(change: impl Fn(&mut NoiseSettings)) -> Engine {
+    let mut p = without_oscillators();
+    p.noise.enabled = true;
+    p.noise.sound = NoiseSound::OwnSample;
+    change(&mut p.noise);
+    let mut e = engine(p);
+    assert!(e.set_own_sample(&[Some(Arc::new(sine_sample(1_000.0)))]));
+    e
+}
+
+fn sine_sample(hz: f32) -> Sample {
+    let sine: Vec<f32> = (0..4_410)
+        .map(|i| (i as f32 / 44_100.0 * hz * std::f32::consts::TAU).sin())
+        .collect();
+    Sample::new("sine", 44_100.0, &sine, &sine)
+}
+
+/// Frequency of the loudest partial.
+fn loudest_hz(e: &mut Engine) -> f32 {
+    render(e, 4_800);
+    let bins = spectrum(&render(e, 1 << 15).0);
+    let loudest = (0..bins.len()).max_by(|a, b| bins[*a].total_cmp(&bins[*b]));
+    loudest.unwrap_or(0) as f32 * RATE / (1 << 15) as f32
+}
+
+#[test]
+fn a_sample_has_the_right_pitch() {
+    for (semitones, key_tracking, note, wanted) in [
+        (0.0, false, 72, 1_000.0),
+        (12.0, false, 60, 2_000.0),
+        (0.0, true, 60, 1_000.0),
+        (-12.0, true, 72, 1_000.0),
+        (0.0, true, 48, 500.0),
+    ] {
+        let mut e = with_sample(|n| {
+            n.semitones = semitones;
+            n.key_tracking = key_tracking;
+        });
+        e.note_on(note, 1.0);
+        let hz = loudest_hz(&mut e);
+        assert!((hz - wanted).abs() < 3.0, "{semitones} {note}: {hz} Hz");
+    }
+}
+
+#[test]
+fn a_fast_sample_has_no_audible_aliasing() {
+    let mut p = without_oscillators();
+    p.noise.enabled = true;
+    p.noise.sound = NoiseSound::OwnSample;
+    for semitones in [0.0, 7.0, 13.0, 24.0, 36.0] {
+        p.noise.semitones = semitones;
+        let mut e = engine(p);
+        let low = 1_000.0;
+        // A low tone to compare with and high ones that come near half the sample rate.
+        let tones = [low, 6_000.0, 11_000.0, 17_000.0];
+        let sum: Vec<f32> = (0..44_100)
+            .map(|i| {
+                let t = i as f32 / 44_100.0;
+                let waves = tones.map(|hz| (t * hz * std::f32::consts::TAU).sin());
+                waves.iter().sum::<f32>() / 4.0
+            })
+            .collect();
+        e.set_own_sample(&[Some(Arc::new(Sample::new("s", 44_100.0, &sum, &sum)))]);
+        e.note_on(60, 1.0);
+        render(&mut e, 4_800);
+        let bins = spectrum(&render(&mut e, 1 << 15).0);
+        let per_bin = RATE / (1 << 15) as f32;
+        let ratio = (semitones / 12.0).exp2();
+        let loudest = bins.iter().fold(0.0_f32, |p, b| p.max(*b));
+        let worst = (8..bins.len())
+            .filter(|i| {
+                let hz = *i as f32 * per_bin;
+                hz < 20_000.0 && tones.iter().all(|t| (t * ratio - hz).abs() > 30.0)
+            })
+            .fold(0.0_f32, |p, i| p.max(bins[i]));
+        let db = 20.0 * (worst / loudest).log10();
+        assert!(db < -48.0, "{semitones} semitones: {db:.1} dB");
+    }
+}
+
+#[test]
+fn a_sample_plays_once_or_goes_on() {
+    for looped in [false, true] {
+        let mut e = with_sample(|n| n.looped = looped);
+        e.note_on(60, 1.0);
+        assert!(peak(&render(&mut e, 4_000).0) > 0.1);
+        render(&mut e, 2_000);
+        assert_eq!(peak(&render(&mut e, 4_000).0) > 0.1, looped);
+    }
+    // Starting later leaves less to play.
+    let mut e = with_sample(|n| {
+        n.looped = false;
+        n.start = 0.5;
+    });
+    e.note_on(60, 1.0);
+    assert!(peak(&render(&mut e, 1_000).0) > 0.1);
+    render(&mut e, 2_000);
+    assert_eq!(peak(&render(&mut e, 4_000).0), 0.0);
+}
+
+#[test]
+fn changing_the_sample_while_a_note_plays_does_not_click() {
+    let sample = |hz| [Some(Arc::new(sine_sample(hz)))];
+    let mut e = with_sample(|_| {});
+    e.note_on(60, 1.0);
+    let normal = largest_step(&render(&mut e, 4_800).0);
+    for new in [sample(500.0), sample(900.0), [None], sample(1_000.0)] {
+        assert!(e.set_own_sample(&new));
+        let step = largest_step(&render(&mut e, 1_003).0);
+        assert!(step < normal * 1.5, "step {step}, normal {normal}");
+    }
+    // The end of a sample that stops in the middle of a wave.
+    let mut e = with_sample(|n| {
+        n.looped = false;
+        n.semitones = 0.3;
+    });
+    e.set_own_sample(&sample(1_003.0));
+    e.note_on(60, 1.0);
+    let step = largest_step(&render(&mut e, 9_600).0);
+    assert!(step < normal * 1.5, "end: step {step}, normal {normal}");
 }
 
 #[test]

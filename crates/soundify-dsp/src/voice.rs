@@ -4,6 +4,7 @@ use crate::envelope::{Envelope, EnvelopeRates};
 use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
 use crate::patch::OSCILLATOR_COUNT;
+use crate::sample::Samples;
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
@@ -108,6 +109,7 @@ impl Voice {
         &mut self,
         block: &VoiceBlock,
         waves: &Waves,
+        samples: &Samples,
         random: &mut impl FnMut() -> u32,
         len: usize,
         out: &mut StereoBlock,
@@ -141,7 +143,7 @@ impl Voice {
             &mut raw,
         );
         self.noise
-            .render(&block.noise, self.velocity, len, &mut raw);
+            .render(&block.noise, samples, pitch, self.velocity, len, &mut raw);
         self.fresh = false;
         let [raw_left, raw_right] = &raw;
         let [left, right] = out;
