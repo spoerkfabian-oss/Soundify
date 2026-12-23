@@ -12,6 +12,7 @@ mod halfband;
 mod noise;
 mod oscillator;
 mod patch;
+mod pitch;
 mod self_test;
 mod smoothing;
 mod tables;

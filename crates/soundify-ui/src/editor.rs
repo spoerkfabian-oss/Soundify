@@ -147,6 +147,7 @@ impl Editor {
             extra(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 knob(ui, params, ParamId::MASTER, theme::ACCENT_MAIN);
+                knob(ui, params, ParamId::BEND_RANGE, theme::ACCENT_MAIN);
                 let layout = egui::Layout::top_down(egui::Align::Min);
                 ui.allocate_ui_with_layout(vec2(140.0, 74.0), layout, |ui| {
                     ui.add_space(20.0);

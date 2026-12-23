@@ -124,4 +124,6 @@ pub struct Patch {
     pub amp_envelope: EnvelopeSettings,
     /// Linear output gain.
     pub master_gain: f32,
+    /// How far pitch bend goes, in semitones.
+    pub bend_range: f32,
 }

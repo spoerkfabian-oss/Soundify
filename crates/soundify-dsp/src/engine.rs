@@ -8,6 +8,7 @@ use crate::halfband::Halfband;
 use crate::noise::NoiseControl;
 use crate::oscillator::{OscillatorControl, Source, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
+use crate::pitch::PitchControl;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::tables::{OwnWavetables, Tables};
@@ -38,6 +39,13 @@ pub struct Engine {
     halfband: Halfband,
     sub: OscillatorControl,
     noise: NoiseControl,
+    pitch: PitchControl,
+    /// Pitch bend from -1 to 1.
+    bend: f32,
+    /// Mod wheel from 0 to 1.
+    wheel: f32,
+    /// The sustain pedal is down.
+    pedal: bool,
     master: Smoother,
     last_master: f32,
     notes_started: u64,
@@ -60,6 +68,10 @@ impl Engine {
             halfband: Halfband::new(),
             sub: Default::default(),
             noise: Default::default(),
+            pitch: Default::default(),
+            bend: 0.0,
+            wheel: 0.0,
+            pedal: false,
             master: Smoother::default(),
             last_master: 0.0,
             notes_started: 0,
@@ -99,22 +111,54 @@ impl Engine {
         }
     }
 
-    /// Releases a note; unknown notes are ignored.
+    /// Releases a note; unknown notes are ignored. While the sustain pedal is down, the note
+    /// goes on until the pedal comes up.
     pub fn note_off(&mut self, note: u8) {
-        self.voices
-            .iter_mut()
-            .filter(|v| v.holds(note))
-            .for_each(Voice::release);
+        if self.pedal {
+            let held = self.voices.iter_mut().filter(|v| v.holds(note));
+            held.for_each(Voice::sustain);
+        } else {
+            self.release(note);
+        }
     }
 
-    /// Releases all notes and stops the self-test.
+    /// Releases a note, whatever the pedal does.
+    fn release(&mut self, note: u8) {
+        let held = self.voices.iter_mut().filter(|v| v.holds(note));
+        held.for_each(Voice::release);
+    }
+
+    /// The sustain pedal goes down or comes up.
+    pub fn set_sustain(&mut self, down: bool) {
+        self.pedal = down;
+        if !down {
+            let sustained = self.voices.iter_mut().filter(|v| v.is_sustained());
+            sustained.for_each(Voice::release);
+        }
+    }
+
+    /// Bends all notes, from -1 (down) to 1 (up). `Patch::bend_range` says how far.
+    pub fn set_pitch_bend(&mut self, bend: f32) {
+        self.bend = bend.clamp(-1.0, 1.0);
+    }
+
+    /// Moves the mod wheel, 0 to 1. It makes a vibrato.
+    pub fn set_mod_wheel(&mut self, wheel: f32) {
+        self.wheel = wheel.clamp(0.0, 1.0);
+    }
+
+    /// Releases all notes and the sustain pedal, and stops the self-test.
     pub fn release_all(&mut self) {
         self.self_test = None;
+        self.pedal = false;
         self.voices.iter_mut().for_each(Voice::release);
     }
 
-    /// Silences everything at once.
+    /// Silences everything at once and puts pedal, pitch bend and mod wheel at rest.
     pub fn reset(&mut self) {
+        self.pedal = false;
+        self.bend = 0.0;
+        self.wheel = 0.0;
         self.self_test = None;
         self.voices = Default::default();
     }
@@ -128,7 +172,7 @@ impl Engine {
     /// Stops the self-test phrase; its notes fade out.
     pub fn stop_self_test(&mut self) {
         if self.self_test.take().is_some() {
-            PhrasePlayer::notes().for_each(|note| self.note_off(note));
+            PhrasePlayer::notes().for_each(|note| self.release(note));
         }
     }
 
@@ -170,7 +214,7 @@ impl Engine {
         };
         player.play_current(|event| match event {
             PhraseEvent::Press(note, velocity) => self.note_on(note, velocity),
-            PhraseEvent::Release(note) => self.note_off(note),
+            PhraseEvent::Release(note) => self.release(note),
         });
         let len = player.until_next(available);
         player.advance(len);
@@ -217,6 +261,13 @@ impl Engine {
                 coefficient,
             ),
             noise: self.noise.next_block(&self.patch.noise, coefficient),
+            pitch_factor: self.pitch.next_block(
+                self.bend * self.patch.bend_range * 100.0,
+                self.wheel,
+                len,
+                self.sample_rate,
+                coefficient,
+            ),
             envelope: EnvelopeRates::new(&self.patch.amp_envelope, self.sample_rate),
         };
         let target = self.patch.master_gain * HEADROOM;
