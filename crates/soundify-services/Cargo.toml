@@ -1,6 +1,6 @@
 [package]
 name = "soundify-services"
-description = "Contact with the outside world: audio devices and updates."
+description = "Contact with the outside world: audio and MIDI devices, updates."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,10 @@ publish.workspace = true
 [dependencies]
 assert_no_alloc.workspace = true
 cpal = "0.18"
+midir = "0.11"
 serde_json.workspace = true
 sha2 = "0.10"
+soundify-profiling.workspace = true
 thiserror.workspace = true
 ureq = "3"
 

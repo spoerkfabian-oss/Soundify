@@ -7,6 +7,7 @@ use soundify_dsp::factory_library;
 use soundify_model::{ParamStore, SharedState};
 use soundify_ui::{theme, Editor};
 
+use crate::midi_button::MidiButton;
 use crate::sound::Sound;
 use crate::update_window::{build_name, Updater};
 
@@ -15,6 +16,7 @@ pub struct App {
     params: Arc<ParamStore>,
     shared: Arc<SharedState>,
     sound: Sound,
+    midi: MidiButton,
     editor: Editor,
     updater: Updater,
 }
@@ -28,6 +30,7 @@ impl App {
         let mut updater = Updater::default();
         updater.check_at_start(ctx);
         Self {
+            midi: MidiButton::new(shared.clone()),
             sound: Sound::new(params.clone(), shared.clone()),
             params,
             shared,
@@ -39,8 +42,10 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        soundify_profiling::zone!("Window");
         self.sound.keep_running();
         let status = self.sound.status();
+        let midi = &mut self.midi;
         let updater = &mut self.updater;
         egui::CentralPanel::default().show(ctx, |ui| {
             let extra = |ui: &mut egui::Ui| {
@@ -57,11 +62,14 @@ impl eframe::App for App {
                         .colored_label(theme::WARNING, "No sound")
                         .on_hover_text(problem),
                 };
+                midi.show(ui);
             };
+            soundify_profiling::zone!("Editor");
             self.editor.show(ui, &*self.params, &self.shared, extra);
         });
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.
         ctx.request_repaint();
+        soundify_profiling::frame_mark!("Frame");
     }
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use soundify_dsp::{factory_library, Engine, OwnWavetables, Patch};
 use triple_buffer::Output;
 
+use crate::midi::{MidiFollower, MidiMessage};
 use crate::params::patch;
 use crate::shared::{Keys, SharedState};
 
@@ -23,6 +24,7 @@ pub struct Instrument {
     own_tables_wait: bool,
     /// On-screen keys that sound at the moment.
     playing: Keys,
+    keyboards: MidiFollower,
 }
 
 fn notes(keys: Keys) -> impl Iterator<Item = u8> {
@@ -38,6 +40,7 @@ impl Instrument {
             engine: Engine::new(factory_library(), sample_rate, patch),
             own_tables: shared.own_tables().connect(),
             own_tables_wait: true,
+            keyboards: MidiFollower::new(shared.midi()),
             shared,
             playing: 0,
         }
@@ -47,6 +50,7 @@ impl Instrument {
     /// from the interface. `interface_open` is false when no window exists; keys that were
     /// down when it closed are then released.
     pub fn begin_block(&mut self, patch: Patch, interface_open: bool) {
+        soundify_profiling::zone!("Apply input");
         self.engine.set_patch(patch);
         self.own_tables_wait |= self.own_tables.update();
         if self.own_tables_wait {
@@ -65,6 +69,7 @@ impl Instrument {
         notes(released).for_each(|n| self.engine.note_off(n));
         notes(pressed).for_each(|n| self.engine.note_on(n, KEY_VELOCITY));
         self.playing = self.playing & !released | pressed;
+        self.keyboards.follow(self.shared.midi(), &mut self.engine);
         if self.shared.take_self_test_click() {
             if self.engine.self_test_is_running() {
                 self.engine.stop_self_test();
@@ -84,6 +89,31 @@ impl Instrument {
         self.engine.note_off(note);
     }
 
+    /// Releases a note from MIDI even if the sustain pedal is down.
+    pub fn cut_off(&mut self, note: u8) {
+        self.engine.release(note);
+    }
+
+    /// Applies a MIDI message from a DAW.
+    pub fn midi(&mut self, message: MidiMessage) {
+        let engine = &mut self.engine;
+        match message {
+            MidiMessage::NoteOn { note, velocity } => {
+                engine.note_on(note, f32::from(velocity) / 127.0);
+            }
+            MidiMessage::NoteOff { note } => engine.note_off(note),
+            MidiMessage::PitchBend(bend) => engine.set_pitch_bend(bend),
+            MidiMessage::ModWheel(wheel) => engine.set_mod_wheel(wheel),
+            MidiMessage::Sustain(down) => engine.set_sustain(down),
+            MidiMessage::AllNotesOff => engine.release_all(),
+            MidiMessage::ResetControllers => {
+                engine.set_pitch_bend(0.0);
+                engine.set_mod_wheel(0.0);
+                engine.set_sustain(false);
+            }
+        }
+    }
+
     /// Releases all notes, for example when a DAW asks for silence.
     pub fn release_all(&mut self) {
         self.engine.release_all();
@@ -92,6 +122,7 @@ impl Instrument {
     /// Renders samples, overwriting both buffers.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.engine.process(left, right);
+        soundify_profiling::counter!("Voices", self.engine.active_voices() as f64);
         let peak = left
             .iter()
             .chain(right.iter())
@@ -106,6 +137,7 @@ impl Instrument {
     /// Silences everything at once.
     pub fn reset(&mut self) {
         self.engine.reset();
+        self.keyboards.engine_was_reset();
         self.playing = 0;
         self.shared.report(0.0, 0, false);
     }

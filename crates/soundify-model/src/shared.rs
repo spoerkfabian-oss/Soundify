@@ -1,5 +1,6 @@
 //! Exchange between the interface and the audio thread, apart from parameters.
 
+use crate::midi::MidiState;
 use crate::own_tables::OwnTables;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -53,12 +54,18 @@ pub struct SharedState {
     peak: AtomicU32,
     voices: AtomicU32,
     own_tables: OwnTables,
+    midi: MidiState,
 }
 
 impl SharedState {
     /// The own wavetables. Not for the audio thread.
     pub fn own_tables(&self) -> &OwnTables {
         &self.own_tables
+    }
+
+    /// What MIDI keyboards do.
+    pub(crate) fn midi(&self) -> &MidiState {
+        &self.midi
     }
 
     /// Interface: these keys are down now, and `pressed` went down since the last call.
@@ -77,8 +84,9 @@ impl SharedState {
 
     /// Audio thread: keys that are down, and keys pressed since the last call.
     pub(crate) fn take_keys(&self) -> (Keys, Keys) {
-        let tapped = self.tapped.take();
-        (self.held.load(), tapped)
+        // `held` first: a key pressed between the two is then found as tapped and starts once.
+        let held = self.held.load();
+        (held, self.tapped.take())
     }
 
     /// Interface: starts the self-test, or stops it if it runs.

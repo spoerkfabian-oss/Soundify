@@ -12,8 +12,12 @@ publish.workspace = true
 base64 = "0.23"
 serde_json.workspace = true
 soundify-dsp.workspace = true
+soundify-profiling.workspace = true
 thiserror.workspace = true
 triple_buffer = "9"
+
+[dev-dependencies]
+assert_no_alloc.workspace = true
 
 [lints]
 workspace = true

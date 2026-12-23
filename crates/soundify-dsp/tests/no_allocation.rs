@@ -67,6 +67,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             release: 0.1,
         },
         master_gain: 1.0,
+        bend_range: 12.0,
     };
     let mut engine = Engine::new(factory_library(), 48_000.0, patch);
     // Held here too, so the engine never drops the last reference.
@@ -98,6 +99,9 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         engine.set_own_tables(&[choose(i), choose(i / 2)]);
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
+        engine.set_pitch_bend((i as f32 * 0.1).sin());
+        engine.set_mod_wheel(i as f32 / 400.0);
+        engine.set_sustain(i / 20 % 2 == 0);
         engine.set_patch(patch);
         engine.process(&mut l, &mut r);
     }

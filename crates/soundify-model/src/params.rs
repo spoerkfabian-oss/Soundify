@@ -213,6 +213,15 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         Format::Decibels,
         1.0,
     ));
+    specs.push(spec(
+        "bend_range".into(),
+        "Pitch Bend Range".into(),
+        "BEND",
+        "Master",
+        steps(0, 24),
+        Format::Semitones,
+        2.0,
+    ));
     specs
 });
 
@@ -377,7 +386,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_SOURCES + 5;
+    pub const COUNT: usize = AFTER_SOURCES + 6;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -402,6 +411,8 @@ impl ParamId {
     pub const AMP_RELEASE: Self = Self(AFTER_SOURCES + 3);
     /// Output volume.
     pub const MASTER: Self = Self(AFTER_SOURCES + 4);
+    /// How far pitch bend goes.
+    pub const BEND_RANGE: Self = Self(AFTER_SOURCES + 5);
 
     /// A parameter of an oscillator.
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
@@ -475,6 +486,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             release: value(ParamId::AMP_RELEASE),
         },
         master_gain: value(ParamId::MASTER),
+        bend_range: value(ParamId::BEND_RANGE),
     }
 }
 
@@ -511,6 +523,7 @@ mod tests {
         assert_eq!(key(ParamId::AMP_ATTACK), "amp_attack");
         assert_eq!(key(ParamId::AMP_RELEASE), "amp_release");
         assert_eq!(key(ParamId::MASTER), "master");
+        assert_eq!(key(ParamId::BEND_RANGE), "bend_range");
         for (i, p) in OSC_PARAMS.into_iter().enumerate() {
             assert_eq!(p as usize, i);
         }
