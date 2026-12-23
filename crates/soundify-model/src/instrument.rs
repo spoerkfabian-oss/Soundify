@@ -23,6 +23,8 @@ pub struct Instrument {
     own_tables_wait: bool,
     /// On-screen keys that sound at the moment.
     playing: Keys,
+    /// Pitch wheel and pedal of the app's MIDI keyboards as last applied.
+    midi_controls: (f32, bool),
 }
 
 fn notes(keys: Keys) -> impl Iterator<Item = u8> {
@@ -40,6 +42,7 @@ impl Instrument {
             own_tables_wait: true,
             shared,
             playing: 0,
+            midi_controls: (0.0, false),
         }
     }
 
@@ -57,13 +60,30 @@ impl Instrument {
             // Forget them for good, or they would sound again when the window reopens.
             self.shared.release_keys();
         }
-        let (held, tapped) = self.shared.take_keys();
+        // Only changes: in a plugin they come from the DAW instead.
+        let controls = self.shared.midi().controls();
+        if controls != self.midi_controls {
+            self.midi_controls = controls;
+            self.engine.set_pitch_bend(controls.0);
+            self.engine.set_pedal(controls.1);
+        }
+        let (screen_held, screen_tapped) = self.shared.take_keys();
+        let (midi_held, midi_tapped) = self.shared.midi().take_keys();
+        let (held, tapped) = (screen_held | midi_held, screen_tapped | midi_tapped);
+        let from_midi = midi_held | midi_tapped;
         let pressed = tapped | held & !self.playing;
         // A key tapped and already released is let go in the next block, or it would end
         // before it sounded.
         let released = self.playing & !held & !tapped;
         notes(released).for_each(|n| self.engine.note_off(n));
-        notes(pressed).for_each(|n| self.engine.note_on(n, KEY_VELOCITY));
+        for note in notes(pressed) {
+            let velocity = if from_midi >> note & 1 == 1 {
+                self.shared.midi().velocity(note)
+            } else {
+                KEY_VELOCITY
+            };
+            self.engine.note_on(note, velocity);
+        }
         self.playing = self.playing & !released | pressed;
         if self.shared.take_self_test_click() {
             if self.engine.self_test_is_running() {
@@ -82,6 +102,16 @@ impl Instrument {
     /// Releases a note from MIDI.
     pub fn note_off(&mut self, note: u8) {
         self.engine.note_off(note);
+    }
+
+    /// Moves the pitch wheel, -1 to 1.
+    pub fn set_pitch_bend(&mut self, bend: f32) {
+        self.engine.set_pitch_bend(bend);
+    }
+
+    /// Presses or lifts the sustain pedal.
+    pub fn set_pedal(&mut self, down: bool) {
+        self.engine.set_pedal(down);
     }
 
     /// Releases all notes, for example when a DAW asks for silence.
@@ -181,6 +211,29 @@ mod tests {
         assert!(block(&mut i, true) > 0.0);
         for _ in 0..400 {
             block(&mut i, true);
+        }
+        assert_eq!(shared.voices(), 0);
+    }
+
+    #[test]
+    fn a_midi_keyboard_plays_with_velocity_and_pedal() {
+        let loudest = |velocity: u8| {
+            let (mut i, shared) = setup();
+            shared.midi().receive(&[0x90, 60, velocity]);
+            (0..20).fold(0.0_f32, |p, _| p.max(block(&mut i, true)))
+        };
+        assert!(loudest(127) > 1.5 * loudest(60));
+        let (mut i, shared) = setup();
+        for message in [[0xB0, 64, 127], [0x90, 60, 100], [0x80, 60, 0]] {
+            shared.midi().receive(&message);
+        }
+        for _ in 0..400 {
+            block(&mut i, false);
+        }
+        assert_eq!(shared.voices(), 1, "held by the pedal");
+        shared.midi().release_all();
+        for _ in 0..400 {
+            block(&mut i, false);
         }
         assert_eq!(shared.voices(), 0);
     }

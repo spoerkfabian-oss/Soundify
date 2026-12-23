@@ -1,5 +1,6 @@
 //! Exchange between the interface and the audio thread, apart from parameters.
 
+use crate::midi::MidiState;
 use crate::own_tables::OwnTables;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -8,7 +9,7 @@ pub type Keys = u128;
 
 /// A [`Keys`] set in atomics.
 #[derive(Debug, Default)]
-struct AtomicKeys([AtomicU64; 2]);
+pub(crate) struct AtomicKeys([AtomicU64; 2]);
 
 impl AtomicKeys {
     fn halves(keys: Keys) -> [u64; 2] {
@@ -19,23 +20,29 @@ impl AtomicKeys {
         Keys::from(low) | Keys::from(high) << 64
     }
 
-    fn store(&self, keys: Keys) {
+    pub fn store(&self, keys: Keys) {
         for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
             atomic.store(half, Ordering::Release);
         }
     }
 
-    fn add(&self, keys: Keys) {
+    pub fn remove(&self, keys: Keys) {
+        for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
+            atomic.fetch_and(!half, Ordering::Release);
+        }
+    }
+
+    pub fn add(&self, keys: Keys) {
         for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
             atomic.fetch_or(half, Ordering::Release);
         }
     }
 
-    fn load(&self) -> Keys {
+    pub fn load(&self) -> Keys {
         Self::join([0, 1].map(|i| self.0[i].load(Ordering::Acquire)))
     }
 
-    fn take(&self) -> Keys {
+    pub fn take(&self) -> Keys {
         Self::join([0, 1].map(|i| self.0[i].swap(0, Ordering::AcqRel)))
     }
 }
@@ -53,12 +60,18 @@ pub struct SharedState {
     peak: AtomicU32,
     voices: AtomicU32,
     own_tables: OwnTables,
+    midi: MidiState,
 }
 
 impl SharedState {
     /// The own wavetables. Not for the audio thread.
     pub fn own_tables(&self) -> &OwnTables {
         &self.own_tables
+    }
+
+    /// What the MIDI keyboards of the app play. A plugin gets its notes from the DAW.
+    pub fn midi(&self) -> &MidiState {
+        &self.midi
     }
 
     /// Interface: these keys are down now, and `pressed` went down since the last call.
@@ -77,8 +90,9 @@ impl SharedState {
 
     /// Audio thread: keys that are down, and keys pressed since the last call.
     pub(crate) fn take_keys(&self) -> (Keys, Keys) {
-        let tapped = self.tapped.take();
-        (self.held.load(), tapped)
+        // `held` first: a key pressed between the two is then found as tapped and starts once.
+        let held = self.held.load();
+        (held, self.tapped.take())
     }
 
     /// Interface: starts the self-test, or stops it if it runs.

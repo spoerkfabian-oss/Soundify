@@ -7,6 +7,7 @@ use soundify_dsp::factory_library;
 use soundify_model::{ParamStore, SharedState};
 use soundify_ui::{theme, Editor};
 
+use crate::midi_button::MidiButton;
 use crate::sound::Sound;
 use crate::update_window::{build_name, Updater};
 
@@ -15,6 +16,7 @@ pub struct App {
     params: Arc<ParamStore>,
     shared: Arc<SharedState>,
     sound: Sound,
+    midi: MidiButton,
     editor: Editor,
     updater: Updater,
 }
@@ -29,6 +31,7 @@ impl App {
         updater.check_at_start(ctx);
         Self {
             sound: Sound::new(params.clone(), shared.clone()),
+            midi: MidiButton::new(shared.clone()),
             params,
             shared,
             editor: Editor::new(true, factory_library()),
@@ -42,6 +45,7 @@ impl eframe::App for App {
         self.sound.keep_running();
         let status = self.sound.status();
         let updater = &mut self.updater;
+        let midi = &mut self.midi;
         egui::CentralPanel::default().show(ctx, |ui| {
             let extra = |ui: &mut egui::Ui| {
                 if ui
@@ -51,6 +55,7 @@ impl eframe::App for App {
                 {
                     updater.check_now(ctx);
                 }
+                midi.show(ui);
                 match &status {
                     Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
                     Err(problem) => ui

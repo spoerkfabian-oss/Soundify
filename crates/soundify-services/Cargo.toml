@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 assert_no_alloc.workspace = true
 cpal = "0.18"
+midir = "0.11"
 serde_json.workspace = true
 sha2 = "0.10"
 thiserror.workspace = true

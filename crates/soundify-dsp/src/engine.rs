@@ -22,6 +22,9 @@ pub const MAX_VOICES: usize = 16;
 /// Level of a single full note, so that chords stay below full scale.
 const HEADROOM: f32 = 0.35;
 
+/// How far the pitch wheel reaches, in semitones.
+const BEND_RANGE: f32 = 2.0;
+
 /// The sound engine. Creating it allocates; everything else is real-time safe.
 #[derive(Debug, Clone)]
 pub struct Engine {
@@ -40,6 +43,10 @@ pub struct Engine {
     noise: NoiseControl,
     master: Smoother,
     last_master: f32,
+    /// Pitch wheel, -1 to 1.
+    bend: f32,
+    bend_smoother: Smoother,
+    pedal: bool,
     notes_started: u64,
     random_state: u32,
     self_test: Option<PhrasePlayer>,
@@ -62,6 +69,9 @@ impl Engine {
             noise: Default::default(),
             master: Smoother::default(),
             last_master: 0.0,
+            bend: 0.0,
+            bend_smoother: Smoother::default(),
+            pedal: false,
             notes_started: 0,
             random_state: 0x9E37_79B9,
             self_test: None,
@@ -99,16 +109,40 @@ impl Engine {
         }
     }
 
-    /// Releases a note; unknown notes are ignored.
+    /// Releases a note; unknown notes are ignored. While the sustain pedal is down, the note
+    /// goes on.
     pub fn note_off(&mut self, note: u8) {
-        self.voices
-            .iter_mut()
-            .filter(|v| v.holds(note))
-            .for_each(Voice::release);
+        let pedal = self.pedal;
+        for voice in self.voices.iter_mut().filter(|v| v.holds(note)) {
+            if pedal {
+                voice.sustain();
+            } else {
+                voice.release();
+            }
+        }
     }
 
-    /// Releases all notes and stops the self-test.
+    /// Presses or lifts the sustain pedal. Lifting it releases the notes it held.
+    pub fn set_pedal(&mut self, down: bool) {
+        self.pedal = down;
+        if !down {
+            let held = self.voices.iter_mut().filter(|v| v.is_sustained());
+            held.for_each(Voice::release);
+        }
+    }
+
+    /// Moves the pitch wheel: -1 (two semitones down) to 1 (two up). Nonsense is the centre.
+    pub fn set_pitch_bend(&mut self, bend: f32) {
+        self.bend = if bend.is_finite() {
+            bend.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Releases all notes, also those held by the pedal, and stops the self-test.
     pub fn release_all(&mut self) {
+        self.pedal = false;
         self.self_test = None;
         self.voices.iter_mut().for_each(Voice::release);
     }
@@ -116,6 +150,7 @@ impl Engine {
     /// Silences everything at once.
     pub fn reset(&mut self) {
         self.self_test = None;
+        self.pedal = false;
         self.voices = Default::default();
     }
 
@@ -208,7 +243,9 @@ impl Engine {
             let source = Source::of(i, settings, tables);
             self.controls[i].next_block(&settings[i], source, warped, coefficient)
         };
+        let bend = self.bend_smoother.follow(self.bend, coefficient);
         let block = VoiceBlock {
+            bend: (bend * BEND_RANGE / 12.0).exp2(),
             oscillators: [next(0), next(1)],
             sub: self.sub.next_block(
                 &self.patch.sub.as_oscillator(),

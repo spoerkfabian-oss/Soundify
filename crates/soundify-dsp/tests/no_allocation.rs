@@ -96,6 +96,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[1].own_table = i % 5 != 0;
         let choose = |i: usize| (i % 3 != 2).then(|| own[i % 2].clone());
         engine.set_own_tables(&[choose(i), choose(i / 2)]);
+        engine.set_pedal(i / 20 % 2 == 0);
+        engine.set_pitch_bend((i as f32 / 10.0).sin());
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
         engine.set_patch(patch);

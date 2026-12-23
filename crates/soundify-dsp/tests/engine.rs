@@ -230,6 +230,55 @@ fn notes_are_in_tune() {
 }
 
 #[test]
+fn the_pitch_wheel_reaches_two_semitones_without_clicks() {
+    for (bend, semitones) in [(1.0, 2.0), (-0.5, -1.0), (f32::NAN, 0.0)] {
+        let mut e = engine(smooth_patch());
+        e.set_pitch_bend(bend);
+        e.note_on(69, 1.0);
+        render(&mut e, 4_800);
+        let (l, _) = render(&mut e, 48_000);
+        let crossings = l.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        let wanted = 440.0 * (semitones / 12.0_f32).exp2();
+        assert!(
+            (crossings as f32 - wanted).abs() < 1.5,
+            "{bend}: {crossings} Hz"
+        );
+    }
+    assert_no_click("pitch wheel", |e| e.set_pitch_bend(1.0));
+}
+
+#[test]
+fn the_pedal_holds_released_notes_until_it_is_lifted() {
+    let mut e = engine(patch());
+    e.set_pedal(true);
+    e.note_on(60, 1.0);
+    e.note_on(64, 1.0);
+    e.note_off(60);
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 2);
+    e.set_pedal(false);
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 1, "the key that is still down goes on");
+    e.note_off(64);
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 0);
+
+    // Played again while the pedal is down: held by the key, not by the pedal any more.
+    e.set_pedal(true);
+    e.note_on(60, 1.0);
+    e.note_off(60);
+    e.note_on(60, 1.0);
+    e.set_pedal(false);
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 1);
+    e.set_pedal(true);
+    e.note_off(60);
+    e.release_all();
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 0);
+}
+
+#[test]
 fn silence_without_notes_and_after_the_release() {
     let mut e = engine(patch());
     assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);

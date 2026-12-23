@@ -45,7 +45,8 @@ impl Plugin for Soundify {
         main_output_channels: NonZeroU32::new(2),
         ..AudioIOLayout::const_default()
     }];
-    const MIDI_INPUT: MidiConfig = MidiConfig::Basic;
+    // More than notes: the pitch wheel and the sustain pedal.
+    const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = true;
 
     type SysExMessage = ();
@@ -121,6 +122,17 @@ impl Plugin for Soundify {
                         instrument.note_off(note);
                     }
                 }
+                // The centre is 0.5.
+                NoteEvent::MidiPitchBend { value, .. } => {
+                    instrument.set_pitch_bend(2.0 * value - 1.0);
+                }
+                NoteEvent::MidiCC { cc, value, .. } => match cc {
+                    control_change::DAMPER_PEDAL => instrument.set_pedal(value >= 0.5),
+                    control_change::ALL_SOUND_OFF | control_change::ALL_NOTES_OFF => {
+                        instrument.release_all();
+                    }
+                    _ => {}
+                },
                 _ => {}
             }
         }

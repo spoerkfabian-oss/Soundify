@@ -15,6 +15,8 @@ pub struct VoiceBlock {
     pub sub: OscillatorBlock,
     /// Noise source.
     pub noise: NoiseBlock,
+    /// Pitch factor of the pitch wheel.
+    pub bend: f32,
     /// Rates of the volume envelope.
     pub envelope: EnvelopeRates,
 }
@@ -28,6 +30,8 @@ pub struct Voice {
     pitch: f32,
     /// Notes started before this one.
     age: u64,
+    /// The key is up, but the sustain pedal holds the note.
+    sustained: bool,
     /// The oscillators still have to be set up for a start from silence.
     fresh: bool,
     envelope: Envelope,
@@ -46,12 +50,24 @@ impl Voice {
         self.velocity = velocity;
         self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
         self.age = age;
+        self.sustained = false;
         self.envelope.press();
     }
 
     /// Lets the note fade out.
     pub fn release(&mut self) {
+        self.sustained = false;
         self.envelope.release();
+    }
+
+    /// The key goes up while the sustain pedal is down.
+    pub fn sustain(&mut self) {
+        self.sustained = true;
+    }
+
+    /// True for a note that only the sustain pedal holds.
+    pub fn is_sustained(&self) -> bool {
+        self.sustained
     }
 
     /// True until the note has faded out.
@@ -99,6 +115,7 @@ impl Voice {
         if !self.is_active() {
             return;
         }
+        let pitch = self.pitch * block.bend;
         let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
         // Every oscillator can be modulated by the other one.
         let others = block.oscillators.iter().rev();
@@ -107,15 +124,7 @@ impl Voice {
             if self.fresh {
                 oscillator.start(osc_block, self.velocity, &mut *random);
             }
-            oscillator.render(
-                osc_block,
-                other,
-                waves,
-                self.pitch,
-                self.velocity,
-                len,
-                &mut raw,
-            );
+            oscillator.render(osc_block, other, waves, pitch, self.velocity, len, &mut raw);
         }
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
@@ -126,7 +135,7 @@ impl Voice {
             &block.sub,
             &block.sub,
             waves,
-            self.pitch,
+            pitch,
             self.velocity,
             len,
             &mut raw,
