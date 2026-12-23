@@ -29,6 +29,7 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 ## Use
 
 - **▶ Self-test** plays a phrase with the current sound.
+- MIDI keyboards play in the app as soon as they are connected, with pitch wheel and sustain pedal. The **MIDI** button switches them off, for example when another program needs the keyboard.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
 - Click a waveform to switch between 2D and 3D.
