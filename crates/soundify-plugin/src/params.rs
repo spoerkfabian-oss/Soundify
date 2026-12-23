@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use nih_plug::prelude::*;
+use nih_plug::wrapper::state::ParamValue;
 use nih_plug_egui::EguiState;
 use soundify_dsp::{Patch, OSCILLATOR_COUNT};
 use soundify_model::{patch, Curve, ParamAccess, ParamId, ParamSpec, SharedState};
@@ -138,6 +139,19 @@ unsafe impl Params for SynthParams {
     }
 }
 
+/// Gives parameters that an older version did not save yet their defaults. nih-plug would
+/// leave them as they were in the sound before.
+pub fn add_missing(state: &mut PluginState) {
+    for id in ParamId::all() {
+        let spec = id.spec();
+        let default = || match HostParam::new(spec) {
+            HostParam::Smooth(p) => ParamValue::F32(p.default_plain_value()),
+            HostParam::Stepped(p) => ParamValue::I32(p.default_plain_value()),
+        };
+        state.params.entry(spec.key.clone()).or_insert_with(default);
+    }
+}
+
 /// Lets the interface change the DAW's parameters.
 pub struct HostParams<'a> {
     pub params: &'a SynthParams,
@@ -224,6 +238,24 @@ mod tests {
             loaded.deserialize_fields(&other);
             assert!(shared.own_tables().get(1).is_none());
         }
+    }
+
+    #[test]
+    fn a_project_of_an_older_version_gets_defaults_for_newer_parameters() {
+        let mut state = PluginState {
+            version: String::new(),
+            params: [("osc_a_octave".to_owned(), ParamValue::I32(2))].into(),
+            fields: BTreeMap::new(),
+        };
+        add_missing(&mut state);
+        assert_eq!(state.params.len(), ParamId::COUNT);
+        assert!(matches!(state.params["osc_a_octave"], ParamValue::I32(2)));
+        assert!(matches!(
+            state.params["osc_a_own_table"],
+            ParamValue::I32(0)
+        ));
+        let master = ParamId::MASTER.spec().default;
+        assert!(matches!(state.params["master"], ParamValue::F32(m) if m == master));
     }
 
     #[test]

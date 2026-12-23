@@ -56,6 +56,10 @@ impl Plugin for Soundify {
         self.params.clone()
     }
 
+    fn filter_state(state: &mut PluginState) {
+        params::add_missing(state);
+    }
+
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         stay_loaded::stay_loaded();
         let (params, shared) = (self.params.clone(), self.shared.clone());

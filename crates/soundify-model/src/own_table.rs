@@ -59,7 +59,8 @@ impl OwnTable {
     }
 
     /// Cuts a recording into cycles of `cycle_len` samples; an incomplete last one is left
-    /// out, unless it is the only one. The loudest sample is brought to full level.
+    /// out, unless it is the only one. Every cycle loses its constant offset, and the loudest
+    /// sample is brought to full level.
     pub fn from_recording(name: &str, samples: &[f32], cycle_len: usize) -> Self {
         let cycle_len = cycle_len.max(1);
         let cycles = (samples.len() / cycle_len).max(1);
@@ -69,7 +70,7 @@ impl OwnTable {
             .map(|i| {
                 let start = i * (cycles - 1) / (kept - 1).max(1) * cycle_len;
                 let end = (start + cycle_len).min(samples.len());
-                samples.get(start..end).unwrap_or(&[]).to_vec()
+                centred(&fit(samples.get(start..end).unwrap_or(&[])))
             })
             .collect();
         let mut table = Self::new(name, &frames);
@@ -130,9 +131,22 @@ impl OwnTable {
         table
     }
 
-    /// Makes the table playable. Slow and allocates.
+    /// Makes the table playable. Slow and allocates. Playing leaves out the constant offset;
+    /// a frame that would get louder than full level without it is turned down.
     pub fn build(&self) -> Wavetable {
-        Wavetable::from_cycles_as_loud(&self.name, &self.frames)
+        let frames: Vec<_> = self
+            .frames
+            .iter()
+            .map(|frame| {
+                let mut frame = centred(frame);
+                let peak = peak(&frame);
+                if peak > 1.0 {
+                    frame.iter_mut().for_each(|s| *s /= peak);
+                }
+                frame
+            })
+            .collect();
+        Wavetable::from_cycles_as_loud(&self.name, &frames)
     }
 
     /// Text for DAW projects and presets.
@@ -190,6 +204,12 @@ impl OwnTable {
 
 fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0, |p, s| p.max(s.abs()))
+}
+
+/// The cycle without its constant offset.
+fn centred(cycle: &[f32]) -> Vec<f32> {
+    let offset = cycle.iter().sum::<f32>() / cycle.len().max(1) as f32;
+    cycle.iter().map(|s| s - offset).collect()
 }
 
 /// A cycle of any length with [`FRAME_LEN`] samples. Broken samples become silence.
@@ -288,16 +308,31 @@ mod tests {
     #[test]
     fn of_too_many_cycles_the_first_the_last_and_even_ones_between_stay() {
         let samples: Vec<f32> = (0..256)
-            .flat_map(|i| [i as f32 / 255.0; FRAME_LEN])
+            .flat_map(|i| sine(FRAME_LEN, i as f32 / 255.0))
             .collect();
         let t = OwnTable::from_recording("a", &samples, FRAME_LEN);
         assert_eq!(t.frames().len(), MAX_FRAMES);
-        assert_eq!(
-            (t.frames()[0][0], t.frames()[MAX_FRAMES - 1][0]),
-            (0.0, 1.0)
-        );
-        let steps = t.frames().windows(2).map(|w| w[1][0] - w[0][0]);
+        assert_eq!(peak(&t.frames()[0]), 0.0);
+        assert!((peak(&t.frames()[MAX_FRAMES - 1]) - 1.0).abs() < 1.0e-3);
+        let steps = t.frames().windows(2).map(|w| peak(&w[1]) - peak(&w[0]));
         assert!(steps.fold(1.0, f32::min) > 0.01);
+    }
+
+    #[test]
+    fn a_constant_offset_does_not_make_a_table_louder() {
+        let mut pulse = vec![-1.0; FRAME_LEN];
+        pulse[..16].fill(1.0);
+        let loudest = |t: OwnTable| {
+            let mut out = vec![0.0; FRAME_LEN];
+            t.build().draw_cycle(0.0, &mut out);
+            peak(&out)
+        };
+        // Cutting off the highest harmonics makes edges ring a little.
+        let drawn = loudest(OwnTable::new("a", std::slice::from_ref(&pulse)));
+        assert!((0.9..1.2).contains(&drawn), "{drawn}");
+        let quiet: Vec<f32> = pulse.iter().map(|s| 0.5 + 0.1 * s).collect();
+        let imported = loudest(OwnTable::from_recording("a", &quiet, FRAME_LEN));
+        assert!((0.9..1.2).contains(&imported), "{imported}");
     }
 
     #[test]

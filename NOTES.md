@@ -26,7 +26,7 @@
 | 2026-12-23 | Parameter keys stay as they are, new ones are only added | owner approved: Musiton's presets and its AI tools address them by name |
 | 2026-12-23 | Setup and `.tar.gz` contain a `build.txt` with the build number | the owner's hub shows the installed build; the `.deb` has the number in its version |
 | 2026-12-23 | An own wavetable is switched on by a new parameter `osc_?_own_table` | the ranges of released parameters must not change, or old projects would sound different |
-| 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | a project stays complete on another computer; the rounding noise is 98 dB down |
+| 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | owner decided: a song sounds the same on every computer and after the WAV was moved; the rounding noise is 98 dB down |
 | 2026-12-23 | At most 64 frames; longer files are thinned out evenly | 256 frames would take over 30 MB per oscillator; frames are blended anyway |
 | 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
 
@@ -42,6 +42,10 @@
 - The plugin window has a fixed size of 920 x 668 pixels, which is small on high-resolution screens (phase 7).
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
+- If a DAW sends blocks of only a few samples, a moving pitch changes the mip level there without a blend, and a stolen low voice reads its old level for up to 32 samples. Whether that can be heard is not known.
+- **Import WAV…** needs a desktop portal or `zenity` on Linux. Without either, nothing visible happens.
+- To be checked in Musiton: does it notice a drawing as a change of the project if the own wavetable was already on?
+- A Windows setup that is cancelled because Soundify runs has already written the new `build.txt`; the next complete setup corrects it.
 
 ## Phase log
 - **Phase 2 (in progress).** Sub oscillator, noise, warp modes and own wavetables (import, drawing) are built. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.

@@ -122,13 +122,13 @@ impl Voice {
         let blocks = block.oscillators.iter().zip(others);
         for (oscillator, (osc_block, other)) in self.oscillators.iter_mut().zip(blocks) {
             if self.fresh {
-                oscillator.start(osc_block, self.velocity, &mut *random);
+                oscillator.start(osc_block, self.pitch, self.velocity, &mut *random);
             }
             oscillator.render(osc_block, other, waves, pitch, self.velocity, len, &mut raw);
         }
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
-            self.sub.start(&block.sub, self.velocity, || 0);
+            self.sub.start(&block.sub, self.pitch, self.velocity, || 0);
             self.noise.start(&block.noise, self.velocity, self.age);
         }
         self.sub.render(

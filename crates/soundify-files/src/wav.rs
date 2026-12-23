@@ -12,6 +12,10 @@ const USUAL_CYCLE: usize = 2048;
 /// Files up to this length are taken for one cycle: a longer one would be a tone below 6 Hz.
 const LONGEST_SINGLE_CYCLE: usize = 8192;
 
+/// Longest cycle that can be chosen or noted in a file. Cutting into longer ones would make
+/// the window wait.
+pub const LONGEST_CYCLE: usize = 16_384;
+
 /// Why a file cannot be read or written.
 #[derive(Debug, thiserror::Error)]
 pub enum WavError {
@@ -138,7 +142,7 @@ fn noted_cycle_len(bytes: &[u8]) -> Option<usize> {
     let text = content.strip_prefix(b"<!>")?;
     let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
     let number: usize = std::str::from_utf8(&text[..digits]).ok()?.parse().ok()?;
-    (2..=MAX_SAMPLES).contains(&number).then_some(number)
+    (2..=LONGEST_CYCLE).contains(&number).then_some(number)
 }
 
 /// Writes 32-bit float samples; with several channels they take turns.

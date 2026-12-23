@@ -131,7 +131,7 @@ impl Wavetable {
     }
 
     /// The richest view of the table without harmonics above half the sample rate, for a
-    /// note that advances `cycles_per_sample`.
+    /// pitch that never moves. Otherwise use a [`Reader`].
     #[inline]
     pub(crate) fn view(&self, cycles_per_sample: f32) -> TableView<'_> {
         self.view_level(self.level(cycles_per_sample))
@@ -385,6 +385,45 @@ impl TableView<'_> {
         let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
         let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
         ((c3 * between + c2) * between + c1) * between + y1
+    }
+}
+
+/// Reads a table while it changes from one mip level to another. Changing at once would
+/// click.
+pub(crate) struct Reader<'a> {
+    old: Option<TableView<'a>>,
+    /// The level that is read from now on.
+    pub new: TableView<'a>,
+}
+
+impl<'a> Reader<'a> {
+    /// `last` is the level read before, if any; it is replaced by `level`.
+    #[inline]
+    pub fn new(table: &'a Wavetable, last: &mut Option<usize>, level: usize) -> Self {
+        let old = last.replace(level).filter(|l| *l != level);
+        Self {
+            old: old.map(|l| table.view_level(l)),
+            new: table.view_level(level),
+        }
+    }
+
+    /// True while two levels are read.
+    #[inline]
+    pub fn is_changing(&self) -> bool {
+        self.old.is_some()
+    }
+
+    /// Like [`TableView::read`]. `progress` goes from 0 (old level) to 1 (new level).
+    #[inline]
+    pub fn read(&self, phase: u32, frame: f32, progress: f32) -> f32 {
+        let new = self.new.read(phase, frame);
+        match &self.old {
+            None => new,
+            Some(old) => {
+                let old = old.read(phase, frame);
+                old + (new - old) * progress
+            }
+        }
     }
 }
 

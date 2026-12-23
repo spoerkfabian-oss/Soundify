@@ -5,7 +5,9 @@ use std::sync::Arc;
 use egui::{pos2, vec2, Color32, Context, DragValue, Pos2, Rect, RichText, Sense, Shape, Stroke};
 use egui::{Ui, Vec2};
 use soundify_dsp::{cycle_of, spectrum_of, Spectrum, Wavetable, SUB_SHAPES};
-use soundify_files::{choose_and_read, choose_and_write, Pending, WavError, WavSound};
+use soundify_files::{
+    choose_and_read, choose_and_write, Pending, WavError, WavSound, LONGEST_CYCLE,
+};
 use soundify_model::{
     draw_line, set_harmonic, smooth, OscParam, Oscillator, OwnTable, ParamAccess, ParamId,
     SharedState, FRAME_LEN, MAX_FRAMES,
@@ -132,13 +134,18 @@ impl TableEditor {
                 .on_hover_text(problem.to_string()),
         };
         if edit.clicked() {
-            // A saved table that could not be read must not be replaced by accident.
-            if !plays_own && problem.is_none() {
-                let copy = copy_of(library.get(built_in));
-                self.recording = None;
-                self.replace(access, copy);
+            // Neither an own table nor a saved one that could not be read may be replaced by
+            // accident.
+            if own.is_some() {
+                if !plays_own {
+                    params.change(own_id, 1.0);
+                }
+                self.open = true;
+            } else if problem.is_none() {
+                self.edit_copy(access, built_in);
+            } else {
+                self.open = true;
             }
-            self.open = true;
         }
         egui::ComboBox::from_id_salt(table_id)
             .width(150.0)
@@ -168,7 +175,18 @@ impl TableEditor {
                 if ui.selectable_label(false, "New wavetable").clicked() {
                     self.start_new(access);
                 }
+                let copy = format!("Edit a copy of {}", name(built_in));
+                if ui.selectable_label(false, copy).clicked() {
+                    self.edit_copy(access, built_in);
+                }
             });
+    }
+
+    /// Makes a copy of a built-in table the own one.
+    fn edit_copy(&mut self, access: &Access, built_in: usize) {
+        self.recording = None;
+        self.replace(access, copy_of(access.library.get(built_in)));
+        self.open = true;
     }
 
     fn import(&mut self) {
@@ -382,7 +400,7 @@ impl TableEditor {
         };
         ui.add_space(12.0);
         ui.label("Samples per cycle");
-        let longest = sound.samples.len().max(2);
+        let longest = sound.samples.len().clamp(2, LONGEST_CYCLE);
         let field = DragValue::new(&mut sound.cycle_len).range(2..=longest);
         let field = ui
             .add(field.update_while_editing(false))
@@ -729,6 +747,48 @@ mod tests {
         w.position(1.0);
         w.mouse(false);
         assert_eq!(w.drawn(), [true, false, false]);
+    }
+
+    #[test]
+    fn edit_opens_the_own_table_instead_of_replacing_it() {
+        let mut w = Window::with_frames(3);
+        w.draw();
+        w.editor.open = false;
+        let own = ParamId::osc(Oscillator::A, OscParam::OwnTable);
+        w.params.set(own, 0.0);
+        let mut place = Rect::NOTHING;
+        for pressed in [None, None, None, Some(true), Some(false)] {
+            let pos = place.right_center() - vec2(10.0, 0.0);
+            let button = pressed.map(|pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            let mut events = vec![Event::PointerMoved(pos)];
+            events.extend(button);
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920.0, 668.0))),
+                events,
+                ..Default::default()
+            };
+            let library = factory_library();
+            let _ = w.ctx.clone().run(input, |ctx| {
+                egui::Area::new("menu".into()).show(ctx, |ui| {
+                    let menu = |ui: &mut Ui| {
+                        w.editor.choose_table(ui, &w.params, &w.shared, &library);
+                    };
+                    // As in the oscillator, "Edit" is at the right end.
+                    place = ui.horizontal(menu).response.rect;
+                });
+            });
+            // Drawn from left to right here, the button comes first.
+            place.max.x = place.min.x + 25.0;
+        }
+        assert!(w.editor.open);
+        assert_eq!(w.params.get(own), 1.0);
+        assert_eq!(w.drawn().len(), 3, "still the own table");
+        assert!(w.drawn().contains(&true));
     }
 
     #[test]

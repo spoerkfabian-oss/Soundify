@@ -5,4 +5,4 @@ mod dialog;
 mod wav;
 
 pub use dialog::{choose_and_read, choose_and_write, Pending};
-pub use wav::{read, write, WavError, WavSound};
+pub use wav::{read, write, WavError, WavSound, LONGEST_CYCLE};

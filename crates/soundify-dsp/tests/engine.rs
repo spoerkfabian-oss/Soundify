@@ -437,6 +437,52 @@ fn warp_changes_and_modes_do_not_click() {
     }
 }
 
+/// Loudest tone between 2 and 10 kHz while a knob moves, in dB below the loudest of all.
+fn clicks_db(patch: Patch, note: u8, change: impl Fn(&mut Patch, f32)) -> f32 {
+    let mut e = engine(patch);
+    e.note_on(note, 1.0);
+    render(&mut e, 4_800);
+    let mut out = Vec::new();
+    for i in 0..512 {
+        let mut p = patch;
+        change(&mut p, i as f32 / 512.0);
+        e.set_patch(p);
+        out.extend(render(&mut e, 32).0);
+    }
+    let bins = spectrum(&out);
+    let bin = |hz: f32| (hz / RATE * out.len() as f32) as usize;
+    let loudest = bins.iter().fold(0.0_f32, |p, b| p.max(*b));
+    let clicks = peak(&bins[bin(2_000.0)..bin(10_000.0)]);
+    20.0 * (clicks / loudest).log10()
+}
+
+#[test]
+fn the_pitch_of_a_high_fm_modulator_moves_without_clicks() {
+    // A low sine with a modulator between 18.8 and 21 kHz: nothing belongs in the middle.
+    let mut p = warped(7, 1.0);
+    p.oscillators[0].position = 0.0;
+    p.oscillators[1].position = 0.0;
+    p.oscillators[0].octave = -3;
+    p.oscillators[1].octave = 4;
+    p.oscillators[1].semitones = 12;
+    let db = clicks_db(p, 75, |p, t| {
+        p.oscillators[1].fine_cents = 100.0 * (t * 60.0).sin();
+    });
+    assert!(db < -85.0, "{db:.1} dB");
+}
+
+#[test]
+fn a_tone_that_leaves_the_audible_range_fades_out() {
+    // A sine at 22 kHz that is tuned up beyond half the sample rate and back.
+    let mut p = smooth_patch();
+    p.oscillators[0].octave = 2;
+    let db = clicks_db(p, 113, |p, t| {
+        p.oscillators[0].fine_cents = 100.0 * (t * 40.0).sin();
+        p.oscillators[0].semitones = 1;
+    });
+    assert!(db < -50.0, "{db:.1} dB");
+}
+
 #[test]
 fn a_warp_without_amount_sounds_like_no_warp() {
     let play = |mode: usize| {
