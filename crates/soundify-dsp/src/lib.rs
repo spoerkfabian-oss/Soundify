@@ -1,0 +1,27 @@
+//! Sound engine of Soundify. It knows nothing about parameters, files, audio devices or
+//! windows: it turns notes and a [`Patch`] into samples.
+//!
+//! Everything reachable from [`Engine::process`] runs on the audio thread and follows the
+//! real-time rules in `CLAUDE.md`.
+
+mod engine;
+mod envelope;
+mod factory;
+mod oscillator;
+mod patch;
+mod self_test;
+mod smoothing;
+mod voice;
+mod wavetable;
+
+pub use engine::{Engine, MAX_VOICES};
+pub use envelope::EnvelopeSettings;
+pub use factory::{factory_library, FACTORY_NAMES};
+pub use oscillator::MAX_UNISON;
+pub use patch::{OscillatorSettings, Patch, OSCILLATOR_COUNT};
+pub use self_test::SELF_TEST_SECONDS;
+pub use wavetable::{Spectrum, Wavetable};
+
+/// The longest stretch rendered with one set of control values. Knob movements reach the
+/// sound in steps of this many samples, with ramps in between.
+pub(crate) const CONTROL_BLOCK: usize = 32;

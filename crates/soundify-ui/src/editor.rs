@@ -1,0 +1,235 @@
+//! The main screen: header, both oscillators, envelope and keyboard.
+
+use egui::{vec2, Color32, Frame, Margin, RichText, Ui, Vec2};
+use soundify_dsp::Wavetable;
+use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
+
+use crate::envelope_view::envelope_view;
+use crate::keyboard::Keyboard;
+use crate::knob::knob;
+use crate::meter::Meter;
+use crate::theme;
+use crate::wave_view::WaveView;
+
+/// Size the screen is made for, in points.
+pub const EDITOR_SIZE: Vec2 = vec2(920.0, 668.0);
+
+const WAVE_HEIGHT: f32 = 150.0;
+const KEYBOARD_HEIGHT: f32 = 72.0;
+const KNOB_ROWS: [&[OscParam]; 2] = [
+    &[
+        OscParam::Position,
+        OscParam::Unison,
+        OscParam::Detune,
+        OscParam::Blend,
+        OscParam::Width,
+    ],
+    &[
+        OscParam::Octave,
+        OscParam::Semitones,
+        OscParam::Fine,
+        OscParam::Pan,
+        OscParam::Level,
+    ],
+];
+const ENVELOPE: [ParamId; 4] = [
+    ParamId::AMP_ATTACK,
+    ParamId::AMP_DECAY,
+    ParamId::AMP_SUSTAIN,
+    ParamId::AMP_RELEASE,
+];
+
+/// What the screen remembers that is not part of the sound.
+#[derive(Debug)]
+pub struct Editor {
+    waves: [WaveView; 2],
+    keyboard: Keyboard,
+    meter: Meter,
+    hint: &'static str,
+}
+
+impl Editor {
+    /// `computer_keys`: whether letters on the computer keyboard play notes. Only for
+    /// windows that are told when they lose the focus; otherwise notes would hang.
+    pub fn new(computer_keys: bool) -> Self {
+        Self {
+            waves: Default::default(),
+            keyboard: Keyboard::new(computer_keys),
+            meter: Meter::default(),
+            hint: if computer_keys {
+                "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
+            } else {
+                "Play with MIDI notes from your DAW, or click the keys"
+            },
+        }
+    }
+
+    /// Draws the whole screen and applies all input. `extra` adds items to the header.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        params: &dyn ParamAccess,
+        shared: &SharedState,
+        library: &[Wavetable],
+        extra: impl FnOnce(&mut Ui),
+    ) {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        self.header(ui, params, shared, extra);
+        ui.columns_const(|[left, right]| {
+            let [a, b] = &mut self.waves;
+            oscillator(left, a, params, library, Oscillator::A);
+            oscillator(right, b, params, library, Oscillator::B);
+        });
+        envelope(ui, params);
+        let size = vec2(ui.available_width(), KEYBOARD_HEIGHT);
+        let (held, pressed) = self.keyboard.show(ui, size);
+        shared.set_keys(held, pressed);
+        ui.label(
+            RichText::new(self.hint)
+                .font(theme::small_font())
+                .color(theme::TEXT_DIM),
+        );
+    }
+
+    fn header(
+        &mut self,
+        ui: &mut Ui,
+        params: &dyn ParamAccess,
+        shared: &SharedState,
+        extra: impl FnOnce(&mut Ui),
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
+            ui.add_space(12.0);
+            let running = shared.self_test_is_running();
+            let text = if running { "⏹ Stop" } else { "▶ Self-test" };
+            let button = egui::Button::new(RichText::new(text).font(theme::title_font()))
+                .min_size(vec2(96.0, 28.0));
+            if ui
+                .add(button)
+                .on_hover_text("Plays a short phrase with the current sound: bass, arpeggio, very high notes, chord")
+                .clicked()
+            {
+                shared.click_self_test();
+            }
+            extra(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                knob(ui, params, ParamId::MASTER, theme::ACCENT_MAIN);
+                let layout = egui::Layout::top_down(egui::Align::Min);
+                ui.allocate_ui_with_layout(vec2(140.0, 74.0), layout, |ui| {
+                    ui.add_space(20.0);
+                    self.meter.show(ui, vec2(140.0, 10.0), shared.take_peak());
+                    ui.label(
+                        RichText::new(format!("Voices: {}", shared.voices()))
+                            .font(theme::small_font())
+                            .color(theme::TEXT_DIM),
+                    );
+                });
+            });
+        });
+    }
+}
+
+fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    Frame::new()
+        .fill(theme::PANEL)
+        .corner_radius(6.0)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui);
+        });
+}
+
+fn title(ui: &mut Ui, text: &str, color: Color32) {
+    ui.label(
+        RichText::new(text)
+            .font(theme::title_font())
+            .strong()
+            .color(color),
+    );
+}
+
+fn oscillator(
+    ui: &mut Ui,
+    wave: &mut WaveView,
+    params: &dyn ParamAccess,
+    library: &[Wavetable],
+    which: Oscillator,
+) {
+    let id = |p| ParamId::osc(which, p);
+    let (name, accent) = match which {
+        Oscillator::A => ("OSC A", theme::ACCENT_A),
+        Oscillator::B => ("OSC B", theme::ACCENT_B),
+    };
+    let on = params.get(id(OscParam::Enabled)) >= 0.5;
+    let accent = if on { accent } else { theme::TEXT_DIM };
+    section(ui, |ui| {
+        let table_id = id(OscParam::Table);
+        let table = table_id.spec().curve.value(params.get(table_id)) as usize;
+        ui.horizontal(|ui| {
+            let mut now_on = on;
+            if ui
+                .checkbox(&mut now_on, "")
+                .on_hover_text("Switch this oscillator on or off")
+                .changed()
+            {
+                params.change(id(OscParam::Enabled), if now_on { 1.0 } else { 0.0 });
+            }
+            title(ui, name, accent);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                choose_table(ui, params, library, table_id, table);
+            });
+        });
+        if let Some(t) = library.get(table) {
+            let position = params.get(id(OscParam::Position));
+            let size = vec2(ui.available_width(), WAVE_HEIGHT);
+            wave.show(ui, size, table, t, position, accent);
+        }
+        for row in KNOB_ROWS {
+            ui.columns(row.len(), |columns| {
+                for (column, param) in columns.iter_mut().zip(row) {
+                    column.vertical_centered(|ui| knob(ui, params, id(*param), accent));
+                }
+            });
+        }
+    });
+}
+
+fn choose_table(
+    ui: &mut Ui,
+    params: &dyn ParamAccess,
+    library: &[Wavetable],
+    id: ParamId,
+    current: usize,
+) {
+    let mut chosen = current;
+    egui::ComboBox::from_id_salt(id)
+        .width(150.0)
+        .selected_text(library.get(current).map_or("?", |t| t.name()))
+        .show_ui(ui, |ui| {
+            for (i, table) in library.iter().enumerate() {
+                ui.selectable_value(&mut chosen, i, table.name());
+            }
+        });
+    if chosen != current {
+        params.change(id, id.spec().curve.position(chosen as f32));
+    }
+}
+
+fn envelope(ui: &mut Ui, params: &dyn ParamAccess) {
+    section(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                title(ui, "AMP ENVELOPE", theme::ACCENT_ENV);
+                let settings = patch(|id| params.get(id)).amp_envelope;
+                envelope_view(ui, vec2(360.0, 54.0), &settings, theme::ACCENT_ENV);
+            });
+            ui.add_space(24.0);
+            for id in ENVELOPE {
+                knob(ui, params, id, theme::ACCENT_ENV);
+                ui.add_space(12.0);
+            }
+        });
+    });
+}

@@ -1,0 +1,14 @@
+[package]
+name = "xtask"
+description = "Developer commands: checks before a commit and plugin bundles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nih_plug_xtask.workspace = true
+
+[lints]
+workspace = true

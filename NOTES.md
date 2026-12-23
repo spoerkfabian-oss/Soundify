@@ -1,0 +1,29 @@
+# Notes
+
+## Decisions
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-23 | Licence GPL-3.0-only (owner) | nih-plug's VST3 bindings are GPLv3, so a VST3 build has to be GPLv3 anyway |
+| 2026-12-23 | egui for the interface (owner) | free drawing makes waveforms, modulation rings and drag and drop easy |
+| 2026-12-23 | VST3 and CLAP, tested equally (owner) | Musiton loads both |
+| 2026-12-23 | Everything in English (owner) | usual for synths |
+| 2026-12-23 | A real app that updates itself like Musiton (owner) | installs and updates without a terminal |
+| 2026-12-23 | The app uses eframe and cpal, not nih-plug's standalone wrapper | that wrapper has fixed sample rate and block size, is set up on the command line, and falls back to silence when they do not fit |
+| 2026-12-23 | nih-plug pinned to a commit | it has no releases; an update must be a decision |
+| 2026-12-23 | Own parameter list instead of nih-plug's derive macro | app, plugin, and later presets and modulation share one definition |
+| 2026-12-23 | Start sound: five-voice saw unison from OSC A | the self-test is musical right after the start |
+| 2026-12-23 | 8 stored samples per harmonic | with 4, false tones were only 54 dB down |
+| 2026-12-23 | The installer puts plugins into the per-user folders under `%LOCALAPPDATA%\Programs\Common` | no administrator rights; Musiton searches there |
+
+## Open issues
+- **The repository is private.** Releases cannot be downloaded without signing in, so neither the install command nor the self-update works until the owner makes it public.
+- The installer is not signed: Windows may show a SmartScreen warning.
+- Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
+- Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
+- The plugin window has a fixed size of 920 x 668 pixels, which is small on high-resolution screens (phase 7).
+- `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
+- The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
+
+## Phase log
+- **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.

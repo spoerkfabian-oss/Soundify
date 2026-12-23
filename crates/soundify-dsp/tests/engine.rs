@@ -1,0 +1,309 @@
+//! Behaviour of the whole engine, measured on its output.
+
+use realfft::RealFftPlanner;
+use soundify_dsp::*;
+
+const RATE: f32 = 48_000.0;
+
+fn oscillator() -> OscillatorSettings {
+    OscillatorSettings {
+        enabled: true,
+        table: 0,
+        position: 2.0 / 3.0, // saw: the richest basic shape
+        octave: 0,
+        semitones: 0,
+        fine_cents: 0.0,
+        unison: 1,
+        detune_cents: 20.0,
+        blend: 1.0,
+        width: 1.0,
+        pan: 0.0,
+        level: 1.0,
+    }
+}
+
+/// One plain saw oscillator that holds its level.
+fn patch() -> Patch {
+    Patch {
+        oscillators: [
+            oscillator(),
+            OscillatorSettings {
+                enabled: false,
+                ..oscillator()
+            },
+        ],
+        amp_envelope: EnvelopeSettings {
+            attack: 0.001,
+            decay: 0.1,
+            sustain: 1.0,
+            release: 0.05,
+        },
+        master_gain: 1.0,
+    }
+}
+
+fn engine(patch: Patch) -> Engine {
+    Engine::new(factory_library(), RATE, patch)
+}
+
+fn render(engine: &mut Engine, samples: usize) -> (Vec<f32>, Vec<f32>) {
+    let (mut l, mut r) = (vec![9.0; samples], vec![9.0; samples]);
+    engine.process(&mut l, &mut r);
+    (l, r)
+}
+
+fn peak(s: &[f32]) -> f32 {
+    s.iter().fold(0.0, |p, s| p.max(s.abs()))
+}
+
+fn largest_step(s: &[f32]) -> f32 {
+    s.windows(2).fold(0.0, |p, w| p.max((w[1] - w[0]).abs()))
+}
+
+fn hz(note: u8) -> f32 {
+    440.0 * ((f32::from(note) - 69.0) / 12.0).exp2()
+}
+
+/// Magnitudes of a Blackman-Harris windowed FFT; one bin is `RATE / samples.len()` wide.
+fn spectrum(samples: &[f32]) -> Vec<f32> {
+    let n = samples.len();
+    let mut input: Vec<f32> = samples
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let x = i as f32 / n as f32 * std::f32::consts::TAU;
+            s * (0.35875 - 0.48829 * x.cos() + 0.14128 * (2.0 * x).cos()
+                - 0.01168 * (3.0 * x).cos())
+        })
+        .collect();
+    let fft = RealFftPlanner::new().plan_fft_forward(n);
+    let mut bins = fft.make_output_vec();
+    fft.process(&mut input, &mut bins).unwrap();
+    bins.iter().map(|b| b.norm()).collect()
+}
+
+/// Loudest partial that is not a harmonic of `note`, in dB below the loudest one.
+fn worst_alias_db(note: u8) -> f32 {
+    let mut e = engine(patch());
+    e.note_on(note, 1.0);
+    render(&mut e, 4_800);
+    let (l, _) = render(&mut e, 1 << 15);
+    let bins = spectrum(&l);
+    let per_bin = RATE / l.len() as f32;
+    let loudest = bins.iter().fold(0.0_f32, |p, b| p.max(*b));
+    let worst = bins
+        .iter()
+        .enumerate()
+        .skip(8)
+        .filter(|(i, _)| {
+            let harmonic = *i as f32 * per_bin / hz(note);
+            (harmonic - harmonic.round()).abs() * hz(note) > 6.0 * per_bin
+        })
+        .fold(0.0_f32, |p, (_, b)| p.max(*b));
+    20.0 * (worst / loudest).log10()
+}
+
+#[test]
+fn no_note_of_a_saw_has_audible_aliasing() {
+    for note in (21..=127).step_by(5) {
+        let db = worst_alias_db(note);
+        assert!(db < -78.0, "note {note}: alias at {db:.1} dB");
+    }
+}
+
+#[test]
+fn notes_are_in_tune() {
+    for note in [33, 57, 69, 93] {
+        let mut e = engine(Patch {
+            oscillators: [
+                OscillatorSettings {
+                    position: 0.0,
+                    ..oscillator()
+                },
+                patch().oscillators[1],
+            ],
+            ..patch()
+        });
+        e.note_on(note, 1.0);
+        render(&mut e, 4_800);
+        let (l, _) = render(&mut e, RATE as usize);
+        let cycles = l.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32;
+        assert!((cycles - hz(note)).abs() <= 1.0, "note {note}: {cycles} Hz");
+    }
+}
+
+#[test]
+fn silence_without_notes_and_after_the_release() {
+    let mut e = engine(patch());
+    assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
+    e.note_on(60, 1.0);
+    assert!(peak(&render(&mut e, 4_800).0) > 0.1);
+    assert_eq!(e.active_voices(), 1);
+    e.note_off(60);
+    render(&mut e, 9_600);
+    assert_eq!(e.active_voices(), 0);
+    assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
+}
+
+#[test]
+fn more_notes_than_voices_drop_the_oldest() {
+    let mut e = engine(patch());
+    for note in 40..60 {
+        e.note_on(note, 0.8);
+        render(&mut e, 64);
+    }
+    assert_eq!(e.active_voices(), MAX_VOICES);
+    // The first four were dropped, the last ones still hold.
+    for note in 44..60 {
+        e.note_off(note);
+    }
+    render(&mut e, 9_600);
+    assert_eq!(e.active_voices(), 0);
+}
+
+#[test]
+fn a_repeated_note_uses_one_voice() {
+    let mut e = engine(patch());
+    for _ in 0..5 {
+        e.note_on(60, 1.0);
+        render(&mut e, 100);
+        e.note_off(60);
+        render(&mut e, 100);
+    }
+    assert_eq!(e.active_voices(), 1);
+}
+
+#[test]
+fn adding_unison_voices_to_a_held_note_does_not_get_louder() {
+    let mut p = patch();
+    p.oscillators[0].width = 0.0;
+    p.oscillators[0].detune_cents = 0.0;
+    let mut e = engine(p);
+    e.note_on(60, 1.0);
+    let before = peak(&render(&mut e, 4_800).0);
+    p.oscillators[0].unison = 16;
+    e.set_patch(p);
+    let after = peak(&render(&mut e, 9_600).0);
+    assert!(after < before * 2.0, "{before} -> {after}");
+}
+
+/// Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event.
+#[test]
+fn a_note_that_arrives_twice_at_once_sounds_like_one() {
+    let mut p = patch();
+    p.oscillators[0].unison = 5;
+    let play = |times: usize| {
+        let mut e = engine(p);
+        for _ in 0..times {
+            e.note_on(60, 0.8);
+        }
+        render(&mut e, 2_000)
+    };
+    assert_eq!(play(1), play(2));
+}
+
+#[test]
+fn the_block_size_of_the_host_does_not_change_the_sound() {
+    let play = |size: usize| {
+        let mut e = engine(patch());
+        e.note_on(50, 1.0);
+        let mut out = Vec::new();
+        while out.len() < 9_600 {
+            out.extend(render(&mut e, size.min(9_600 - out.len())).0);
+        }
+        out
+    };
+    let reference = play(9_600);
+    for size in [1, 17, 64, 480] {
+        let other = play(size);
+        let worst = reference
+            .iter()
+            .zip(&other)
+            .fold(0.0_f32, |p, (a, b)| p.max((a - b).abs()));
+        assert!(worst < 1.0e-4, "blocks of {size}: {worst}");
+    }
+}
+
+/// A sine is smooth, so any click shows as a large step between samples.
+fn smooth_patch() -> Patch {
+    let mut p = patch();
+    p.oscillators[0].position = 0.0;
+    p.oscillators[1].position = 0.0;
+    p
+}
+
+fn assert_no_click(name: &str, change: impl Fn(&mut Engine)) {
+    let mut e = engine(smooth_patch());
+    e.note_on(45, 1.0);
+    let normal = largest_step(&render(&mut e, 4_800).0);
+    let mut out = render(&mut e, 1_003).0;
+    change(&mut e);
+    out.extend(render(&mut e, 4_800).0);
+    // The new sound may have steeper waves of its own.
+    let normal = normal.max(largest_step(&render(&mut e, 4_800).0));
+    let step = largest_step(&out);
+    assert!(step < normal * 1.5, "{name}: step {step}, normal {normal}");
+}
+
+#[test]
+fn changing_settings_while_a_note_plays_does_not_click() {
+    let change = |f: fn(&mut Patch)| {
+        move |e: &mut Engine| {
+            let mut p = smooth_patch();
+            f(&mut p);
+            e.set_patch(p);
+        }
+    };
+    assert_no_click("master", change(|p| p.master_gain = 0.0));
+    assert_no_click("level", change(|p| p.oscillators[0].level = 0.0));
+    assert_no_click("off", change(|p| p.oscillators[0].enabled = false));
+    assert_no_click("pan", change(|p| p.oscillators[0].pan = 1.0));
+    assert_no_click(
+        "second oscillator",
+        change(|p| p.oscillators[1].enabled = true),
+    );
+    assert_no_click("table", change(|p| p.oscillators[0].table = 2));
+}
+
+#[test]
+fn stealing_a_voice_does_not_click() {
+    let mut e = engine(smooth_patch());
+    for note in 30..46 {
+        e.note_on(note, 0.8);
+    }
+    let normal = largest_step(&render(&mut e, 9_600).0);
+    let mut out = render(&mut e, 1_003).0;
+    e.note_on(46, 0.8);
+    out.extend(render(&mut e, 4_800).0);
+    assert!(largest_step(&out) < normal * 1.5);
+}
+
+#[test]
+fn a_missing_table_is_silent_instead_of_crashing() {
+    let mut p = patch();
+    p.oscillators[0].table = 99;
+    let mut e = engine(p);
+    e.note_on(60, 1.0);
+    assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
+}
+
+#[test]
+fn stopping_the_self_test_ends_the_sound() {
+    let mut e = engine(patch());
+    e.start_self_test();
+    assert!(peak(&render(&mut e, 4_800).0) > 0.05);
+    assert!(e.self_test_is_running());
+    e.stop_self_test();
+    assert!(!e.self_test_is_running());
+    render(&mut e, 9_600);
+    assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
+}
+
+#[test]
+fn the_self_test_ends_by_itself() {
+    let mut e = engine(patch());
+    e.start_self_test();
+    render(&mut e, (SELF_TEST_SECONDS * RATE) as usize);
+    assert!(!e.self_test_is_running());
+    assert_eq!(e.active_voices(), 0);
+}
