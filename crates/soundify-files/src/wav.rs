@@ -1,0 +1,276 @@
+//! Reading and writing WAV files. Files come from anywhere, so nothing in them is trusted.
+
+use std::io::Cursor;
+use std::path::Path;
+
+/// Larger files are certainly no wavetables.
+const MAX_BYTES: u64 = 100_000_000;
+/// Longer recordings are cut: 4096 cycles of the usual length.
+const MAX_SAMPLES: usize = 4096 * USUAL_CYCLE;
+/// Samples per cycle in the wavetable files of most synthesizers.
+const USUAL_CYCLE: usize = 2048;
+/// Files up to this length are taken for one cycle: a longer one would be a tone below 6 Hz.
+const LONGEST_SINGLE_CYCLE: usize = 8192;
+
+/// Why a file cannot be read or written.
+#[derive(Debug, thiserror::Error)]
+pub enum WavError {
+    /// The system refused.
+    #[error("cannot open the file: {0}")]
+    Io(#[from] std::io::Error),
+    /// Not a WAV file, or a kind that is not supported.
+    #[error("not a WAV file that Soundify can read: {0}")]
+    Format(#[from] hound::Error),
+    /// More than [`MAX_BYTES`].
+    #[error("the file is too large for a wavetable (more than 100 MB)")]
+    TooLarge,
+    /// No sound in it.
+    #[error("the file contains no sound")]
+    Empty,
+}
+
+/// A sound read from a file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WavSound {
+    /// File name without its ending.
+    pub name: String,
+    /// The first channel.
+    pub samples: Vec<f32>,
+    /// Samples per cycle: as noted in the file, otherwise guessed from its length.
+    pub cycle_len: usize,
+}
+
+/// Reads the first channel of a WAV file with whole numbers or 32-bit floats.
+pub fn read(path: &Path) -> Result<WavSound, WavError> {
+    if std::fs::metadata(path)?.len() > MAX_BYTES {
+        return Err(WavError::TooLarge);
+    }
+    let bytes = std::fs::read(path)?;
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    parse(&name, &bytes)
+}
+
+fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
+    let mut reader = hound::WavReader::new(Cursor::new(essential(bytes)))?;
+    let spec = reader.spec();
+    let channels = usize::from(spec.channels.max(1));
+    let samples: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => reader
+            .samples::<f32>()
+            .step_by(channels)
+            .take(MAX_SAMPLES)
+            .collect::<Result<_, _>>()?,
+        hound::SampleFormat::Int => {
+            let full_scale = (f32::from(spec.bits_per_sample.clamp(1, 32)) - 1.0).exp2();
+            reader
+                .samples::<i32>()
+                .step_by(channels)
+                .take(MAX_SAMPLES)
+                .map(|s| Ok(s? as f32 / full_scale))
+                .collect::<Result<_, hound::Error>>()?
+        }
+    };
+    if samples.is_empty() {
+        return Err(WavError::Empty);
+    }
+    Ok(WavSound {
+        name: name.to_owned(),
+        cycle_len: noted_cycle_len(bytes).unwrap_or_else(|| guess_cycle_len(samples.len())),
+        samples,
+    })
+}
+
+fn guess_cycle_len(samples: usize) -> usize {
+    if samples > USUAL_CYCLE && samples.is_multiple_of(USUAL_CYCLE) {
+        USUAL_CYCLE
+    } else if samples <= LONGEST_SINGLE_CYCLE {
+        samples
+    } else {
+        USUAL_CYCLE
+    }
+}
+
+/// The parts of a WAV file: name and content. Stops at the first that makes no sense; the
+/// content of a file that ends too early is shorter.
+fn chunks(bytes: &[u8]) -> impl Iterator<Item = (&[u8; 4], &[u8])> {
+    /// Before the first chunk: "RIFF", the length and "WAVE".
+    const HEADER: usize = 12;
+    let mut rest = bytes.get(HEADER..).unwrap_or(&[]);
+    std::iter::from_fn(move || {
+        let (id, after) = rest.split_first_chunk::<4>()?;
+        let (len, after) = after.split_first_chunk::<4>()?;
+        let len = u32::from_le_bytes(*len) as usize;
+        let content = &after[..len.min(after.len())];
+        // Chunks start at even places.
+        rest = after.get(content.len() + len % 2..).unwrap_or(&[]);
+        Some((id, content))
+    })
+}
+
+/// The same file with nothing but the format and the sound. `hound` cannot read files with
+/// other chunks of odd length, nor files that end too early.
+fn essential(bytes: &[u8]) -> Vec<u8> {
+    let find = |name: &[u8; 4]| chunks(bytes).find(|(id, _)| *id == name).map(|(_, c)| c);
+    let (Some(format), Some(sound)) = (find(b"fmt "), find(b"data")) else {
+        // `hound` finds the right words for what is wrong.
+        return bytes.to_vec();
+    };
+    // Bytes of one sample of all channels.
+    let block = format
+        .get(12..14)
+        .map_or(1, |b| usize::from(u16::from_le_bytes([b[0], b[1]])).max(1));
+    let sound = &sound[..sound.len() - sound.len() % block];
+    let mut out = bytes[..12].to_vec();
+    for (id, content) in [(b"fmt ", format), (b"data", sound)] {
+        out.extend(id);
+        out.extend((content.len() as u32).to_le_bytes());
+        out.extend(content);
+    }
+    let len = out.len() as u32 - 8;
+    out[4..8].copy_from_slice(&len.to_le_bytes());
+    out
+}
+
+/// The cycle length that Serum and others note in a chunk named "clm ", as in
+/// `<!>2048 10000000 wavetable`.
+fn noted_cycle_len(bytes: &[u8]) -> Option<usize> {
+    let (_, content) = chunks(bytes).find(|(id, _)| *id == b"clm ")?;
+    let text = content.strip_prefix(b"<!>")?;
+    let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+    let number: usize = std::str::from_utf8(&text[..digits]).ok()?.parse().ok()?;
+    (2..=MAX_SAMPLES).contains(&number).then_some(number)
+}
+
+/// Writes 32-bit float samples; with several channels they take turns.
+pub fn write(
+    path: &Path,
+    sample_rate: u32,
+    channels: u16,
+    samples: impl IntoIterator<Item = f32>,
+) -> Result<(), WavError> {
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path, spec)?;
+    for sample in samples {
+        writer.write_sample(sample)?;
+    }
+    Ok(writer.finalize()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(spec: hound::WavSpec, samples: &[i32]) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        let mut w = hound::WavWriter::new(&mut out, spec).unwrap();
+        for s in samples {
+            match spec.sample_format {
+                hound::SampleFormat::Int => w.write_sample(*s).unwrap(),
+                hound::SampleFormat::Float => w.write_sample(*s as f32).unwrap(),
+            }
+        }
+        w.finalize().unwrap();
+        out.into_inner()
+    }
+
+    fn spec(channels: u16, bits: u16) -> hound::WavSpec {
+        hound::WavSpec {
+            channels,
+            sample_rate: 44_100,
+            bits_per_sample: bits,
+            sample_format: hound::SampleFormat::Int,
+        }
+    }
+
+    fn with_chunk(mut wav: Vec<u8>, id: &[u8; 4], content: &[u8]) -> Vec<u8> {
+        let mut chunk = id.to_vec();
+        chunk.extend((content.len() as u32).to_le_bytes());
+        chunk.extend(content);
+        chunk.resize(chunk.len().next_multiple_of(2), 0);
+        // In front of all others, as Serum does.
+        wav.splice(12..12, chunk);
+        let len = wav.len() as u32 - 8;
+        wav[4..8].copy_from_slice(&len.to_le_bytes());
+        wav
+    }
+
+    #[test]
+    fn all_usual_sample_formats_are_read_at_full_level() {
+        for bits in [8, 16, 24, 32] {
+            let half = 1 << (bits - 2);
+            let sound = parse("a", &file(spec(1, bits), &[half, -half, 0])).unwrap();
+            assert_eq!(sound.samples, [0.5, -0.5, 0.0], "{bits} bits");
+        }
+        let float = hound::WavSpec {
+            sample_format: hound::SampleFormat::Float,
+            ..spec(1, 32)
+        };
+        assert_eq!(
+            parse("a", &file(float, &[1, -1])).unwrap().samples,
+            [1.0, -1.0]
+        );
+    }
+
+    #[test]
+    fn only_the_first_channel_counts() {
+        let sound = parse("a", &file(spec(2, 16), &[16384, 1, -16384, 2])).unwrap();
+        assert_eq!(sound.samples, [0.5, -0.5]);
+    }
+
+    #[test]
+    fn the_cycle_length_is_noted_or_guessed() {
+        let wav = |len: usize| file(spec(1, 16), &vec![1; len]);
+        let len = |bytes: &[u8]| parse("a", bytes).unwrap().cycle_len;
+        assert_eq!(len(&wav(600)), 600);
+        assert_eq!(len(&wav(2048)), 2048);
+        assert_eq!(len(&wav(4096)), 2048);
+        assert_eq!(len(&wav(20_000)), 2048);
+        let noted = with_chunk(wav(4096), b"clm ", b"<!>1024 10000000 wavetable");
+        assert_eq!(len(&noted), 1024);
+        assert_eq!(len(&with_chunk(noted, b"junk", b"odd")), 1024);
+        for nonsense in [&b"<!>0"[..], b"<!>", b"", b"<!>99999999999999999999999"] {
+            assert_eq!(len(&with_chunk(wav(600), b"clm ", nonsense)), 600);
+        }
+    }
+
+    #[test]
+    fn broken_files_are_refused_without_a_crash() {
+        assert!(matches!(
+            parse("a", &file(spec(1, 16), &[])),
+            Err(WavError::Empty)
+        ));
+        assert!(parse("a", b"").is_err());
+        assert!(parse("a", b"not a sound at all").is_err());
+        // One that ends too early still has a beginning.
+        let short = &file(spec(1, 16), &[16384; 100])[..60];
+        assert_eq!(parse("a", short).unwrap().samples, [0.5; 8]);
+        let good = with_chunk(file(spec(2, 24), &[5; 40]), b"clm ", b"<!>8 x");
+        for end in 0..good.len() {
+            let _ = parse("a", &good[..end]);
+        }
+        // Every byte once with several other values.
+        for i in 0..good.len() {
+            for value in [0, 1, 2, 7, 0x7f, 0x80, 0xff] {
+                let mut bad = good.clone();
+                bad[i] = value;
+                let _ = parse("a", &bad);
+            }
+        }
+    }
+
+    #[test]
+    fn a_written_file_can_be_read() {
+        let path = std::env::temp_dir().join(format!("soundify-{}.wav", std::process::id()));
+        write(&path, 44_100, 1, [0.25, -1.0]).unwrap();
+        let sound = read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(sound.samples, [0.25, -1.0]);
+        assert!(sound.name.starts_with("soundify-"));
+        assert!(matches!(read(&path), Err(WavError::Io(_))));
+    }
+}

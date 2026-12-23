@@ -1,12 +1,13 @@
 //! Offers the parameters of `soundify-model` to the DAW.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
-use soundify_dsp::Patch;
-use soundify_model::{patch, Curve, ParamAccess, ParamId, ParamSpec};
+use soundify_dsp::{Patch, OSCILLATOR_COUNT};
+use soundify_model::{patch, Curve, OwnTable, ParamAccess, ParamId, ParamSpec, SharedState};
 use soundify_ui::EDITOR_SIZE;
 
 /// One parameter as the DAW sees it.
@@ -70,18 +71,24 @@ pub struct SynthParams {
     /// Never changes after creation: the DAW holds pointers to the entries.
     list: Box<[HostParam]>,
     pub window: Arc<EguiState>,
+    /// Holds the own wavetables, which the DAW saves together with the parameters.
+    shared: Arc<SharedState>,
     /// Place of the parameter whose knob is being dragged, or [`NONE`].
     dragged: AtomicUsize,
 }
+
+/// Names of the own wavetables of oscillators A and B in DAW projects. Never change them.
+const OWN_TABLES: [&str; OSCILLATOR_COUNT] = ["osc_a_own_table_data", "osc_b_own_table_data"];
 
 const NONE: usize = usize::MAX;
 
 impl SynthParams {
     /// All parameters at their defaults.
-    pub fn new() -> Self {
+    pub fn new(shared: Arc<SharedState>) -> Self {
         Self {
             list: ParamId::all().map(|id| HostParam::new(id.spec())).collect(),
             window: EguiState::from_size(EDITOR_SIZE.x as u32, EDITOR_SIZE.y as u32),
+            shared,
             dragged: AtomicUsize::new(NONE),
         }
     }
@@ -110,6 +117,26 @@ unsafe impl Params for SynthParams {
                 (spec.key.clone(), param.pointer(), spec.group.to_owned())
             })
             .collect()
+    }
+
+    fn serialize_fields(&self) -> BTreeMap<String, String> {
+        let own = self.shared.own_tables();
+        (0..OSCILLATOR_COUNT)
+            .zip(OWN_TABLES)
+            .filter_map(|(which, key)| Some((key.to_owned(), own.get(which)?.to_text())))
+            .collect()
+    }
+
+    fn deserialize_fields(&self, saved: &BTreeMap<String, String>) {
+        for (which, key) in OWN_TABLES.into_iter().enumerate() {
+            let table = saved.get(key).and_then(|text| {
+                OwnTable::from_text(text)
+                    .inspect_err(|e| nih_error!("{key}: {e}"))
+                    .ok()
+            });
+            // Also without one: the table of the sound before must not stay.
+            self.shared.own_tables().set(which, table.map(Arc::new));
+        }
     }
 }
 
@@ -155,12 +182,15 @@ mod tests {
 
     #[test]
     fn the_daw_starts_with_the_same_sound_as_the_app() {
-        assert_eq!(SynthParams::new().patch(), patch(|id| id.spec().default));
+        assert_eq!(
+            SynthParams::new(Default::default()).patch(),
+            patch(|id| id.spec().default)
+        );
     }
 
     #[test]
     fn the_daw_shows_the_same_text_as_the_interface() {
-        let params = SynthParams::new();
+        let params = SynthParams::new(Default::default());
         for (id, param) in ParamId::all().zip(&params.list) {
             for position in [0.0, 0.3, 1.0] {
                 let text = match param {
@@ -173,7 +203,35 @@ mod tests {
     }
 
     #[test]
+    fn a_daw_project_keeps_the_own_wavetables() {
+        let new = || {
+            let shared = Arc::new(SharedState::default());
+            (SynthParams::new(shared.clone()), shared)
+        };
+        let (saved, shared) = new();
+        let table = Arc::new(OwnTable::new("Mine", &[vec![1.0, -1.0]]));
+        shared.own_tables().set(1, Some(table));
+        let project = saved.serialize_fields();
+        assert_eq!(project.len(), 1);
+
+        let (loaded, shared) = new();
+        loaded.deserialize_fields(&project);
+        assert_eq!(shared.own_tables().get(1).unwrap().name(), "Mine");
+        assert_eq!(loaded.serialize_fields(), project);
+        // A project without own tables, and a damaged one.
+        let damaged = [(OWN_TABLES[1].to_owned(), "?".to_owned())].into();
+        for other in [BTreeMap::new(), damaged] {
+            loaded.deserialize_fields(&project);
+            loaded.deserialize_fields(&other);
+            assert!(shared.own_tables().get(1).is_none());
+        }
+    }
+
+    #[test]
     fn every_parameter_has_a_key_for_saving() {
-        assert_eq!(SynthParams::new().param_map().len(), ParamId::COUNT);
+        assert_eq!(
+            SynthParams::new(Default::default()).param_map().len(),
+            ParamId::COUNT
+        );
     }
 }

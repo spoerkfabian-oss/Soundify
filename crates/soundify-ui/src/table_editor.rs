@@ -1,0 +1,593 @@
+//! Choosing an oscillator's wavetable, and the window for importing and drawing own ones.
+
+use std::sync::Arc;
+
+use egui::{pos2, vec2, Color32, Context, DragValue, Pos2, Rect, RichText, Sense, Shape, Stroke};
+use egui::{Ui, Vec2};
+use soundify_dsp::{cycle_of, spectrum_of, Spectrum, Wavetable, SUB_SHAPES};
+use soundify_files::{choose_and_read, choose_and_write, Pending, WavError, WavSound};
+use soundify_model::{
+    draw_line, set_harmonic, smooth, OscParam, Oscillator, OwnTable, ParamAccess, ParamId,
+    SharedState, FRAME_LEN, MAX_FRAMES,
+};
+
+use crate::theme;
+use crate::wave_view::{curve, fill};
+
+const WIDTH: f32 = 640.0;
+const DRAWING: Vec2 = vec2(WIDTH, 190.0);
+const HARMONICS: Vec2 = vec2(WIDTH, 100.0);
+const FRAMES: Vec2 = vec2(WIDTH, 34.0);
+const WIDEST_FRAME: f32 = 60.0;
+/// Harmonics with a bar. The higher ones keep their level.
+const BARS: usize = 64;
+/// Edits that can be undone.
+const UNDO_STEPS: usize = 30;
+
+/// Mouse movement that has not ended yet. It is heard when the button is released.
+enum Drag {
+    Drawing {
+        cycle: Vec<f32>,
+        last: (f32, f32),
+    },
+    Harmonics {
+        spectrum: Spectrum,
+        last: (f32, f32),
+    },
+}
+
+/// Wavetable menu and editor window of one oscillator.
+pub struct TableEditor {
+    oscillator: Oscillator,
+    open: bool,
+    drag: Option<Drag>,
+    undo: Vec<Arc<OwnTable>>,
+    /// The file the table was imported from, to cut it differently.
+    recording: Option<WavSound>,
+    reading: Option<Pending<Result<WavSound, WavError>>>,
+    writing: Option<Pending<Result<(), WavError>>>,
+    problem: Option<String>,
+}
+
+impl std::fmt::Debug for TableEditor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TableEditor")
+            .field("oscillator", &self.oscillator)
+            .field("open", &self.open)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the parts of the window need.
+struct Access<'a> {
+    params: &'a dyn ParamAccess,
+    shared: &'a SharedState,
+    library: &'a [Wavetable],
+}
+
+impl TableEditor {
+    /// A closed window.
+    pub fn new(oscillator: Oscillator) -> Self {
+        Self {
+            oscillator,
+            open: false,
+            drag: None,
+            undo: Vec::new(),
+            recording: None,
+            reading: None,
+            writing: None,
+            problem: None,
+        }
+    }
+
+    /// The oscillator it belongs to.
+    pub fn oscillator(&self) -> Oscillator {
+        self.oscillator
+    }
+
+    fn id(&self, param: OscParam) -> ParamId {
+        ParamId::osc(self.oscillator, param)
+    }
+
+    fn table(&self, shared: &SharedState) -> Option<Arc<OwnTable>> {
+        shared.own_tables().get(self.oscillator as usize)
+    }
+
+    /// Menu with all wavetables, and the button that opens the window.
+    pub fn choose_table(
+        &mut self,
+        ui: &mut Ui,
+        params: &dyn ParamAccess,
+        shared: &SharedState,
+        library: &[Wavetable],
+    ) {
+        let access = &Access {
+            params,
+            shared,
+            library,
+        };
+        let (table_id, own_id) = (self.id(OscParam::Table), self.id(OscParam::OwnTable));
+        let built_in = table_id.spec().curve.value(params.get(table_id)) as usize;
+        let own = self.table(shared);
+        let plays_own = own.is_some() && params.get(own_id) >= 0.5;
+        let name = |i: usize| library.get(i).map_or("?", |t| t.name());
+        let current = match &own {
+            Some(own) if plays_own => own.name(),
+            _ => name(built_in),
+        };
+        let edit = ui
+            .button("Edit")
+            .on_hover_text("Draw the waveform, change its harmonics or import a WAV file");
+        if edit.clicked() {
+            if !plays_own {
+                let copy = copy_of(library.get(built_in));
+                self.recording = None;
+                self.replace(access, copy);
+            }
+            self.open = true;
+        }
+        egui::ComboBox::from_id_salt(table_id)
+            .width(150.0)
+            .truncate()
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                for i in 0..library.len() {
+                    let chosen = !plays_own && i == built_in;
+                    if ui.selectable_label(chosen, name(i)).clicked() {
+                        if i != built_in {
+                            params.change(table_id, table_id.spec().curve.position(i as f32));
+                        }
+                        if plays_own {
+                            params.change(own_id, 0.0);
+                        }
+                    }
+                }
+                ui.separator();
+                if let Some(own) = &own {
+                    if ui.selectable_label(plays_own, own.name()).clicked() && !plays_own {
+                        params.change(own_id, 1.0);
+                    }
+                }
+                if ui.selectable_label(false, "Import WAV…").clicked() {
+                    self.import();
+                }
+                if ui.selectable_label(false, "New wavetable").clicked() {
+                    self.start_new(access);
+                }
+            });
+    }
+
+    fn import(&mut self) {
+        if self.reading.is_none() {
+            self.problem = None;
+            self.reading = Some(choose_and_read());
+        }
+    }
+
+    fn start_new(&mut self, access: &Access) {
+        self.recording = None;
+        let sine = shape(access.library, 0);
+        self.replace(access, OwnTable::new("My wavetable", &[sine]));
+        self.open = true;
+    }
+
+    /// Plays `table` from now on. The one before can be brought back with undo.
+    fn replace(&mut self, access: &Access, table: OwnTable) {
+        if let Some(old) = self.table(access.shared) {
+            if *old == table {
+                return;
+            }
+            if self.undo.len() == UNDO_STEPS {
+                self.undo.remove(0);
+            }
+            self.undo.push(old);
+        }
+        self.play(access, Arc::new(table));
+    }
+
+    fn play(&self, access: &Access, table: Arc<OwnTable>) {
+        let own_tables = access.shared.own_tables();
+        own_tables.set(self.oscillator as usize, Some(table));
+        // Also if it is on already: so the DAW notices that the project has changed.
+        access.params.change(self.id(OscParam::OwnTable), 1.0);
+    }
+
+    /// Takes chosen files in and draws the window if it is open.
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        params: &dyn ParamAccess,
+        shared: &SharedState,
+        library: &[Wavetable],
+    ) {
+        let access = &Access {
+            params,
+            shared,
+            library,
+        };
+        self.take_files(ctx, access);
+        if !self.open {
+            self.drag = None;
+            return;
+        }
+        let (name, accent) = match self.oscillator {
+            Oscillator::A => ("OSC A – own wavetable", theme::ACCENT_A),
+            Oscillator::B => ("OSC B – own wavetable", theme::ACCENT_B),
+        };
+        let mut open = true;
+        egui::Window::new(name)
+            .open(&mut open)
+            .default_pos(pos2(130.0, 90.0))
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH);
+                self.window(ui, access, accent);
+            });
+        self.open = open;
+    }
+
+    fn take_files(&mut self, ctx: &Context, access: &Access) {
+        if let Some(reading) = self.reading.take_if(|r| r.is_done()) {
+            match reading.finish() {
+                Some(Ok(sound)) => {
+                    self.replace(access, cut(&sound));
+                    self.recording = Some(sound);
+                    self.open = true;
+                }
+                Some(Err(e)) => self.report(&e),
+                None => {}
+            }
+        }
+        if let Some(writing) = self.writing.take_if(|w| w.is_done()) {
+            if let Some(Err(e)) = writing.finish() {
+                self.report(&e);
+            }
+        }
+        if self.reading.is_some() || self.writing.is_some() {
+            ctx.request_repaint();
+        }
+    }
+
+    fn report(&mut self, problem: &WavError) {
+        self.problem = Some(problem.to_string());
+        self.open = true;
+    }
+
+    fn window(&mut self, ui: &mut Ui, access: &Access, accent: Color32) {
+        let table = self.table(access.shared);
+        if let Some(table) = &table {
+            ui.add(egui::Label::new(RichText::new(table.name()).strong()).truncate());
+        }
+        ui.horizontal(|ui| self.buttons(ui, access, table.as_deref()));
+        if let Some(problem) = &self.problem {
+            ui.colored_label(theme::WARNING, problem);
+        }
+        let Some(table) = table else {
+            ui.label("Import a WAV file or start with a new wavetable.");
+            return;
+        };
+        let last = table.frames().len() - 1;
+        let position = access.params.get(self.id(OscParam::Position));
+        let index = ((position * last as f32).round() as usize).min(last);
+
+        self.shape_buttons(ui, access, &table, index);
+        self.drawing(ui, access, &table, index, accent);
+        caption(
+            ui,
+            "Harmonics: drag the bars; the leftmost is the pitch you play",
+        );
+        self.harmonics(ui, access, &table, index, accent);
+        ui.horizontal(|ui| {
+            caption(ui, &format!("Frame {} of {}", index + 1, last + 1));
+            let room = table.frames().len() < MAX_FRAMES;
+            let add = ui.add_enabled(room, egui::Button::new("Add copy").small());
+            let hint = "WT POS moves through the frames and blends between them";
+            if add.on_hover_text(hint).clicked() {
+                self.replace(access, table.with_copy_of(index));
+                self.go_to(access, index + 1, last + 1);
+            }
+            let remove = ui.add_enabled(last > 0, egui::Button::new("Remove").small());
+            if remove.clicked() {
+                self.replace(access, table.without(index));
+                self.go_to(access, index.min(last - 1), last - 1);
+            }
+        });
+        if let Some(chosen) = frame_strip(ui, &table, index, accent) {
+            self.go_to(access, chosen, last);
+        }
+    }
+
+    fn buttons(&mut self, ui: &mut Ui, access: &Access, table: Option<&OwnTable>) {
+        if ui.button("Import WAV…").clicked() {
+            self.import();
+        }
+        if ui.button("New").clicked() {
+            self.start_new(access);
+        }
+        let Some(table) = table else {
+            return;
+        };
+        if ui.button("Save as WAV…").clicked() && self.writing.is_none() {
+            self.problem = None;
+            self.writing = Some(choose_and_write(table.name(), table.frames().concat()));
+        }
+        let undo = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo"));
+        if undo.clicked() {
+            if let Some(before) = self.undo.pop() {
+                self.recording = None;
+                self.play(access, before);
+            }
+        }
+        self.cycle_length(ui, access);
+    }
+
+    /// For imported files: how many samples make one cycle.
+    fn cycle_length(&mut self, ui: &mut Ui, access: &Access) {
+        let Some(sound) = &mut self.recording else {
+            return;
+        };
+        ui.add_space(12.0);
+        ui.label("Samples per cycle");
+        let longest = sound.samples.len().max(2);
+        let field = DragValue::new(&mut sound.cycle_len).range(2..=longest);
+        let field = ui
+            .add(field.update_while_editing(false))
+            .on_hover_text("Where the file is cut into frames. Most wavetable files use 2048.");
+        // Not during the drag: cutting takes some milliseconds.
+        if field.drag_stopped() || field.changed() && !field.dragged() {
+            let table = cut(sound);
+            self.replace(access, table);
+        }
+    }
+
+    fn shape_buttons(&mut self, ui: &mut Ui, access: &Access, table: &OwnTable, index: usize) {
+        ui.horizontal(|ui| {
+            caption(ui, "Draw with the mouse, or start from");
+            for (i, name) in SUB_SHAPES.iter().enumerate() {
+                if ui.small_button(*name).clicked() {
+                    let cycle = shape(access.library, i);
+                    self.replace(access, table.with_frame(index, &cycle));
+                }
+            }
+            if ui.small_button("Smooth").clicked() {
+                let cycle = smooth(&table.frames()[index]);
+                self.replace(access, table.with_frame(index, &cycle));
+            }
+        });
+    }
+
+    /// The waveform, to be drawn with the mouse.
+    fn drawing(
+        &mut self,
+        ui: &mut Ui,
+        access: &Access,
+        table: &OwnTable,
+        index: usize,
+        accent: Color32,
+    ) {
+        let (rect, response) = ui.allocate_exact_size(DRAWING, Sense::click_and_drag());
+        let area = rect.shrink2(vec2(0.0, 6.0));
+        let pointer = pointer_in(ui, &response, area);
+        if let Some((x, height)) = pointer {
+            let now = (x, 2.0 * height - 1.0);
+            let (mut cycle, last) = match self.drag.take() {
+                Some(Drag::Drawing { cycle, last }) => (cycle, last),
+                _ => (table.frames()[index].clone(), now),
+            };
+            draw_line(&mut cycle, last, now);
+            self.drag = Some(Drag::Drawing { cycle, last: now });
+        } else if let Some(Drag::Drawing { cycle, .. }) =
+            self.drag.take_if(|d| matches!(d, Drag::Drawing { .. }))
+        {
+            self.replace(access, table.with_frame(index, &cycle));
+            self.paint_cycle(ui, rect, area, &cycle, accent);
+            return;
+        }
+        match &self.drag {
+            Some(Drag::Drawing { cycle, .. }) => self.paint_cycle(ui, rect, area, cycle, accent),
+            Some(Drag::Harmonics { spectrum, .. }) => {
+                let cycle = cycle_of(spectrum, FRAME_LEN);
+                self.paint_cycle(ui, rect, area, &cycle, accent);
+            }
+            None => self.paint_cycle(ui, rect, area, &table.frames()[index], accent),
+        }
+    }
+
+    fn paint_cycle(&self, ui: &Ui, rect: Rect, area: Rect, cycle: &[f32], accent: Color32) {
+        /// One point of the curve stands for this many samples.
+        const STEP: usize = 4;
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, 4.0, theme::WELL);
+        let line = Stroke::new(1.0_f32, theme::LINE);
+        painter.hline(area.x_range(), area.center().y, line);
+        for quarter in 1..4 {
+            let x = area.left() + area.width() * quarter as f32 / 4.0;
+            painter.vline(x, area.y_range(), line);
+        }
+        let shown: Vec<f32> = cycle.iter().step_by(STEP).copied().collect();
+        let points = curve(&shown, area);
+        painter.add(fill(&points, area.center().y, theme::faded(accent, 0.2)));
+        painter.add(Shape::line(points, Stroke::new(2.0_f32, accent)));
+    }
+
+    /// Bars for the first harmonics.
+    fn harmonics(
+        &mut self,
+        ui: &mut Ui,
+        access: &Access,
+        table: &OwnTable,
+        index: usize,
+        accent: Color32,
+    ) {
+        let (rect, response) = ui.allocate_exact_size(HARMONICS, Sense::click_and_drag());
+        let area = rect.shrink2(vec2(2.0, 4.0));
+        if let Some(now) = pointer_in(ui, &response, area) {
+            let (mut spectrum, last) = match self.drag.take() {
+                Some(Drag::Harmonics { spectrum, last }) => (spectrum, last),
+                _ => (spectrum_of(&table.frames()[index]), now),
+            };
+            // All bars the mouse has passed since the last picture.
+            let bar = |x: f32| ((x * BARS as f32) as usize).min(BARS - 1);
+            let (from, to) = (bar(last.0).min(bar(now.0)), bar(last.0).max(bar(now.0)));
+            for i in from..=to {
+                set_harmonic(&mut spectrum, i, level_at(now.1));
+            }
+            self.drag = Some(Drag::Harmonics {
+                spectrum,
+                last: now,
+            });
+        } else if let Some(Drag::Harmonics { spectrum, .. }) =
+            self.drag.take_if(|d| matches!(d, Drag::Harmonics { .. }))
+        {
+            let cycle = cycle_of(&spectrum, FRAME_LEN);
+            self.replace(access, table.with_frame(index, &cycle));
+        }
+        let shown = match &self.drag {
+            Some(Drag::Harmonics { spectrum, .. }) => spectrum.clone(),
+            Some(Drag::Drawing { cycle, .. }) => spectrum_of(cycle),
+            None => spectrum_of(&table.frames()[index]),
+        };
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.rect_filled(rect, 4.0, theme::WELL);
+        let width = area.width() / BARS as f32;
+        for (i, (sine, cosine)) in shown.iter().take(BARS).enumerate() {
+            let height = height_of(sine.hypot(*cosine)) * area.height();
+            let left = area.left() + i as f32 * width;
+            let bar = Rect::from_min_max(
+                pos2(left + 1.0, area.bottom() - height.max(1.0)),
+                pos2(left + width - 1.0, area.bottom()),
+            );
+            painter.rect_filled(bar, 1.0, accent);
+        }
+    }
+
+    /// Selects a frame by moving WT POS there, so it is also the one that is heard.
+    fn go_to(&self, access: &Access, frame: usize, last: usize) {
+        let position = frame as f32 / last.max(1) as f32;
+        let id = self.id(OscParam::Position);
+        access.params.change(id, id.spec().curve.position(position));
+    }
+}
+
+/// Bars show the square root of the level, so that faint high harmonics are visible.
+fn height_of(level: f32) -> f32 {
+    level.sqrt().min(1.0)
+}
+
+fn level_at(height: f32) -> f32 {
+    /// Below this height a bar counts as switched off.
+    const OFF: f32 = 0.02;
+    if height < OFF {
+        0.0
+    } else {
+        height * height
+    }
+}
+
+/// While the mouse button is held after a press inside, or at a tap: the place in `area`, 0 to 1 from the
+/// left and from the bottom.
+fn pointer_in(ui: &Ui, response: &egui::Response, area: Rect) -> Option<(f32, f32)> {
+    // A quick tap can begin and end between two pictures.
+    if !response.is_pointer_button_down_on() && !response.clicked() {
+        return None;
+    }
+    let at: Pos2 = ui.input(|i| i.pointer.interact_pos())?;
+    let place = (at - area.min) / area.size();
+    Some((place.x.clamp(0.0, 1.0), 1.0 - place.y.clamp(0.0, 1.0)))
+}
+
+/// Small pictures of all frames. Returns the one that is clicked.
+fn frame_strip(ui: &mut Ui, table: &OwnTable, current: usize, accent: Color32) -> Option<usize> {
+    /// Points of a small picture.
+    const POINTS: usize = 32;
+    let (rect, response) = ui.allocate_exact_size(FRAMES, Sense::click_and_drag());
+    let count = table.frames().len();
+    let width = (rect.width() / count as f32).min(WIDEST_FRAME);
+    let painter = ui.painter().with_clip_rect(rect);
+    for (i, frame) in table.frames().iter().enumerate() {
+        let corner = rect.min + vec2(i as f32 * width, 0.0);
+        let cell = Rect::from_min_size(corner, vec2(width, rect.height())).shrink(1.0);
+        painter.rect_filled(cell, 2.0, theme::WELL);
+        let color = if i == current {
+            accent
+        } else {
+            theme::TEXT_DIM
+        };
+        let shown: Vec<f32> = frame.iter().step_by(FRAME_LEN / POINTS).copied().collect();
+        let line = Stroke::new(1.0_f32, color);
+        painter.add(Shape::line(curve(&shown, cell.shrink(1.0)), line));
+        if i == current {
+            painter.rect_stroke(cell, 2.0, line, egui::StrokeKind::Inside);
+        }
+    }
+    let (x, _) = pointer_in(ui, &response, rect)?;
+    let chosen = ((x * rect.width() / width) as usize).min(count - 1);
+    (chosen != current).then_some(chosen)
+}
+
+fn caption(ui: &mut Ui, text: &str) {
+    ui.label(
+        RichText::new(text)
+            .font(theme::small_font())
+            .color(theme::TEXT_DIM),
+    );
+}
+
+fn cut(sound: &WavSound) -> OwnTable {
+    OwnTable::from_recording(&sound.name, &sound.samples, sound.cycle_len)
+}
+
+/// One of the basic shapes, which are the frames of the first built-in table.
+fn shape(library: &[Wavetable], index: usize) -> Vec<f32> {
+    frame_of(library.first(), index, SUB_SHAPES.len())
+}
+
+fn frame_of(table: Option<&Wavetable>, index: usize, count: usize) -> Vec<f32> {
+    let mut cycle = vec![0.0; FRAME_LEN];
+    if let Some(table) = table {
+        table.draw_cycle(index as f32 / (count.max(2) - 1) as f32, &mut cycle);
+    }
+    cycle
+}
+
+/// An own table that sounds like a built-in one.
+fn copy_of(table: Option<&Wavetable>) -> OwnTable {
+    let count = table.map_or(1, Wavetable::frame_count);
+    let frames: Vec<_> = (0..count).map(|i| frame_of(table, i, count)).collect();
+    let name = table.map_or("My wavetable", Wavetable::name);
+    OwnTable::new(&format!("{name} (edited)"), &frames)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soundify_dsp::factory_library;
+
+    #[test]
+    fn a_copy_of_a_built_in_table_looks_the_same() {
+        let library = factory_library();
+        for table in library.iter() {
+            let copy = copy_of(Some(table)).build();
+            assert_eq!(copy.frame_count(), table.frame_count());
+            for position in [0.0, 0.3, 1.0] {
+                let (mut a, mut b) = ([0.0; 100], [0.0; 100]);
+                table.draw_cycle(position, &mut a);
+                copy.draw_cycle(position, &mut b);
+                let worst = a
+                    .iter()
+                    .zip(&b)
+                    .fold(0.0_f32, |w, (a, b)| w.max((a - b).abs()));
+                assert!(worst < 0.02, "{} at {position}: {worst}", table.name());
+            }
+        }
+    }
+
+    #[test]
+    fn a_bar_is_as_high_as_the_mouse() {
+        for height in [0.1, 0.5, 1.0] {
+            assert!((height_of(level_at(height)) - height).abs() < 1.0e-6);
+        }
+        assert_eq!(level_at(0.01), 0.0);
+    }
+}

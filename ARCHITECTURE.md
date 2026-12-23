@@ -9,8 +9,9 @@ Dependencies point only upwards in this table.
 | Layer | Crate | Holds |
 |---|---|---|
 | Core | `soundify-dsp` | wavetables, oscillators, noise, envelope, voices, engine, self-test phrase |
-| Model | `soundify-model` | list of all parameters, conversion to engine settings, state shared with the audio thread |
-| Services | `soundify-services` | sound output (cpal), WAV files, finding and downloading updates |
+| Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, state shared with the audio thread |
+| Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
+| Services | `soundify-services` | sound output (cpal), finding and downloading updates |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
 | App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
@@ -38,10 +39,17 @@ interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin
 - **Phases** are `u32`, one full range per cycle: exact wrap-around, no drift.
 - **Voices.** 16. A repeated note reuses its voice; otherwise a silent, then the quietest fading, then the oldest voice is taken over. It keeps phases and levels, so stealing does not click.
 - **Switching tables** fades out and in over two control blocks.
+- **Own wavetables.** Each oscillator can have one (`OwnTable`: up to 64 frames of 2048 samples); the parameter `own_table` chooses between it and the built-in one. Edits happen on a copy that is made playable outside the audio thread. The engine keeps the table before the newest one until every note has faded over.
 
 ## Threads
 
-The audio thread never waits. Parameters are atomics. On-screen keys are shared as "these keys are down" and not as events, so a lost message cannot leave a note hanging. Meter and voice count go back the same way. Everything else (files, network) runs on ordinary threads that report through channels.
+The audio thread never waits. Parameters are atomics. On-screen keys are shared as "these keys are down" and not as events, so a lost message cannot leave a note hanging. Meter and voice count go back the same way. Own wavetables are handed over through a triple buffer: the newest state wins, nobody waits, and `OwnTables` keeps every table until the audio thread has let go of it, so memory is never freed there. Everything else (files, network) runs on ordinary threads that report through channels.
+
+## Own wavetables in projects
+
+The plugin saves them as the fields `osc_a_own_table_data` and `osc_b_own_table_data` next to the parameters: JSON with format number, name, frame length and the samples as 16-bit numbers in Base64. A full table takes about 350 kB. The app does not save its sound yet (phase 6); **Save as WAV** keeps a table.
+
+WAV files are cut into frames by the length noted in the file (`clm ` chunk), otherwise into 2048 samples if the length is a multiple of it, otherwise files up to 8192 samples are one cycle. Of more than 64 frames, evenly spread ones are kept.
 
 ## App and updates
 

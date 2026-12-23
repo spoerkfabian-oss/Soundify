@@ -40,9 +40,11 @@ pub enum OscParam {
     Width,
     Pan,
     Level,
+    /// Plays the oscillator's own wavetable instead of the built-in one.
+    OwnTable,
 }
 
-const OSC_PARAMS: [OscParam; 14] = [
+const OSC_PARAMS: [OscParam; 15] = [
     OscParam::Enabled,
     OscParam::Table,
     OscParam::Position,
@@ -57,6 +59,7 @@ const OSC_PARAMS: [OscParam; 14] = [
     OscParam::Width,
     OscParam::Pan,
     OscParam::Level,
+    OscParam::OwnTable,
 ];
 
 const AFTER_OSCILLATORS: usize = OSCILLATOR_COUNT * OSC_PARAMS.len();
@@ -266,6 +269,14 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
                 default,
             )
         }
+        OscParam::OwnTable => (
+            "own_table",
+            "Own Wavetable",
+            "OWN",
+            steps(0, 1),
+            Format::Switch,
+            0.0,
+        ),
         OscParam::Position => (
             "position",
             "WT Position",
@@ -429,6 +440,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
         OscillatorSettings {
             enabled: value(OscParam::Enabled) >= 0.5,
             table: value(OscParam::Table) as usize,
+            own_table: value(OscParam::OwnTable) >= 0.5,
             position: value(OscParam::Position),
             warp: WarpMode::from_index(value(OscParam::Warp) as usize),
             warp_amount: value(OscParam::WarpAmount),

@@ -9,7 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.23"
+serde_json.workspace = true
 soundify-dsp.workspace = true
+thiserror.workspace = true
+triple_buffer = "9"
 
 [lints]
 workspace = true

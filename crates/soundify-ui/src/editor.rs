@@ -1,13 +1,16 @@
 //! The main screen: header, all sound sources, envelope and keyboard.
 
 use egui::{vec2, Color32, Frame, Margin, RichText, Ui, Vec2};
-use soundify_dsp::Wavetable;
+use std::sync::Arc;
+
+use soundify_dsp::{Tables, Wavetable};
 use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
 use crate::envelope_view::envelope_view;
 use crate::keyboard::Keyboard;
 use crate::knob::knob;
 use crate::meter::Meter;
+use crate::table_editor::TableEditor;
 use crate::theme;
 use crate::wave_view::WaveView;
 
@@ -47,7 +50,9 @@ const ENVELOPE: [ParamId; 4] = [
 /// What the screen remembers that is not part of the sound.
 #[derive(Debug)]
 pub struct Editor {
+    tables: Tables,
     waves: [WaveView; 2],
+    table_editors: [TableEditor; 2],
     keyboard: Keyboard,
     meter: Meter,
     hint: &'static str,
@@ -56,8 +61,11 @@ pub struct Editor {
 impl Editor {
     /// `computer_keys`: whether letters on the computer keyboard play notes. Only for
     /// windows that are told when they lose the focus; otherwise notes would hang.
-    pub fn new(computer_keys: bool) -> Self {
+    /// `library` are the built-in wavetables.
+    pub fn new(computer_keys: bool, library: Arc<[Wavetable]>) -> Self {
         Self {
+            tables: Tables::new(library),
+            table_editors: [Oscillator::A, Oscillator::B].map(TableEditor::new),
             waves: Default::default(),
             keyboard: Keyboard::new(computer_keys),
             meter: Meter::default(),
@@ -75,15 +83,22 @@ impl Editor {
         ui: &mut Ui,
         params: &dyn ParamAccess,
         shared: &SharedState,
-        library: &[Wavetable],
         extra: impl FnOnce(&mut Ui),
     ) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         self.header(ui, params, shared, extra);
-        ui.columns_const(|[left, right]| {
-            let [a, b] = &mut self.waves;
-            oscillator(left, a, params, library, Oscillator::A);
-            oscillator(right, b, params, library, Oscillator::B);
+        // The DAW can change them too, when it loads a project.
+        if self.tables.set_own(&shared.own_tables().playable()) {
+            self.waves.iter_mut().for_each(WaveView::refresh);
+        }
+        for editor in &mut self.table_editors {
+            editor.show(ui.ctx(), params, shared, self.tables.library());
+        }
+        ui.columns_const(|columns: &mut [Ui; 2]| {
+            let parts = self.waves.iter_mut().zip(&mut self.table_editors);
+            for (ui, (wave, editor)) in columns.iter_mut().zip(parts) {
+                oscillator(ui, wave, editor, params, shared, &self.tables);
+            }
         });
         ui.horizontal_top(|ui| {
             small_source(
@@ -174,10 +189,12 @@ fn title(ui: &mut Ui, text: &str, color: Color32) {
 fn oscillator(
     ui: &mut Ui,
     wave: &mut WaveView,
+    editor: &mut TableEditor,
     params: &dyn ParamAccess,
-    library: &[Wavetable],
-    which: Oscillator,
+    shared: &SharedState,
+    tables: &Tables,
 ) {
+    let which = editor.oscillator();
     let id = |p| ParamId::osc(which, p);
     let (name, accent) = match which {
         Oscillator::A => ("OSC A", theme::ACCENT_A),
@@ -186,18 +203,16 @@ fn oscillator(
     let on = params.get(id(OscParam::Enabled)) >= 0.5;
     let accent = if on { accent } else { theme::TEXT_DIM };
     section(ui, |ui| {
-        let table_id = id(OscParam::Table);
-        let table = table_id.spec().curve.value(params.get(table_id)) as usize;
         ui.horizontal(|ui| {
             switch(ui, params, id(OscParam::Enabled));
             title(ui, name, accent);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                choose_table(ui, params, library, table_id, table);
+                editor.choose_table(ui, params, shared, tables.library());
             });
         });
         let size = vec2(ui.available_width(), WAVE_HEIGHT);
         let oscillators = patch(|id| params.get(id)).oscillators;
-        wave.show(ui, size, library, &oscillators, which as usize, accent);
+        wave.show(ui, size, tables, &oscillators, which as usize, accent);
         for row in KNOB_ROWS {
             ui.columns(row.len(), |columns| {
                 for (column, param) in columns.iter_mut().zip(row) {
@@ -241,27 +256,6 @@ fn small_source(
             });
         });
     });
-}
-
-fn choose_table(
-    ui: &mut Ui,
-    params: &dyn ParamAccess,
-    library: &[Wavetable],
-    id: ParamId,
-    current: usize,
-) {
-    let mut chosen = current;
-    egui::ComboBox::from_id_salt(id)
-        .width(150.0)
-        .selected_text(library.get(current).map_or("?", |t| t.name()))
-        .show_ui(ui, |ui| {
-            for (i, table) in library.iter().enumerate() {
-                ui.selectable_value(&mut chosen, i, table.name());
-            }
-        });
-    if chosen != current {
-        params.change(id, id.spec().curve.position(chosen as f32));
-    }
 }
 
 fn envelope(ui: &mut Ui, params: &dyn ParamAccess) {

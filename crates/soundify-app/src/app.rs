@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use eframe::egui;
-use soundify_dsp::{factory_library, Wavetable};
+use soundify_dsp::factory_library;
 use soundify_model::{ParamStore, SharedState};
 use soundify_ui::{theme, Editor};
 
@@ -14,7 +14,6 @@ use crate::update_window::{build_name, Updater};
 pub struct App {
     params: Arc<ParamStore>,
     shared: Arc<SharedState>,
-    library: Arc<[Wavetable]>,
     sound: Sound,
     editor: Editor,
     updater: Updater,
@@ -32,8 +31,7 @@ impl App {
             sound: Sound::new(params.clone(), shared.clone()),
             params,
             shared,
-            library: factory_library(),
-            editor: Editor::new(true),
+            editor: Editor::new(true, factory_library()),
             updater,
         }
     }
@@ -60,8 +58,7 @@ impl eframe::App for App {
                         .on_hover_text(problem),
                 };
             };
-            self.editor
-                .show(ui, &*self.params, &self.shared, &self.library, extra);
+            self.editor.show(ui, &*self.params, &self.shared, extra);
         });
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.

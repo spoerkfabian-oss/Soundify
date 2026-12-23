@@ -11,6 +11,7 @@ use realfft::{RealFftPlanner, RealToComplex};
 
 use crate::fm::{fm_depth, Ramp};
 use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
+use crate::tables::{TableRef, Tables};
 use crate::wavetable::{LevelWriter, TableView, Wavetable};
 
 /// Names of the warp modes. Part of saved sounds: never reorder.
@@ -125,7 +126,7 @@ const BLEND_SECONDS: f32 = 0.005;
 struct Shape {
     mode: WarpMode,
     amount: f32,
-    table: usize,
+    table: TableRef,
     position: f32,
 }
 
@@ -185,9 +186,12 @@ impl WarpedCycle {
     /// Follows the settings during a block of `len` samples. With `jump` a new shape applies
     /// at once. A new cycle is much work: without `may_reshape` it waits for a later block,
     /// unless nothing usable is there yet. Returns the position in [`WarpedCycle::table`].
+    /// `wave` is the table to reshape.
+    #[allow(clippy::too_many_arguments)]
     pub fn advance(
         &mut self,
-        library: &[Wavetable],
+        tables: &Tables,
+        wave: TableRef,
         s: &OscillatorSettings,
         len: usize,
         sample_rate: f32,
@@ -197,7 +201,7 @@ impl WarpedCycle {
         let wanted = Shape {
             mode: s.warp,
             amount: s.warp_amount,
-            table: s.table,
+            table: wave,
             position: s.position,
         };
         // Coming from another kind of mode, the old cycle has nothing to do with the sound.
@@ -214,7 +218,7 @@ impl WarpedCycle {
             self.newest = 1 - self.newest.min(1);
             self.remaining = if jump { 0.0 } else { 1.0 };
             self.shape = Some(wanted);
-            self.reshape(library, &wanted);
+            self.reshape(tables, &wanted);
         }
         let from = self.position();
         self.remaining = (self.remaining - len as f32 / (BLEND_SECONDS * sample_rate)).max(0.0);
@@ -232,9 +236,9 @@ impl WarpedCycle {
         }
     }
 
-    fn reshape(&mut self, library: &[Wavetable], shape: &Shape) {
+    fn reshape(&mut self, tables: &Tables, shape: &Shape) {
         self.cycle.fill(0.0);
-        if let Some(table) = library.get(shape.table) {
+        if let Some(table) = tables.get(shape.table) {
             // Leaves out harmonics that `CYCLE_LEN` samples cannot hold.
             let view = table.view(shape.mode.steepest(shape.amount) / CYCLE_LEN as f32);
             let frame = view.frame_position(shape.position);
@@ -266,7 +270,7 @@ fn to_phase(p: f32) -> u32 {
 /// Fills `out` with one cycle of oscillator `which` as it sounds at `position`, for display.
 /// FM is shown for the first cycle after the start of a note.
 pub fn draw_oscillator(
-    library: &[Wavetable],
+    tables: &Tables,
     oscillators: &[OscillatorSettings; OSCILLATOR_COUNT],
     which: usize,
     position: f32,
@@ -275,12 +279,12 @@ pub fn draw_oscillator(
     out.fill(0.0);
     let [a, b] = oscillators;
     let (own, other) = if which == 0 { (a, b) } else { (b, a) };
-    let Some(table) = library.get(own.table) else {
+    let Some(table) = tables.get(tables.choose(which, own)) else {
         return;
     };
     let (view, frame) = displayed(table, position);
-    let modulator = library
-        .get(other.table)
+    let modulator = tables
+        .get(tables.choose(1 - which.min(1), other))
         .filter(|_| own.warp == WarpMode::Fm)
         .map(|t| displayed(t, other.position));
     let ratio = (other.semitone_shift() - own.semitone_shift()) / 12.0;
@@ -329,17 +333,17 @@ mod tests {
 
     #[test]
     fn a_reshaped_cycle_has_the_shape_of_the_display() {
-        let library = factory_library();
+        let tables = Tables::new(factory_library());
         for mode in modes().filter(|m| m.reshapes_cycle()) {
             let mut s = OscillatorSettings::plain(0);
             s.warp = mode;
             s.warp_amount = 0.4;
             let mut warped = WarpedCycle::new();
-            let at = warped.advance(&library, &s, 32, 48_000.0, true, true);
+            let at = warped.advance(&tables, TableRef::BuiltIn(0), &s, 32, 48_000.0, true, true);
             assert_eq!(at.from, at.to);
             let (mut heard, mut shown) = ([0.0; 512], [0.0; 512]);
             warped.table().draw_cycle(at.to, &mut heard);
-            draw_oscillator(&library, &[s, s], 0, s.position, &mut shown);
+            draw_oscillator(&tables, &[s, s], 0, s.position, &mut shown);
             // The played cycle has no constant offset.
             let mean = shown.iter().sum::<f32>() / 512.0;
             let error = heard
@@ -354,14 +358,16 @@ mod tests {
 
     #[test]
     fn a_moving_knob_blends_from_cycle_to_cycle_without_a_jump() {
-        let library = factory_library();
+        let tables = Tables::new(factory_library());
         let mut s = OscillatorSettings::plain(0);
         s.warp = WarpMode::Pwm;
         let mut warped = WarpedCycle::new();
-        let mut last = warped.advance(&library, &s, 32, 48_000.0, true, true).to;
+        let mut last = warped
+            .advance(&tables, TableRef::BuiltIn(0), &s, 32, 48_000.0, true, true)
+            .to;
         for i in 0..200 {
             s.warp_amount = i as f32 / 200.0;
-            let ramp = warped.advance(&library, &s, 32, 48_000.0, false, true);
+            let ramp = warped.advance(&tables, TableRef::BuiltIn(0), &s, 32, 48_000.0, false, true);
             assert!((ramp.from - last).abs() < 1.0e-5);
             last = ramp.to;
         }
@@ -369,20 +375,36 @@ mod tests {
 
     #[test]
     fn only_a_mode_that_was_off_starts_at_once() {
-        let library = factory_library();
+        let tables = Tables::new(factory_library());
         let mut s = OscillatorSettings::plain(0);
         let mut warped = WarpedCycle::new();
-        warped.advance(&library, &s, 32, 48_000.0, true, true);
+        warped.advance(&tables, TableRef::BuiltIn(0), &s, 32, 48_000.0, true, true);
         s.warp = WarpMode::Pwm;
         // Even when it is not its turn: the old cycle would be silence.
-        let first = warped.advance(&library, &s, 32, 48_000.0, false, false);
+        let first = warped.advance(
+            &tables,
+            TableRef::BuiltIn(0),
+            &s,
+            32,
+            48_000.0,
+            false,
+            false,
+        );
         assert_eq!(first.from, first.to);
         assert_eq!(first.to, warped.newest as f32);
 
         s.warp_amount = 0.5;
-        let waiting = warped.advance(&library, &s, 32, 48_000.0, false, false);
+        let waiting = warped.advance(
+            &tables,
+            TableRef::BuiltIn(0),
+            &s,
+            32,
+            48_000.0,
+            false,
+            false,
+        );
         assert_eq!(waiting, first);
-        let moving = warped.advance(&library, &s, 32, 48_000.0, false, true);
+        let moving = warped.advance(&tables, TableRef::BuiltIn(0), &s, 32, 48_000.0, false, true);
         assert_ne!(moving.from, moving.to);
     }
 }

@@ -2,6 +2,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::Arc;
 
 use soundify_dsp::*;
 
@@ -32,6 +33,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
     let oscillator = OscillatorSettings {
         enabled: true,
         table: 2,
+        own_table: false,
         position: 0.3,
         warp: WarpMode::Off,
         warp_amount: 0.0,
@@ -67,6 +69,11 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         master_gain: 1.0,
     };
     let mut engine = Engine::new(factory_library(), 48_000.0, patch);
+    // Held here too, so the engine never drops the last reference.
+    let own = [0.2, 0.9].map(|level| {
+        let cycle = cycle_of(&[(level, 0.0), (0.1, 0.0)], 2048);
+        Arc::new(Wavetable::from_cycles_as_loud("", &[cycle]))
+    });
     let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
 
     let before = CALLS.with(Cell::get);
@@ -85,6 +92,10 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[1].warp = WarpMode::from_index(i / 25 % 8);
         patch.oscillators[0].warp_amount = i as f32 / 400.0;
         patch.oscillators[1].warp_amount = i as f32 / 400.0;
+        patch.oscillators[0].own_table = i % 3 != 0;
+        patch.oscillators[1].own_table = i % 5 != 0;
+        let choose = |i: usize| (i % 3 != 2).then(|| own[i % 2].clone());
+        engine.set_own_tables(&[choose(i), choose(i / 2)]);
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
         engine.set_patch(patch);

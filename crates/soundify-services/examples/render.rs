@@ -20,7 +20,8 @@ fn main() -> anyhow::Result<()> {
     let mut engine = Engine::new(factory_library(), RATE as f32, patch);
     engine.start_self_test();
     engine.process(&mut left, &mut right);
-    soundify_services::wav::write_stereo(path.as_ref(), RATE, &left, &right)?;
+    let samples = left.iter().zip(&right).flat_map(|(l, r)| [*l, *r]);
+    soundify_files::write(path.as_ref(), RATE, 2, samples)?;
     println!("wrote {path}");
 
     // The heaviest load the synth allows: every voice with full unison on both oscillators.

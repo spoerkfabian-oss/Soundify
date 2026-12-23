@@ -1,0 +1,8 @@
+//! WAV files and the system's windows to choose them. Apart from `soundify-services`, so
+//! that the plugin does not contain the app's sound output and updates.
+
+mod dialog;
+mod wav;
+
+pub use dialog::{choose_and_read, choose_and_write, Pending};
+pub use wav::{read, write, WavError, WavSound};

@@ -23,9 +23,10 @@ pub struct Soundify {
 
 impl Default for Soundify {
     fn default() -> Self {
+        let shared = Arc::new(SharedState::default());
         Self {
-            params: Arc::new(SynthParams::new()),
-            shared: Arc::new(SharedState::default()),
+            params: Arc::new(SynthParams::new(shared.clone())),
+            shared,
             instrument: None,
         }
     }
@@ -55,10 +56,9 @@ impl Plugin for Soundify {
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         let (params, shared) = (self.params.clone(), self.shared.clone());
-        let library = factory_library();
         let editor = create_egui_editor(
             self.params.window.clone(),
-            Screen::new(false),
+            Screen::new(false, factory_library()),
             |ctx, _| theme::apply(ctx),
             move |ctx, setter, screen| {
                 egui::CentralPanel::default().show(ctx, |ui| {
@@ -66,7 +66,7 @@ impl Plugin for Soundify {
                         params: &params,
                         setter,
                     };
-                    screen.show(ui, &access, &shared, &library, |_| {});
+                    screen.show(ui, &access, &shared, |_| {});
                 });
             },
         )?;

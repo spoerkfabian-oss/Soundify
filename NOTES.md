@@ -25,8 +25,14 @@
 | 2026-12-23 | Every release has `Soundify-plugins-windows-x64.zip`, `Soundify-plugins-linux-x86_64.zip` (VST3, CLAP, licence) and `SHA256SUMS`; the names never change | owner approved: Musiton offers Soundify as an optional download |
 | 2026-12-23 | Parameter keys stay as they are, new ones are only added | owner approved: Musiton's presets and its AI tools address them by name |
 | 2026-12-23 | Setup and `.tar.gz` contain a `build.txt` with the build number | the owner's hub shows the installed build; the `.deb` has the number in its version |
+| 2026-12-23 | An own wavetable is switched on by a new parameter `osc_?_own_table` | the ranges of released parameters must not change, or old projects would sound different |
+| 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | a project stays complete on another computer; the rounding noise is 98 dB down |
+| 2026-12-23 | At most 64 frames; longer files are thinned out evenly | 256 frames would take over 30 MB per oscillator; frames are blended anyway |
+| 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
 
 ## Open issues
+- An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
+- The window for choosing files has no owner window. If a DAW puts it behind its own window, it has to be brought to the front by hand. Not tested on Windows yet.
 - FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.
 - Switching a table or warp mode fades over a fixed number of samples, not a fixed time. At 192 kHz that is short (0.17 ms); no click was measured at 44.1 and 48 kHz.
 - Musiton opens plugin windows only on Windows (`window::SUPPORTED` in its `musiton-plugin-host`). On Linux it shows sliders instead of Soundify's window. To be solved in Musiton.
@@ -38,5 +44,5 @@
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
 
 ## Phase log
-- **Phase 2 (in progress).** Sub oscillator, noise and warp modes are built. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
+- **Phase 2 (in progress).** Sub oscillator, noise, warp modes and own wavetables (import, drawing) are built. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
 - **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.

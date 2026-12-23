@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use soundify_dsp::{factory_library, Engine, Patch};
+use soundify_dsp::{factory_library, Engine, OwnWavetables, Patch};
+use triple_buffer::Output;
 
 use crate::params::patch;
 use crate::shared::{Keys, SharedState};
@@ -13,10 +14,13 @@ const KEY_VELOCITY: f32 = 0.8;
 
 /// Engine plus on-screen keys, self-test button and meters. All methods except
 /// [`Instrument::new`] are real-time safe.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Instrument {
     engine: Engine,
     shared: Arc<SharedState>,
+    own_tables: Output<OwnWavetables>,
+    /// The engine does not have the newest own tables yet.
+    own_tables_wait: bool,
     /// On-screen keys that sound at the moment.
     playing: Keys,
 }
@@ -32,6 +36,8 @@ impl Instrument {
         let patch = patch(|id| id.spec().default);
         Self {
             engine: Engine::new(factory_library(), sample_rate, patch),
+            own_tables: shared.own_tables().connect(),
+            own_tables_wait: true,
             shared,
             playing: 0,
         }
@@ -42,6 +48,11 @@ impl Instrument {
     /// down when it closed are then released.
     pub fn begin_block(&mut self, patch: Patch, interface_open: bool) {
         self.engine.set_patch(patch);
+        self.own_tables_wait |= self.own_tables.update();
+        if self.own_tables_wait {
+            let newest = self.own_tables.output_buffer();
+            self.own_tables_wait = !self.engine.set_own_tables(newest);
+        }
         if !interface_open {
             // Forget them for good, or they would sound again when the window reopens.
             self.shared.release_keys();
@@ -103,6 +114,7 @@ impl Instrument {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{OscParam, Oscillator, OwnTable, ParamId};
 
     fn block(i: &mut Instrument, open: bool) -> f32 {
         let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
@@ -129,6 +141,36 @@ mod tests {
             block(&mut i, true);
         }
         assert_eq!(shared.voices(), 0);
+    }
+
+    #[test]
+    fn an_own_table_is_heard_also_by_a_later_instrument() {
+        let play = |i: &mut Instrument| {
+            i.note_on(60, 1.0);
+            let own = |id: ParamId| {
+                let own = ParamId::osc(Oscillator::A, OscParam::OwnTable);
+                if id == own {
+                    1.0
+                } else {
+                    id.spec().default
+                }
+            };
+            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+            for _ in 0..4 {
+                i.begin_block(patch(own), false);
+                i.process(&mut l, &mut r);
+            }
+            l.iter().fold(0.0_f32, |p, s| p.max(s.abs()))
+        };
+        let (mut first, shared) = setup();
+        assert!(
+            play(&mut first) > 0.0,
+            "without one the built-in table plays"
+        );
+        let silent = OwnTable::new("silent", &[]);
+        shared.own_tables().set(0, Some(Arc::new(silent)));
+        assert_eq!(play(&mut first), 0.0);
+        assert_eq!(play(&mut Instrument::new(48_000.0, shared)), 0.0);
     }
 
     #[test]

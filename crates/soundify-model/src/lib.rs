@@ -2,12 +2,16 @@
 //! names, and the state that the interface and the audio thread share.
 
 mod instrument;
+mod own_table;
+mod own_tables;
 mod params;
 mod shared;
 mod store;
 mod value;
 
 pub use instrument::Instrument;
+pub use own_table::{draw_line, set_harmonic, smooth, LoadError, OwnTable, FRAME_LEN, MAX_FRAMES};
+pub use own_tables::OwnTables;
 pub use params::{patch, OscParam, Oscillator, ParamId, ParamSpec};
 pub use shared::{Keys, SharedState};
 pub use store::{ParamAccess, ParamStore};

@@ -11,8 +11,10 @@ pub const OSCILLATOR_COUNT: usize = 2;
 pub struct OscillatorSettings {
     /// Off means silent and free of cost.
     pub enabled: bool,
-    /// Index into the wavetable library.
+    /// Index into the built-in wavetables.
     pub table: usize,
+    /// Plays the oscillator's own wavetable instead, if there is one.
+    pub own_table: bool,
     /// Wavetable position, 0 (first frame) to 1 (last frame).
     pub position: f32,
     /// What happens to the waveform before it is played.
@@ -45,6 +47,7 @@ impl OscillatorSettings {
         Self {
             enabled: true,
             table,
+            own_table: false,
             position: 0.0,
             warp: WarpMode::Off,
             warp_amount: 0.0,
