@@ -4,12 +4,14 @@
 //! Everything reachable from [`Engine::process`] runs on the audio thread and follows the
 //! real-time rules in `CLAUDE.md`.
 
+mod controls;
 mod engine;
 mod envelope;
 mod factory;
 mod filter;
 mod fm;
 mod halfband;
+mod modulation;
 mod noise;
 mod oscillator;
 mod patch;
@@ -25,6 +27,11 @@ pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
 pub use factory::{factory_library, FACTORY_NAMES};
 pub use filter::{filter_gain, FILTER_TYPES};
+pub use modulation::{
+    LfoMode, LfoPoint, LfoRate, LfoSettings, LfoShape, ModSource, Modulation, ModulationState,
+    Part, Route, Transport, EXTRA_ENVELOPES, LFO_COUNT, LFO_SHAPES, MACRO_COUNT, MAX_LFO_POINTS,
+    MAX_ROUTES,
+};
 pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
 pub use patch::{

@@ -107,6 +107,7 @@ impl Format {
             Format::Decibels => {
                 format!("{:.1} dB", (200.0 * value.log10()).round() / 10.0 + 0.0)
             }
+            Format::Hertz if value < 9.995 => format!("{value:.2} Hz"),
             Format::Hertz if value < 999.5 => format!("{value:.0} Hz"),
             Format::Hertz if value < 9_995.0 => format!("{:.2} kHz", value / 1000.0),
             Format::Hertz => format!("{:.1} kHz", value / 1000.0),

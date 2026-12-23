@@ -1,10 +1,14 @@
 //! One playing note.
 
+use crate::controls::{ControlInput, Controls, OwnControls};
 use crate::envelope::{Envelope, EnvelopeRates};
 use crate::filter::{Filter, FilterBlock};
+use crate::modulation::{
+    BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation,
+};
 use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
-use crate::patch::OSCILLATOR_COUNT;
+use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
@@ -42,6 +46,8 @@ pub struct Voice {
     sub: Oscillator,
     noise: Noise,
     filter: Filter,
+    modulation: NoteModulation,
+    controls: OwnControls,
 }
 
 impl Voice {
@@ -56,6 +62,7 @@ impl Voice {
         self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
         self.age = age;
         self.envelope.press();
+        self.modulation.press();
     }
 
     /// The key goes up while the pedal is down: the note stays until the pedal comes up.
@@ -72,6 +79,7 @@ impl Voice {
     pub fn release(&mut self) {
         self.sustained = false;
         self.envelope.release();
+        self.modulation.release();
     }
 
     /// True until the note has faded out.
@@ -92,6 +100,57 @@ impl Voice {
     /// True while the slot plays `note`, held or fading out.
     pub fn plays(&self, note: u8) -> bool {
         self.is_active() && self.note == note
+    }
+
+    /// Notes started before this one.
+    pub fn age(&self) -> u64 {
+        self.age
+    }
+
+    /// Changes `patch` to what the modulation makes of it at the start of a block. Returns
+    /// where the modulation stands, or nothing if this note is not modulated.
+    pub fn modulate(
+        &mut self,
+        modulation: &Modulation,
+        free: &FreeLfos,
+        wheel: f32,
+        time: &BlockTime,
+        patch: &mut Patch,
+    ) -> Option<ModulationState> {
+        if self.fresh {
+            self.controls = OwnControls::default();
+        }
+        if !modulation.is_used() && !self.controls.is_used() {
+            return None;
+        }
+        let input = NoteInput {
+            amp: self.envelope.level(),
+            velocity: self.velocity,
+            note: self.note,
+            wheel,
+        };
+        Some(
+            self.modulation
+                .advance(modulation, free, &input, time, patch),
+        )
+    }
+
+    /// What this note does during a block if it is modulated. `before` are the controls of
+    /// all notes at the start of the block.
+    pub fn own_block(
+        &mut self,
+        shared: &VoiceBlock,
+        before: &Controls,
+        modulation: &Modulation,
+        patch: &Patch,
+        input: &ControlInput,
+    ) -> VoiceBlock {
+        let mut input = *input;
+        if self.fresh {
+            input.coefficient = 1.0;
+        }
+        self.controls.take(before, |part| modulation.moves(part));
+        self.controls.next_block(shared, patch, &input)
     }
 
     /// Sorts slots by how little their loss is heard: silent, fading out (quietest first),

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use nih_plug::prelude::*;
 use nih_plug::wrapper::state::ParamValue;
 use nih_plug_egui::EguiState;
-use soundify_dsp::{Patch, OSCILLATOR_COUNT};
-use soundify_model::{patch, Curve, ParamAccess, ParamId, ParamSpec, SharedState};
+use soundify_dsp::OSCILLATOR_COUNT;
+use soundify_model::{Curve, ParamAccess, ParamId, ParamSpec, SharedState};
 use soundify_ui::EDITOR_SIZE;
 
 /// One parameter as the DAW sees it.
@@ -81,6 +81,9 @@ pub struct SynthParams {
 /// Names of the own wavetables of oscillators A and B in DAW projects. Never change them.
 const OWN_TABLES: [&str; OSCILLATOR_COUNT] = ["osc_a_own_table_data", "osc_b_own_table_data"];
 
+/// Name of the modulation matrix in DAW projects. Never change it.
+const MATRIX: &str = "modulation_data";
+
 const NONE: usize = usize::MAX;
 
 impl SynthParams {
@@ -100,9 +103,9 @@ impl SynthParams {
         self.list.get(index).map(HostParam::pointer)
     }
 
-    /// The current settings for the engine. Real-time safe.
-    pub fn patch(&self) -> Patch {
-        patch(|id| self.list[id.index()].modulated())
+    /// Knob position including modulation by the DAW. Real-time safe.
+    pub fn position(&self, id: ParamId) -> f32 {
+        self.list[id.index()].modulated()
     }
 }
 
@@ -122,9 +125,11 @@ unsafe impl Params for SynthParams {
 
     fn serialize_fields(&self) -> BTreeMap<String, String> {
         let own = self.shared.own_tables();
+        let matrix = self.shared.matrix().save();
         (0..OSCILLATOR_COUNT)
             .zip(OWN_TABLES)
             .filter_map(|(which, key)| Some((key.to_owned(), own.save(which)?)))
+            .chain(matrix.map(|text| (MATRIX.to_owned(), text)))
             .collect()
     }
 
@@ -135,6 +140,10 @@ unsafe impl Params for SynthParams {
             if let Err(e) = self.shared.own_tables().load(which, text) {
                 nih_error!("{key}: {e}");
             }
+        }
+        let text = saved.get(MATRIX).map(String::as_str);
+        if let Err(e) = self.shared.matrix().load(text) {
+            nih_error!("{MATRIX}: {e}");
         }
     }
 }
@@ -191,12 +200,13 @@ impl ParamAccess for HostParams<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soundify_model::OwnTable;
+    use soundify_dsp::ModSource;
+    use soundify_model::{patch, OwnTable};
 
     #[test]
     fn the_daw_starts_with_the_same_sound_as_the_app() {
         assert_eq!(
-            SynthParams::new(Default::default()).patch(),
+            patch(|id| SynthParams::new(Default::default()).position(id)),
             patch(|id| id.spec().default)
         );
     }
@@ -226,10 +236,16 @@ mod tests {
         shared.own_tables().set(1, Some(table));
         let project = saved.serialize_fields();
         assert_eq!(project.len(), 1);
+        shared
+            .matrix()
+            .assign(ModSource::Lfo(0), ParamId::FILTER_CUTOFF);
+        let project = saved.serialize_fields();
+        assert_eq!(project.len(), 2);
 
         let (loaded, shared) = new();
         loaded.deserialize_fields(&project);
         assert_eq!(shared.own_tables().get(1).unwrap().name(), "Mine");
+        assert_eq!(shared.matrix().assignments().len(), 1);
         assert_eq!(loaded.serialize_fields(), project);
         // A project without own tables, and a damaged one.
         let damaged = [(OWN_TABLES[1].to_owned(), "?".to_owned())].into();
@@ -237,6 +253,7 @@ mod tests {
             loaded.deserialize_fields(&project);
             loaded.deserialize_fields(&other);
             assert!(shared.own_tables().get(1).is_none());
+            assert!(shared.matrix().assignments().is_empty());
         }
     }
 

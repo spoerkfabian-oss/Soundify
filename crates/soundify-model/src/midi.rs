@@ -334,7 +334,7 @@ impl MidiFollower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{patch, Instrument};
+    use crate::Instrument;
 
     #[test]
     fn messages_are_understood() {
@@ -386,8 +386,8 @@ mod tests {
 
         fn blocks(&mut self, count: usize) -> u32 {
             for _ in 0..count {
-                let settings = patch(|id| id.spec().default);
-                self.instrument.begin_block(settings, true);
+                self.instrument
+                    .begin_block(|id| id.spec().default, None, true);
                 self.instrument.process(&mut [0.0; 256], &mut [0.0; 256]);
             }
             self.shared.voices()

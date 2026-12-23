@@ -4,8 +4,9 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    EnvelopeSettings, FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings,
-    WarpMode, FACTORY_NAMES, FILTER_SOURCES, FILTER_TYPES, MAX_UNISON, NOISE_KINDS,
+    EnvelopeSettings, FilterSettings, LfoMode, LfoRate, Modulation, NoiseSettings,
+    OscillatorSettings, Part, Patch, SubSettings, WarpMode, EXTRA_ENVELOPES, FACTORY_NAMES,
+    FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, MACRO_COUNT, MAX_UNISON, NOISE_KINDS,
     OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
 };
 
@@ -67,6 +68,11 @@ const AFTER_OSCILLATORS: usize = OSCILLATOR_COUNT * OSC_PARAMS.len();
 
 /// The sub oscillator has 4 parameters, the noise source 3.
 const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
+/// Volume envelope, master, bend range and filter.
+const AFTER_FILTER: usize = AFTER_SOURCES + 16;
+const AFTER_ENVELOPES: usize = AFTER_FILTER + 4 * EXTRA_ENVELOPES;
+const AFTER_LFOS: usize = AFTER_ENVELOPES + 4 * LFO_COUNT;
+const AFTER_MACROS: usize = AFTER_LFOS + MACRO_COUNT;
 
 /// Everything there is to know about a parameter except its current value.
 #[derive(Debug, Clone, PartialEq)]
@@ -273,9 +279,80 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
             default,
         ));
     }
+    for (number, group) in (2..).zip(ENVELOPES) {
+        for (key, label, curve, format, default) in [
+            ("attack", "ATTACK", time(10.0), Format::Seconds, 0.003),
+            ("decay", "DECAY", time(10.0), Format::Seconds, 0.6),
+            ("sustain", "SUSTAIN", amount, Format::Percent, 0.0),
+            ("release", "RELEASE", time(10.0), Format::Seconds, 0.25),
+        ] {
+            let word = &label[1..].to_lowercase();
+            specs.push(spec(
+                format!("env_{number}_{key}"),
+                format!("{group} {}{word}", &label[..1]),
+                label,
+                group,
+                curve,
+                format,
+                default,
+            ));
+        }
+    }
+    let rate = Curve::Exponential {
+        min: 0.02,
+        max: 40.0,
+    };
+    let sync_rate = steps(0, last(&SYNC_NAMES));
+    let mode = steps(0, last(&LFO_MODES));
+    for (number, group) in (1..).zip(LFOS) {
+        for (key, name, label, curve, format, default) in [
+            ("rate", "Rate", "RATE", rate, Format::Hertz, 2.0),
+            ("sync", "Tempo Sync", "SYNC", switch, Format::Switch, 1.0),
+            (
+                "sync_rate",
+                "Synced Rate",
+                "RATE",
+                sync_rate,
+                Format::Choice(&SYNC_NAMES),
+                8.0,
+            ),
+            (
+                "mode",
+                "Mode",
+                "MODE",
+                mode,
+                Format::Choice(&LFO_MODES),
+                1.0,
+            ),
+        ] {
+            specs.push(spec(
+                format!("lfo_{number}_{key}"),
+                format!("{group} {name}"),
+                label,
+                group,
+                curve,
+                format,
+                default,
+            ));
+        }
+    }
+    for (number, label) in (1..).zip(MACROS) {
+        specs.push(spec(
+            format!("macro_{number}"),
+            format!("Macro {number}"),
+            label,
+            "Macros",
+            amount,
+            Format::Percent,
+            0.0,
+        ));
+    }
     specs
 });
 
+const ENVELOPES: [&str; EXTRA_ENVELOPES] = ["Env 2", "Env 3"];
+const LFOS: [&str; LFO_COUNT] = ["LFO 1", "LFO 2", "LFO 3", "LFO 4"];
+const MACROS: [&str; MACRO_COUNT] = ["MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"];
 const SUB: &str = "Sub";
 const NOISE: &str = "Noise";
 
@@ -437,7 +514,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_SOURCES + 16;
+    pub const COUNT: usize = AFTER_MACROS;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -489,6 +566,57 @@ impl ParamId {
         Self(oscillator as usize * OSC_PARAMS.len() + param as usize)
     }
 
+    /// Attack, decay, sustain and release of an envelope. The first one shapes the volume.
+    pub fn envelope(number: usize) -> [Self; 4] {
+        let first = match number {
+            0 => AFTER_SOURCES,
+            n => AFTER_FILTER + 4 * (n.min(EXTRA_ENVELOPES) - 1),
+        };
+        [0, 1, 2, 3].map(|i| Self(first + i))
+    }
+
+    /// The parameters of an LFO.
+    pub fn lfo(number: usize) -> LfoParams {
+        let first = AFTER_ENVELOPES + 4 * number.min(LFO_COUNT - 1);
+        LfoParams {
+            rate: Self(first),
+            sync: Self(first + 1),
+            sync_rate: Self(first + 2),
+            mode: Self(first + 3),
+        }
+    }
+
+    /// A macro knob.
+    pub fn macro_knob(number: usize) -> Self {
+        Self(AFTER_LFOS + number.min(MACRO_COUNT - 1))
+    }
+
+    /// The part of a note it belongs to if it can be modulated. Switches, tables, modes and
+    /// what steers the modulation itself cannot.
+    pub fn part(self) -> Option<Part> {
+        Some(match self {
+            Self::SUB_OCTAVE | Self::SUB_LEVEL => Part::Sub,
+            Self::NOISE_LEVEL => Part::Noise,
+            Self::AMP_ATTACK | Self::AMP_DECAY | Self::AMP_SUSTAIN | Self::AMP_RELEASE => Part::Amp,
+            Self::MASTER => Part::Master,
+            Self::FILTER_CUTOFF
+            | Self::FILTER_RESONANCE
+            | Self::FILTER_DRIVE
+            | Self::FILTER_KEY_TRACKING => Part::Filter,
+            Self(index) if index < AFTER_OSCILLATORS => {
+                match OSC_PARAMS[index % OSC_PARAMS.len()] {
+                    OscParam::Enabled
+                    | OscParam::Table
+                    | OscParam::OwnTable
+                    | OscParam::Warp
+                    | OscParam::Unison => return None,
+                    _ => Part::Oscillator(index / OSC_PARAMS.len()),
+                }
+            }
+            _ => return None,
+        })
+    }
+
     /// All parameters in list order.
     pub fn all() -> impl Iterator<Item = Self> {
         (0..Self::COUNT).map(Self)
@@ -506,16 +634,145 @@ impl ParamId {
     }
 }
 
+/// Lengths of a round of an LFO that follows the tempo, with quarter notes; "T" are triplets,
+/// "D" dotted notes. The order is part of saved sounds: never change it.
+const SYNC_RATES: [(&str, f32); 17] = [
+    ("8 bars", 32.0),
+    ("4 bars", 16.0),
+    ("2 bars", 8.0),
+    ("1 bar", 4.0),
+    ("1/2 D", 3.0),
+    ("1/2", 2.0),
+    ("1/4 D", 1.5),
+    ("1/2 T", 4.0 / 3.0),
+    ("1/4", 1.0),
+    ("1/8 D", 0.75),
+    ("1/4 T", 2.0 / 3.0),
+    ("1/8", 0.5),
+    ("1/16 D", 0.375),
+    ("1/8 T", 1.0 / 3.0),
+    ("1/16", 0.25),
+    ("1/16 T", 1.0 / 6.0),
+    ("1/32", 0.125),
+];
+const SYNC_NAMES: [&str; SYNC_RATES.len()] = {
+    let mut names = [""; SYNC_RATES.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = SYNC_RATES[i].0;
+        i += 1;
+    }
+    names
+};
+/// Names of the LFO modes. The order is part of saved sounds: never change it.
+const LFO_MODES: [&str; 3] = ["Free", "Trigger", "Envelope"];
+
+/// The parameters of an LFO.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LfoParams {
+    /// Rounds per second, when not following the tempo.
+    pub rate: ParamId,
+    /// Whether it follows the tempo.
+    pub sync: ParamId,
+    /// Length of a round, when following the tempo.
+    pub sync_rate: ParamId,
+    /// How it starts.
+    pub mode: ParamId,
+}
+
+/// Translates knob positions into the settings of envelopes, LFOs and macros. `position` as
+/// for [`patch`]. Shapes and assignments are left alone. Real-time safe.
+pub(crate) fn set_sources(modulation: &mut Modulation, position: impl Fn(ParamId) -> f32) {
+    let value = |id: ParamId| value_of(id, position(id));
+    for (i, envelope) in modulation.envelopes.iter_mut().enumerate() {
+        let [attack, decay, sustain, release] = ParamId::envelope(i + 1).map(value);
+        *envelope = EnvelopeSettings {
+            attack,
+            decay,
+            sustain,
+            release,
+        };
+    }
+    for (i, lfo) in modulation.lfos.iter_mut().enumerate() {
+        let p = ParamId::lfo(i);
+        lfo.rate = if value(p.sync) >= 0.5 {
+            let rate = SYNC_RATES.get(value(p.sync_rate) as usize);
+            LfoRate::Beats(rate.map_or(1.0, |r| r.1))
+        } else {
+            LfoRate::Hertz(value(p.rate))
+        };
+        lfo.mode = match value(p.mode) as usize {
+            0 => LfoMode::Free,
+            1 => LfoMode::Trigger,
+            _ => LfoMode::Envelope,
+        };
+    }
+    for (i, position) in modulation.macros.iter_mut().enumerate() {
+        *position = value(ParamId::macro_knob(i));
+    }
+}
+
+/// Real value of a parameter. A host may send nonsense; it must not reach the filters and
+/// phases.
+fn value_of(id: ParamId, position: f32) -> f32 {
+    let spec = id.spec();
+    spec.curve.value(if position.is_finite() {
+        position
+    } else {
+        spec.default
+    })
+}
+
+/// Changes the setting of one knob that can be modulated, as [`patch`] would. `target` is
+/// its [`ParamId::index`]. Real-time safe.
+pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
+    let id = ParamId(target.min(ParamId::COUNT - 1));
+    let value = value_of(id, position);
+    let filter = &mut patch.filter;
+    let amp = &mut patch.amp_envelope;
+    match id {
+        ParamId::SUB_OCTAVE => patch.sub.octave = value as i32,
+        ParamId::SUB_LEVEL => patch.sub.level = value,
+        ParamId::NOISE_LEVEL => patch.noise.level = value,
+        ParamId::AMP_ATTACK => amp.attack = value,
+        ParamId::AMP_DECAY => amp.decay = value,
+        ParamId::AMP_SUSTAIN => amp.sustain = value,
+        ParamId::AMP_RELEASE => amp.release = value,
+        ParamId::MASTER => patch.master_gain = value,
+        ParamId::FILTER_CUTOFF => filter.cutoff_hz = value,
+        ParamId::FILTER_RESONANCE => filter.resonance = value,
+        ParamId::FILTER_DRIVE => filter.drive = value,
+        ParamId::FILTER_KEY_TRACKING => filter.key_tracking = value,
+        ParamId(index) => {
+            let which = index / OSC_PARAMS.len();
+            let Some(osc) = patch.oscillators.get_mut(which) else {
+                return;
+            };
+            match OSC_PARAMS[index % OSC_PARAMS.len()] {
+                OscParam::Position => osc.position = value,
+                OscParam::WarpAmount => osc.warp_amount = value,
+                OscParam::Octave => osc.octave = value as i32,
+                OscParam::Semitones => osc.semitones = value as i32,
+                OscParam::Fine => osc.fine_cents = value,
+                OscParam::Detune => osc.detune_cents = value,
+                OscParam::Blend => osc.blend = value,
+                OscParam::Width => osc.width = value,
+                OscParam::Pan => osc.pan = value,
+                OscParam::Level => osc.level = value,
+                OscParam::Enabled
+                | OscParam::Table
+                | OscParam::OwnTable
+                | OscParam::Warp
+                | OscParam::Unison => {}
+            }
+        }
+    }
+}
+
 /// Translates knob positions into engine settings. `position` returns the knob position of
 /// a parameter. Real-time safe.
 pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
-    let value = |id: ParamId| {
-        let spec = id.spec();
-        let p = position(id);
-        // A host may send nonsense; it must not reach the filters and phases.
-        spec.curve
-            .value(if p.is_finite() { p } else { spec.default })
-    };
+    let value = |id: ParamId| value_of(id, position(id));
     let oscillator = |o: Oscillator| {
         let value = |p: OscParam| value(ParamId::osc(o, p));
         OscillatorSettings {
@@ -607,6 +864,12 @@ mod tests {
         assert_eq!(key(ParamId::FILTER_KEY_TRACKING), "filter_key_tracking");
         let sources = ["filter_osc_a", "filter_osc_b", "filter_sub", "filter_noise"];
         assert_eq!(ParamId::FILTER_SOURCES.map(key), sources);
+        assert_eq!(ParamId::envelope(0)[3], ParamId::AMP_RELEASE);
+        assert_eq!(key(ParamId::envelope(1)[0]), "env_2_attack");
+        assert_eq!(key(ParamId::envelope(2)[3]), "env_3_release");
+        assert_eq!(key(ParamId::lfo(0).rate), "lfo_1_rate");
+        assert_eq!(key(ParamId::lfo(3).mode), "lfo_4_mode");
+        assert_eq!(key(ParamId::macro_knob(3)), "macro_4");
         for (i, p) in OSC_PARAMS.into_iter().enumerate() {
             assert_eq!(p as usize, i);
         }
@@ -630,5 +893,42 @@ mod tests {
         let p = patch(|_| 1.0e9);
         assert_eq!(p.oscillators[0].unison, MAX_UNISON);
         assert_eq!(p.oscillators[0].table, FACTORY_NAMES.len() - 1);
+    }
+
+    #[test]
+    fn modulation_changes_a_knob_as_a_hand_would() {
+        let mut count = 0;
+        for id in ParamId::all() {
+            for position in [0.0, 0.37, 1.0] {
+                let mut by_modulation = patch(|id| id.spec().default);
+                adjust(&mut by_modulation, id.index(), position);
+                let turned = |i: ParamId| if i == id { position } else { i.spec().default };
+                if id.part().is_some() {
+                    assert_eq!(by_modulation, patch(turned), "{}", id.spec().key);
+                    count += 1;
+                } else {
+                    assert_eq!(by_modulation, patch(|id| id.spec().default));
+                }
+            }
+        }
+        assert!(count > 90);
+    }
+
+    #[test]
+    fn envelopes_lfos_and_macros_get_their_values() {
+        let mut m = Modulation::default();
+        set_sources(&mut m, |id| {
+            if id == ParamId::lfo(1).sync {
+                0.0
+            } else {
+                id.spec().default
+            }
+        });
+        assert!((m.envelopes[1].decay - 0.6).abs() < 1.0e-3);
+        assert_eq!(m.lfos[0].rate, LfoRate::Beats(1.0));
+        assert!(matches!(m.lfos[1].rate, LfoRate::Hertz(hz) if (hz - 2.0).abs() < 1.0e-3));
+        assert_eq!(m.lfos[0].mode, LfoMode::Trigger);
+        set_sources(&mut m, |_| f32::NAN);
+        assert_eq!(m.macros, [0.0; MACRO_COUNT]);
     }
 }
