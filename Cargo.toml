@@ -1,0 +1,49 @@
+[workspace]
+resolver = "2"
+members = ["crates/soundify-app", "crates/soundify-dsp", "crates/soundify-model", "crates/soundify-plugin", "crates/soundify-services", "crates/soundify-ui", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+license = "GPL-3.0-only"
+repository = "https://github.com/spoerkfabian-oss/Soundify"
+publish = false
+
+[workspace.dependencies]
+soundify-dsp = { path = "crates/soundify-dsp" }
+soundify-model = { path = "crates/soundify-model" }
+soundify-services = { path = "crates/soundify-services" }
+soundify-ui = { path = "crates/soundify-ui" }
+
+# The app and the plugin draw the same UI crate, so egui, eframe and nih_plug_egui must all
+# use the same egui version. Update them together.
+egui = { version = "0.31", default-features = false, features = ["default_fonts"] }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", features = ["assert_process_allocs"] }
+nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }
+nih_plug_xtask = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }
+
+anyhow = "1"
+assert_no_alloc = "1.1"
+realfft = "3"
+thiserror = "2"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+# `unsafe` is allowed only in soundify-plugin (host parameter pointers).
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# DSP must run in real time with a plain `cargo run` too.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

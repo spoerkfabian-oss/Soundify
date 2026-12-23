@@ -1,0 +1,127 @@
+//! Lock-free exchange between the interface and the audio thread, apart from parameters.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+/// A set of MIDI notes: bit `n` stands for note `n`.
+pub type Keys = u128;
+
+/// A [`Keys`] set in atomics.
+#[derive(Debug, Default)]
+struct AtomicKeys([AtomicU64; 2]);
+
+impl AtomicKeys {
+    fn halves(keys: Keys) -> [u64; 2] {
+        [keys as u64, (keys >> 64) as u64]
+    }
+
+    fn join([low, high]: [u64; 2]) -> Keys {
+        Keys::from(low) | Keys::from(high) << 64
+    }
+
+    fn store(&self, keys: Keys) {
+        for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
+            atomic.store(half, Ordering::Release);
+        }
+    }
+
+    fn add(&self, keys: Keys) {
+        for (atomic, half) in self.0.iter().zip(Self::halves(keys)) {
+            atomic.fetch_or(half, Ordering::Release);
+        }
+    }
+
+    fn load(&self) -> Keys {
+        Self::join([0, 1].map(|i| self.0[i].load(Ordering::Acquire)))
+    }
+
+    fn take(&self) -> Keys {
+        Self::join([0, 1].map(|i| self.0[i].swap(0, Ordering::AcqRel)))
+    }
+}
+
+/// Shared by the interface and the audio thread. The on-screen keys are passed on as a state
+/// ("these are down"), not as events, so no note can hang because a message got lost.
+#[derive(Debug, Default)]
+pub struct SharedState {
+    held: AtomicKeys,
+    /// Keys pressed since the audio thread last looked, so that short taps are not missed.
+    tapped: AtomicKeys,
+    self_test_clicked: AtomicBool,
+    self_test_running: AtomicBool,
+    /// Largest output level since the interface last looked (`f32` bits).
+    peak: AtomicU32,
+    voices: AtomicU32,
+}
+
+impl SharedState {
+    /// Interface: these keys are down now, and `pressed` went down since the last call.
+    pub fn set_keys(&self, held: Keys, pressed: Keys) {
+        // `tapped` first: if the audio thread looks in between, the note starts now and is
+        // found held one block later. The other way round it would start twice.
+        self.tapped.add(pressed);
+        self.held.store(held);
+    }
+
+    /// Audio thread: keys that are down, and keys pressed since the last call.
+    pub(crate) fn take_keys(&self) -> (Keys, Keys) {
+        let tapped = self.tapped.take();
+        (self.held.load(), tapped)
+    }
+
+    /// Interface: starts the self-test, or stops it if it runs.
+    pub fn click_self_test(&self) {
+        self.self_test_clicked.fetch_xor(true, Ordering::AcqRel);
+    }
+
+    /// Audio thread: was the self-test button clicked since the last call?
+    pub(crate) fn take_self_test_click(&self) -> bool {
+        self.self_test_clicked.swap(false, Ordering::AcqRel)
+    }
+
+    /// Interface: is the self-test playing?
+    pub fn self_test_is_running(&self) -> bool {
+        self.self_test_running.load(Ordering::Relaxed)
+    }
+
+    /// Interface: the largest output level since the last call (1 = full scale).
+    pub fn take_peak(&self) -> f32 {
+        f32::from_bits(self.peak.swap(0, Ordering::Relaxed))
+    }
+
+    /// Interface: number of sounding notes.
+    pub fn voices(&self) -> u32 {
+        self.voices.load(Ordering::Relaxed)
+    }
+
+    /// Audio thread: reports what just played.
+    pub(crate) fn report(&self, peak: f32, voices: usize, self_test_running: bool) {
+        // Positive floats sort like their bits.
+        self.peak.fetch_max(peak.abs().to_bits(), Ordering::Relaxed);
+        self.voices.store(voices as u32, Ordering::Relaxed);
+        self.self_test_running
+            .store(self_test_running, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_of_the_whole_range_arrive() {
+        let s = SharedState::default();
+        let keys = 1 | 1 << 63 | 1 << 64 | 1 << 127;
+        s.set_keys(keys, 1 << 100);
+        assert_eq!(s.take_keys(), (keys, 1 << 100));
+        assert_eq!(s.take_keys(), (keys, 0), "taps are reported once");
+    }
+
+    #[test]
+    fn the_peak_is_the_largest_since_the_last_look() {
+        let s = SharedState::default();
+        s.report(0.5, 1, false);
+        s.report(0.2, 1, false);
+        assert_eq!(s.take_peak(), 0.5);
+        assert_eq!(s.take_peak(), 0.0);
+    }
+}

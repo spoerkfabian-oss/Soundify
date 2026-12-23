@@ -1,0 +1,63 @@
+[package]
+name = "soundify-app"
+description = "Soundify wavetable synthesizer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "soundify"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+assert_no_alloc.workspace = true
+eframe.workspace = true
+soundify-dsp.workspace = true
+soundify-model.workspace = true
+soundify-services.workspace = true
+soundify-ui.workspace = true
+
+[build-dependencies]
+winresource = "0.1"
+
+[lints]
+workspace = true
+
+# Windows installer: `cargo packager --release` in this folder, after the plugins were
+# bundled (see .github/workflows/release.yml).
+[package.metadata.packager]
+product-name = "Soundify"
+identifier = "org.soundify.synth"
+publisher = "Soundify"
+description = "Soundify wavetable synthesizer"
+category = "Music"
+license-file = "../../LICENSE"
+icons = ["assets/icon.ico", "assets/icon-256.png"]
+formats = ["nsis"]
+before-packaging-command = "cargo build --release -p soundify-app"
+binaries-dir = "../../target/release"
+out-dir = "../../target/packages"
+binaries = [{ path = "soundify", main = true }]
+
+[package.metadata.packager.nsis]
+installer-icon = "assets/icon.ico"
+preinstall-section = '''
+; Puts the plugins where DAWs look for them without administrator rights. The variable
+; SOUNDIFY_PLUGINS is read when the installer is built: folder of the bundled plugins.
+Section SoundifyPlugins
+  SetOutPath "$LOCALAPPDATA\Programs\Common\VST3"
+  File /r "$%SOUNDIFY_PLUGINS%\Soundify.vst3"
+  SetOutPath "$LOCALAPPDATA\Programs\Common\CLAP"
+  File "$%SOUNDIFY_PLUGINS%\Soundify.clap"
+  SetOutPath "$INSTDIR"
+SectionEnd
+
+Section un.SoundifyPlugins
+  RMDir /r "$LOCALAPPDATA\Programs\Common\VST3\Soundify.vst3"
+  Delete "$LOCALAPPDATA\Programs\Common\CLAP\Soundify.clap"
+SectionEnd
+'''

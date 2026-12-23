@@ -1,0 +1,115 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push makes a running build obsolete.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+# Only the release job may write, so build scripts of dependencies never see a token that
+# could publish an update.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Compiled into the app; the updater compares it with the newest release.
+  SOUNDIFY_BUILD: ${{ github.run_number }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Format, lint, test
+        run: cargo xtask check
+      - name: Plugins
+        run: cargo xtask bundle soundify-plugin --release
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked
+      - name: Installer
+        working-directory: crates/soundify-app
+        env:
+          SOUNDIFY_PLUGINS: ${{ github.workspace }}\target\bundled
+        run: cargo packager --release
+      - name: The installer installs app and plugins, and removes them again
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/packages/*.exe | Select-Object -First 1
+          Move-Item $setup.FullName target/packages/Soundify-setup.exe
+          Start-Process -Wait target/packages/Soundify-setup.exe -ArgumentList '/S'
+          $common = "$env:LOCALAPPDATA\Programs\Common"
+          $app = Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter soundify.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw 'soundify.exe was not installed' }
+          # The updater recognizes an installed copy by this file.
+          if (-not (Test-Path "$($app.DirectoryName)\uninstall.exe")) { throw 'uninstall.exe is missing' }
+          foreach ($f in "$common\VST3\Soundify.vst3\Contents\x86_64-win\Soundify.vst3", "$common\CLAP\Soundify.clap") {
+            if (-not (Test-Path $f)) { throw "$f was not installed" }
+          }
+          Start-Process -Wait "$($app.DirectoryName)\uninstall.exe" -ArgumentList '/S', "_?=$($app.DirectoryName)"
+          if (Test-Path "$common\CLAP\Soundify.clap") { throw 'the plugin was not removed' }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Soundify-windows
+          path: target/packages/Soundify-setup.exe
+          if-no-files-found: error
+
+  linux:
+    # An older system, so that the program also runs on older systems.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libgl-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Install toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Format, lint, test
+        run: cargo xtask check
+      - name: Package
+        run: |
+          cargo xtask bundle soundify-plugin --release
+          cargo build --release -p soundify-app
+          mkdir -p target/packages/Soundify
+          cp -r target/release/soundify target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE README.md target/packages/Soundify/
+          tar -C target/packages -czf target/packages/Soundify-linux-x86_64.tar.gz Soundify
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Soundify-linux
+          path: target/packages/Soundify-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [windows, linux]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          # The update window shows the first line of the commit message.
+          gh release create "build-$SOUNDIFY_BUILD" files/* \
+            --title "Soundify build $SOUNDIFY_BUILD" \
+            --notes "$(printf '%s\n' "$MESSAGE" | head -n 1)" \
+            --target "$GITHUB_SHA" --latest

@@ -1,0 +1,23 @@
+[package]
+name = "soundify-plugin"
+description = "Soundify as VST3 and CLAP plugin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+nih_plug.workspace = true
+nih_plug_egui.workspace = true
+soundify-dsp.workspace = true
+soundify-model.workspace = true
+soundify-ui.workspace = true
+
+# As in the workspace, except that `unsafe` is allowed where it is marked.
+[lints]
+workspace = true

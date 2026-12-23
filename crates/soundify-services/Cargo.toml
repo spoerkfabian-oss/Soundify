@@ -1,0 +1,26 @@
+[package]
+name = "soundify-services"
+description = "Contact with the outside world: audio devices, WAV files, updates."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+assert_no_alloc.workspace = true
+cpal = "0.18"
+hound = "3.5"
+serde_json = "1"
+sha2 = "0.10"
+thiserror.workspace = true
+ureq = "3"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+soundify-dsp.workspace = true
+soundify-model.workspace = true

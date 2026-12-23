@@ -1,0 +1,198 @@
+//! The synthesizer: notes in, stereo sound out.
+
+use std::sync::Arc;
+
+use crate::envelope::EnvelopeRates;
+use crate::oscillator::OscillatorControl;
+use crate::patch::{Patch, OSCILLATOR_COUNT};
+use crate::self_test::{PhraseEvent, PhrasePlayer};
+use crate::smoothing::{block_coefficient, Smoother};
+use crate::voice::{Voice, VoiceBlock};
+use crate::wavetable::Wavetable;
+use crate::CONTROL_BLOCK;
+
+/// Most notes that sound at the same time.
+pub const MAX_VOICES: usize = 16;
+
+/// Level of a single full note, so that chords stay below full scale.
+const HEADROOM: f32 = 0.35;
+
+/// The sound engine. Creating it allocates; everything else is real-time safe.
+#[derive(Debug, Clone)]
+pub struct Engine {
+    library: Arc<[Wavetable]>,
+    sample_rate: f32,
+    patch: Patch,
+    voices: [Voice; MAX_VOICES],
+    controls: [OscillatorControl; OSCILLATOR_COUNT],
+    master: Smoother,
+    last_master: f32,
+    notes_started: u64,
+    random_state: u32,
+    self_test: Option<PhrasePlayer>,
+}
+
+impl Engine {
+    /// Creates a silent engine that plays `patch` with the tables of `library`.
+    pub fn new(library: Arc<[Wavetable]>, sample_rate: f32, patch: Patch) -> Self {
+        Self {
+            library,
+            sample_rate,
+            patch,
+            voices: Default::default(),
+            controls: Default::default(),
+            master: Smoother::default(),
+            last_master: 0.0,
+            notes_started: 0,
+            random_state: 0x9E37_79B9,
+            self_test: None,
+        }
+    }
+
+    /// Changes the sound. Playing notes follow without clicks.
+    pub fn set_patch(&mut self, patch: Patch) {
+        self.patch = patch;
+    }
+
+    /// Starts a note. `velocity` is 0 to 1. A note that still sounds is played again in its
+    /// slot; with all slots busy the least audible one is taken over.
+    pub fn note_on(&mut self, note: u8, velocity: f32) {
+        self.notes_started += 1;
+        let (sample_rate, age) = (self.sample_rate, self.notes_started);
+        let slot = self
+            .voices
+            .iter_mut()
+            .min_by_key(|v| (!v.plays(note), v.steal_order()));
+        if let Some(voice) = slot {
+            voice.press(note, velocity.clamp(0.0, 1.0), sample_rate, age);
+        }
+    }
+
+    /// Releases a note; unknown notes are ignored.
+    pub fn note_off(&mut self, note: u8) {
+        self.voices
+            .iter_mut()
+            .filter(|v| v.holds(note))
+            .for_each(Voice::release);
+    }
+
+    /// Releases all notes and stops the self-test.
+    pub fn release_all(&mut self) {
+        self.self_test = None;
+        self.voices.iter_mut().for_each(Voice::release);
+    }
+
+    /// Silences everything at once.
+    pub fn reset(&mut self) {
+        self.self_test = None;
+        self.voices = Default::default();
+    }
+
+    /// Plays the self-test phrase from the start.
+    pub fn start_self_test(&mut self) {
+        self.stop_self_test();
+        self.self_test = Some(PhrasePlayer::new(self.sample_rate));
+    }
+
+    /// Stops the self-test phrase; its notes fade out.
+    pub fn stop_self_test(&mut self) {
+        if self.self_test.take().is_some() {
+            PhrasePlayer::notes().for_each(|note| self.note_off(note));
+        }
+    }
+
+    /// True until the last key of the self-test phrase was released.
+    pub fn self_test_is_running(&self) -> bool {
+        self.self_test.is_some()
+    }
+
+    /// Number of notes that sound right now, including fading ones.
+    pub fn active_voices(&self) -> usize {
+        self.voices.iter().filter(|v| v.is_active()).count()
+    }
+
+    /// Renders the next samples, overwriting both buffers. If they differ in length, the
+    /// rest of the longer one is silent.
+    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        left.fill(0.0);
+        right.fill(0.0);
+        let (mut left, mut right) = (left, right);
+        loop {
+            let available = left.len().min(right.len()).min(CONTROL_BLOCK);
+            if available == 0 {
+                return;
+            }
+            let len = self.play_self_test(available);
+            let (l, rest_left) = std::mem::take(&mut left).split_at_mut(len);
+            let (r, rest_right) = std::mem::take(&mut right).split_at_mut(len);
+            self.render_block(l, r);
+            left = rest_left;
+            right = rest_right;
+        }
+    }
+
+    /// Plays due notes of the self-test. Returns how many samples (at most `available`) to
+    /// render before the next one.
+    fn play_self_test(&mut self, available: usize) -> usize {
+        let Some(mut player) = self.self_test else {
+            return available;
+        };
+        player.play_current(|event| match event {
+            PhraseEvent::Press(note, velocity) => self.note_on(note, velocity),
+            PhraseEvent::Release(note) => self.note_off(note),
+        });
+        let len = player.until_next(available);
+        player.advance(len);
+        self.self_test = (!player.is_over()).then_some(player);
+        len
+    }
+
+    /// Renders one control block into silent buffers.
+    fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let len = left.len().min(right.len()).min(CONTROL_BLOCK);
+        // Nothing sounds: new settings can apply at once, without a glide.
+        let silent = self.voices.iter().all(|v| !v.is_active() || v.is_fresh());
+        let coefficient = if silent {
+            1.0
+        } else {
+            block_coefficient(len, self.sample_rate)
+        };
+        let [a, b] = &mut self.controls;
+        let [settings_a, settings_b] = &self.patch.oscillators;
+        let block = VoiceBlock {
+            oscillators: [
+                a.next_block(settings_a, coefficient),
+                b.next_block(settings_b, coefficient),
+            ],
+            envelope: EnvelopeRates::new(&self.patch.amp_envelope, self.sample_rate),
+        };
+        let target = self.patch.master_gain * HEADROOM;
+        let master = if silent {
+            self.last_master = target;
+            self.master.snap(target)
+        } else {
+            self.master.advance(target, coefficient)
+        };
+        let mut gain = std::mem::replace(&mut self.last_master, master);
+        let gain_step = (master - gain) / len.max(1) as f32;
+
+        let mut mix = [[0.0; CONTROL_BLOCK]; 2];
+        let state = &mut self.random_state;
+        let mut random = || {
+            // xorshift32
+            *state ^= *state << 13;
+            *state ^= *state >> 17;
+            *state ^= *state << 5;
+            *state
+        };
+        for voice in &mut self.voices {
+            voice.render(&block, &self.library, &mut random, len, &mut mix);
+        }
+        let [mix_left, mix_right] = &mix;
+        for (((l, r), ml), mr) in left.iter_mut().zip(right).zip(mix_left).zip(mix_right) {
+            *l = ml * gain;
+            *r = mr * gain;
+            gain += gain_step;
+        }
+    }
+}

@@ -1,0 +1,118 @@
+//! One playing note.
+
+use crate::envelope::{Envelope, EnvelopeRates};
+use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock};
+use crate::patch::OSCILLATOR_COUNT;
+use crate::wavetable::Wavetable;
+use crate::CONTROL_BLOCK;
+
+/// What all notes share during one control block.
+#[derive(Debug, Clone, Copy)]
+pub struct VoiceBlock {
+    /// Oscillators A and B.
+    pub oscillators: [OscillatorBlock; OSCILLATOR_COUNT],
+    /// Rates of the volume envelope.
+    pub envelope: EnvelopeRates,
+}
+
+/// A slot that plays one note at a time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Voice {
+    note: u8,
+    velocity: f32,
+    /// Pitch in cycles per sample.
+    pitch: f32,
+    /// Notes started before this one.
+    age: u64,
+    /// The oscillators still have to be set up for a start from silence.
+    fresh: bool,
+    envelope: Envelope,
+    oscillators: [Oscillator; OSCILLATOR_COUNT],
+}
+
+impl Voice {
+    /// Starts a note. If the slot still sounds, the new note takes over its phases and
+    /// levels, which avoids a click.
+    pub fn press(&mut self, note: u8, velocity: f32, sample_rate: f32, age: u64) {
+        // A second press before the first was rendered must not cancel the fresh start.
+        self.fresh |= !self.envelope.is_active();
+        self.note = note;
+        self.velocity = velocity;
+        self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
+        self.age = age;
+        self.envelope.press();
+    }
+
+    /// Lets the note fade out.
+    pub fn release(&mut self) {
+        self.envelope.release();
+    }
+
+    /// True until the note has faded out.
+    pub fn is_active(&self) -> bool {
+        self.envelope.is_active()
+    }
+
+    /// True for a note that starts from silence and has not been rendered yet.
+    pub fn is_fresh(&self) -> bool {
+        self.fresh
+    }
+
+    /// True while the slot plays `note` with its key held.
+    pub fn holds(&self, note: u8) -> bool {
+        self.plays(note) && !self.envelope.is_releasing()
+    }
+
+    /// True while the slot plays `note`, held or fading out.
+    pub fn plays(&self, note: u8) -> bool {
+        self.is_active() && self.note == note
+    }
+
+    /// Sorts slots by how little their loss is heard: silent, fading out (quietest first),
+    /// held (oldest first).
+    pub fn steal_order(&self) -> (u8, u32, u64) {
+        if !self.is_active() {
+            (0, 0, 0)
+        } else if self.envelope.is_releasing() {
+            // Bits of positive floats sort like the floats.
+            (1, self.envelope.level().max(0.0).to_bits(), self.age)
+        } else {
+            (2, 0, self.age)
+        }
+    }
+
+    /// Adds `len` samples (at most a control block) to `out`.
+    pub fn render(
+        &mut self,
+        block: &VoiceBlock,
+        library: &[Wavetable],
+        random: &mut impl FnMut() -> u32,
+        len: usize,
+        out: &mut StereoBlock,
+    ) {
+        if !self.is_active() {
+            return;
+        }
+        let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
+        for (oscillator, osc_block) in self.oscillators.iter_mut().zip(&block.oscillators) {
+            if self.fresh {
+                oscillator.start(osc_block, self.velocity, &mut *random);
+            }
+            oscillator.render(osc_block, library, self.pitch, self.velocity, len, &mut raw);
+        }
+        self.fresh = false;
+        let [raw_left, raw_right] = &raw;
+        let [left, right] = out;
+        for (((l, r), rl), rr) in left
+            .iter_mut()
+            .zip(right.iter_mut())
+            .zip(raw_left)
+            .zip(raw_right)
+            .take(len)
+        {
+            let level = self.envelope.next(&block.envelope);
+            *l += rl * level;
+            *r += rr * level;
+        }
+    }
+}
