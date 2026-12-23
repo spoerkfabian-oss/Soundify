@@ -84,17 +84,39 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format, lint, test
         run: cargo xtask check
-      - name: Package
+      # The updater relies on every package having a higher version than the one before.
+      - name: Put the build number into the version
         run: |
-          cargo xtask bundle soundify-plugin --release
-          cargo build --release -p soundify-app
+          sed -i "s/^version = \"0\.1\.0\"$/version = \"0.1.$SOUNDIFY_BUILD\"/" Cargo.toml
+          grep -q "^version = \"0.1.$SOUNDIFY_BUILD\"" Cargo.toml
+      - name: Plugins
+        run: cargo xtask bundle soundify-plugin --release
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked
+      - name: Package for Ubuntu, Zorin and Debian
+        working-directory: crates/soundify-app
+        run: |
+          cargo packager --release --formats deb
+          mv ../../target/packages/soundify_*_amd64.deb ../../target/packages/Soundify-amd64.deb
+      - name: The package installs app and plugins, and removes them again
+        run: |
+          sudo apt-get install -y ./target/packages/Soundify-amd64.deb
+          for f in /usr/bin/soundify /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /var/lib/dpkg/info/soundify.list; do
+            test -f "$f" || { echo "$f was not installed"; exit 1; }
+          done
+          sudo apt-get remove -y soundify
+          test ! -e /usr/lib/clap/Soundify.clap
+      - name: Archive for other systems
+        run: |
           mkdir -p target/packages/Soundify
           cp -r target/release/soundify target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE README.md target/packages/Soundify/
           tar -C target/packages -czf target/packages/Soundify-linux-x86_64.tar.gz Soundify
       - uses: actions/upload-artifact@v6
         with:
           name: Soundify-linux
-          path: target/packages/Soundify-linux-x86_64.tar.gz
+          path: |
+            target/packages/Soundify-amd64.deb
+            target/packages/Soundify-linux-x86_64.tar.gz
           if-no-files-found: error
 
   release:

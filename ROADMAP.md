@@ -52,6 +52,7 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 ## Phase 7 — Polish
 - [ ] Window scaling, for high-resolution screens
 - [ ] Choice of audio device, buffer size and MIDI input
-- [ ] Self-update on Linux (.deb/.rpm as in Musiton)
+- [x] Package with self-update for Ubuntu, Zorin and Debian (.deb)
+- [ ] The same for Fedora (.rpm)
 - [ ] Performance: SIMD, skipping of silent parts
 - [ ] Licence list of all included libraries

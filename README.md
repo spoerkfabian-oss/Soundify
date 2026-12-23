@@ -16,7 +16,15 @@ This installs the app and puts the plugins into `%LOCALAPPDATA%\Programs\Common\
 
 ## Install on Linux
 
-Download `Soundify-linux-x86_64.tar.gz` from the [releases](https://github.com/spoerkfabian-oss/Soundify/releases/latest) and unpack it. Start `soundify`; copy `Soundify.vst3` to `~/.vst3` and `Soundify.clap` to `~/.clap`.
+**Zorin OS 17+, Ubuntu 22.04+, Debian 12+:** download [Soundify-amd64.deb](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-amd64.deb) and open it with a double-click, or in a terminal:
+
+```bash
+wget -O /tmp/Soundify-amd64.deb https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-amd64.deb && sudo apt-get install -y /tmp/Soundify-amd64.deb
+```
+
+This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/usr/lib/clap`). The app updates itself; the system asks for your password. Delete copies you installed by hand before, or they hide the package: `~/.local/bin/soundify`, `~/.local/share/applications/soundify.desktop`, `~/.vst3/Soundify.vst3`, `~/.clap/Soundify.clap`.
+
+**Other systems:** unpack `Soundify-linux-x86_64.tar.gz` from the [releases](https://github.com/spoerkfabian-oss/Soundify/releases/latest). Start `soundify`; copy `Soundify.vst3` to `~/.vst3` and `Soundify.clap` to `~/.clap`.
 
 ## Use
 

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Soundify
+Comment=Wavetable synthesizer
+Exec=/usr/bin/soundify
+Icon=soundify
+Categories=AudioVideo;Audio;Music;
+StartupWMClass=soundify
+Terminal=false

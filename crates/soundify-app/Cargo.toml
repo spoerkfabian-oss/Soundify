@@ -28,11 +28,13 @@ winresource = "0.1"
 workspace = true
 
 # Windows installer: `cargo packager --release` in this folder, after the plugins were
-# bundled (see .github/workflows/release.yml).
+# bundled (see .github/workflows/build.yml). Linux package: add `--formats deb`.
 [package.metadata.packager]
 product-name = "Soundify"
 identifier = "org.soundify.synth"
 publisher = "Soundify"
+# The Linux package must name a maintainer.
+authors = ["Soundify project"]
 description = "Soundify wavetable synthesizer"
 category = "Music"
 license-file = "../../LICENSE"
@@ -42,6 +44,17 @@ before-packaging-command = "cargo build --release -p soundify-app"
 binaries-dir = "../../target/release"
 out-dir = "../../target/packages"
 binaries = [{ path = "soundify", main = true }]
+
+[package.metadata.packager.deb]
+desktop-template = "assets/soundify.desktop"
+section = "sound"
+# The windowing libraries are loaded while the program runs, so no tool finds them.
+depends = ["libc6 (>= 2.35)", "libasound2 | libasound2t64", "libgl1", "libegl1", "libx11-6", "libx11-xcb1", "libxcb1", "libgcc-s1", "libxcursor1", "libxi6", "libxkbcommon0", "libxkbcommon-x11-0"]
+
+# Where DAWs look for plugins of all users.
+[package.metadata.packager.deb.files]
+"../../target/bundled/Soundify.vst3" = "/usr/lib/vst3/Soundify.vst3"
+"../../target/bundled/Soundify.clap" = "/usr/lib/clap/Soundify.clap"
 
 [package.metadata.packager.nsis]
 installer-icon = "assets/icon.ico"

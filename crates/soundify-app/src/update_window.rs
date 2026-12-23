@@ -42,6 +42,8 @@ enum State {
         progress: Arc<Progress>,
     },
     Ready(PathBuf),
+    /// Soundify closes when this succeeds.
+    Installing(Pending<()>),
     Message(String),
 }
 
@@ -89,7 +91,7 @@ impl Updater {
 
     /// Looks for a newer build because the user wants to know.
     pub fn check_now(&mut self, ctx: &egui::Context) {
-        if !matches!(self.state, State::Downloading { .. }) {
+        if !matches!(self.state, State::Downloading { .. } | State::Installing(_)) {
             self.check(ctx, true);
         }
     }
@@ -102,7 +104,7 @@ impl Updater {
     }
 
     /// Moves on when a background step has finished.
-    fn poll(&mut self) {
+    fn poll(&mut self, ctx: &egui::Context) {
         let next = match &self.state {
             State::Checking { answer, asked } => {
                 answer
@@ -119,6 +121,13 @@ impl Updater {
                 Err(UpdateError::Cancelled) => State::Idle,
                 Err(e) => State::Message(format!("The update did not work: {e}.")),
             }),
+            State::Installing(result) => result.try_recv().ok().map(|result| match result {
+                Ok(()) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    State::Idle
+                }
+                Err(e) => State::Message(format!("The update did not work: {e}.")),
+            }),
             _ => None,
         };
         if let Some(next) = next {
@@ -128,7 +137,7 @@ impl Updater {
 
     /// Draws the window for the current step, if there is something to show.
     pub fn show(&mut self, ctx: &egui::Context) {
-        self.poll();
+        self.poll(ctx);
         let mut next = None;
         let window = |title: &str, content: &mut dyn FnMut(&mut egui::Ui)| {
             egui::Window::new(title)
@@ -184,21 +193,24 @@ impl Updater {
             }),
             State::Ready(setup) => window("Update ready", &mut |ui| {
                 ui.label("Soundify closes, updates itself and starts again.");
+                if cfg!(target_os = "linux") {
+                    ui.label("Your system will ask for your password.");
+                }
                 ui.label("Please close your DAW first if it uses the Soundify plugin.");
                 ui.horizontal(|ui| {
                     if ui.button("Install now").clicked() {
-                        next = Some(match update::start_setup(setup) {
-                            Ok(()) => {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                                State::Idle
-                            }
-                            Err(e) => State::Message(format!("The installer did not start: {e}.")),
-                        });
+                        let setup = setup.clone();
+                        next = Some(State::Installing(in_background(ctx, move || {
+                            update::install(&setup)
+                        })));
                     }
                     if ui.button("Later").clicked() {
                         next = Some(State::Idle);
                     }
                 });
+            }),
+            State::Installing(_) => window("Updates", &mut |ui| {
+                ui.label("Installing the update…");
             }),
             State::Message(text) => window("Updates", &mut |ui| {
                 ui.label(text);
@@ -214,10 +226,7 @@ impl Updater {
 }
 
 fn can_install() -> bool {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(update::can_install))
-        .unwrap_or(false)
+    std::env::current_exe().is_ok_and(|exe| update::can_install(&exe))
 }
 
 fn start_download(ctx: &egui::Context, release: Release) -> State {

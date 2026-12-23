@@ -18,6 +18,8 @@
 | 2026-12-23 | Phase 2 begins before the listening test of phase 1 | the owner asked to go on; the test needs their Windows computer |
 | 2026-12-23 | Sub and noise have no pan knob | keeps the window size; a sub belongs in the centre. Can be added later |
 | 2026-12-23 | Sub and noise are off in the start sound | the start sound stays as it was |
+| 2026-12-23 | Linux package before its phase (owner) | the owner uses Zorin OS |
+| 2026-12-23 | The Linux package installs plugins for all users under `/usr/lib` | a package must not write into home folders; DAWs search there |
 
 ## Open issues
 - The installer is not signed: Windows may show a SmartScreen warning.

@@ -3,6 +3,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,9 +14,20 @@ use sha2::{Digest, Sha256};
 pub const RELEASES_PAGE: &str = "https://github.com/spoerkfabian-oss/Soundify/releases/latest";
 
 const LATEST: &str = "https://api.github.com/repos/spoerkfabian-oss/Soundify/releases/latest";
-const SETUP: &str = "Soundify-setup.exe";
-/// The installer puts this next to the program.
+/// The file of a release that installs Soundify on this system.
+const SETUP: &str = if cfg!(windows) {
+    "Soundify-setup.exe"
+} else {
+    "Soundify-amd64.deb"
+};
+/// The Windows installer puts this next to the program.
 const UNINSTALLER: &str = "uninstall.exe";
+/// Where the Linux package puts the program.
+const LINUX_PROGRAM: &str = "/usr/bin/soundify";
+/// Exists while the Linux package is installed.
+const LINUX_PACKAGE: &str = "/var/lib/dpkg/info/soundify.list";
+/// Shows the system's password window and runs a command as administrator.
+const PKEXEC: &str = "/usr/bin/pkexec";
 
 /// A connection that stays silent for this long is given up.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -44,6 +56,14 @@ pub enum UpdateError {
     /// Disk full, no permission, ...
     #[error("the update could not be saved: {0}")]
     File(#[from] std::io::Error),
+    /// The password window was closed or the password was wrong.
+    #[error("the password was not entered, so nothing was changed")]
+    NoPermission,
+    /// The system's package manager failed.
+    #[error(
+        "the system could not install the package; close other software installers and try again"
+    )]
+    Install,
 }
 
 /// The newest published build.
@@ -56,7 +76,7 @@ pub struct Release {
     setup: Setup,
 }
 
-/// The Windows installer of a release.
+/// The installer or package of a release.
 #[derive(Debug, Clone, PartialEq)]
 struct Setup {
     url: String,
@@ -87,9 +107,36 @@ impl Progress {
     }
 }
 
-/// Can the program in `folder` update itself? Only a copy from the Windows installer can.
-pub fn can_install(folder: &Path) -> bool {
-    cfg!(windows) && folder.join(UNINSTALLER).exists()
+/// Can this `program` update itself? Only a copy from the Windows installer or the Linux
+/// package can.
+pub fn can_install(program: &Path) -> bool {
+    if cfg!(windows) {
+        program
+            .parent()
+            .is_some_and(|folder| folder.join(UNINSTALLER).exists())
+    } else {
+        cfg!(target_os = "linux")
+            && program == Path::new(LINUX_PROGRAM)
+            && Path::new(LINUX_PACKAGE).exists()
+            && Path::new(PKEXEC).exists()
+    }
+}
+
+/// Folder for downloads. On Linux the temporary folder is shared by all users, and another
+/// one could swap the package before it is installed as administrator; so it is the user's
+/// own cache there.
+fn download_folder() -> PathBuf {
+    let cache = if cfg!(windows) {
+        None
+    } else {
+        std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))
+    };
+    cache
+        .unwrap_or_else(std::env::temp_dir)
+        .join("soundify-update")
 }
 
 fn agent() -> ureq::Agent {
@@ -142,7 +189,7 @@ fn parse(json: &str) -> Option<Release> {
 
 /// Downloads and checks the installer. Blocks: call it on a thread of its own.
 pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, UpdateError> {
-    let folder = std::env::temp_dir().join("soundify-update");
+    let folder = download_folder();
     // Installers of earlier updates. Best effort: one may still be in use.
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)?;
@@ -201,13 +248,33 @@ fn save(
     }
 }
 
-/// Starts a downloaded installer without its questions (`/P`); it starts Soundify again when
-/// done (`/R`). Soundify must close right after, or the installer ends it.
-pub fn start_setup(setup: &Path) -> Result<(), UpdateError> {
-    std::process::Command::new(setup)
-        .args(["/P", "/R"])
-        .spawn()?;
+/// Installs a downloaded update. Soundify must close when this succeeds; the new version
+/// starts by itself. Blocks: call it on a thread of its own.
+pub fn install(setup: &Path) -> Result<(), UpdateError> {
+    if cfg!(windows) {
+        // Without questions (`/P`); starts Soundify again when done (`/R`). It waits for this
+        // program to close, or ends it.
+        Command::new(setup).args(["/P", "/R"]).spawn()?;
+        return Ok(());
+    }
+    // Asks for the password in a window of the system.
+    let status = Command::new(PKEXEC)
+        .args(["/usr/bin/apt-get", "install", "--yes"])
+        .arg(setup)
+        .status()?;
+    judge_install(status.code())?;
+    Command::new(LINUX_PROGRAM).spawn()?;
     Ok(())
+}
+
+/// What the exit code of `pkexec apt-get` means.
+fn judge_install(code: Option<i32>) -> Result<(), UpdateError> {
+    match code {
+        Some(0) => Ok(()),
+        // Window closed, not allowed.
+        Some(126 | 127) => Err(UpdateError::NoPermission),
+        _ => Err(UpdateError::Install),
+    }
 }
 
 #[cfg(test)]
@@ -219,14 +286,19 @@ mod tests {
         "body": "feat: something\n",
         "assets": [
             {"name": "Soundify-linux-x86_64.tar.gz", "browser_download_url": "https://x/l"},
-            {"name": "Soundify-setup.exe", "browser_download_url": "https://x/s",
+            {"name": "SETUP", "browser_download_url": "https://x/s",
              "digest": "sha256:ABCDEF"}
         ]
     }"#;
 
+    /// The answer with the file for this system.
+    fn answer() -> String {
+        ANSWER.replace("SETUP", SETUP)
+    }
+
     #[test]
     fn a_release_is_read_from_the_answer() {
-        let r = parse(ANSWER).unwrap();
+        let r = parse(&answer()).unwrap();
         assert_eq!((r.build, r.notes.as_str()), (42, "feat: something"));
         assert_eq!(r.setup.url, "https://x/s");
         assert_eq!(r.setup.sha256, "abcdef");
@@ -235,9 +307,29 @@ mod tests {
     #[test]
     fn unusable_releases_are_refused() {
         assert_eq!(parse("not json"), None);
-        assert_eq!(parse(&ANSWER.replace("build-42", "v1.0")), None);
-        assert_eq!(parse(&ANSWER.replace("Soundify-setup.exe", "x")), None);
-        assert_eq!(parse(&ANSWER.replace("digest", "other")), None);
+        assert_eq!(parse(&answer().replace("build-42", "v1.0")), None);
+        assert_eq!(parse(ANSWER), None);
+        assert_eq!(parse(&answer().replace("digest", "other")), None);
+    }
+
+    #[test]
+    fn a_copy_that_was_not_installed_cannot_update_itself() {
+        assert!(!can_install(Path::new("/home/me/soundify")));
+        assert!(!can_install(Path::new("")));
+    }
+
+    #[test]
+    fn a_closed_password_window_is_not_a_success() {
+        assert!(judge_install(Some(0)).is_ok());
+        assert!(matches!(
+            judge_install(Some(126)),
+            Err(UpdateError::NoPermission)
+        ));
+        assert!(matches!(
+            judge_install(Some(100)),
+            Err(UpdateError::Install)
+        ));
+        assert!(matches!(judge_install(None), Err(UpdateError::Install)));
     }
 
     /// SHA-256 of "abc".
