@@ -25,6 +25,7 @@
 | 2026-12-23 | Every release has `Soundify-plugins-windows-x64.zip`, `Soundify-plugins-linux-x86_64.zip` (VST3, CLAP, licence) and `SHA256SUMS`; the names never change | owner approved: Musiton offers Soundify as an optional download |
 | 2026-12-23 | Parameter keys stay as they are, new ones are only added | owner approved: Musiton's presets and its AI tools address them by name |
 | 2026-12-23 | Setup and `.tar.gz` contain a `build.txt` with the build number | the owner's hub shows the installed build; the `.deb` has the number in its version |
+| 2026-12-23 | Imported wavetables are saved inside the sound and the DAW project, not as a path to the file | owner decided: a song sounds the same on every computer and after the WAV was moved |
 
 ## Open issues
 - FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.

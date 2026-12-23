@@ -2,8 +2,8 @@
 //! double sample rate, because it adds harmonics.
 
 use crate::halfband::{Decimator, Halfband, DOUBLE_BLOCK};
-use crate::oscillator::{Gains, StereoBlock};
-use crate::wavetable::Wavetable;
+use crate::oscillator::{StereoBlock, UnisonVoice};
+use crate::wavetable::{Reader, TableView, Wavetable};
 
 /// A value that moves evenly during a block.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -70,36 +70,9 @@ pub struct Fm {
     /// Mip levels used in the last block; none after a start or a switch.
     carrier_level: Option<usize>,
     modulator_level: Option<usize>,
+    /// Limit of the depth at the end of the last block.
+    last_limit: Option<f32>,
     output: Decimator,
-}
-
-/// Reads a table while it changes from one mip level to another. Changing at once would
-/// click.
-struct Reader<'a> {
-    old: Option<crate::wavetable::TableView<'a>>,
-    new: crate::wavetable::TableView<'a>,
-}
-
-impl<'a> Reader<'a> {
-    fn new(table: &'a Wavetable, last: &mut Option<usize>, level: usize) -> Self {
-        let old = last.replace(level).filter(|l| *l != level);
-        Self {
-            old: old.map(|l| table.view_level(l)),
-            new: table.view_level(level),
-        }
-    }
-
-    #[inline]
-    fn read(&self, phase: u32, frame: f32, progress: f32) -> f32 {
-        let new = self.new.read(phase, frame);
-        match &self.old {
-            None => new,
-            Some(old) => {
-                let old = old.read(phase, frame);
-                old + (new - old) * progress
-            }
-        }
-    }
 }
 
 /// Phase steps are signed fractions of the `u32` range.
@@ -118,6 +91,7 @@ impl Fm {
     pub fn forget_levels(&mut self) {
         self.carrier_level = None;
         self.modulator_level = None;
+        self.last_limit = None;
     }
 
     /// Adds `len` samples (at most a control block) of all unison voices to `out`. Each
@@ -125,7 +99,7 @@ impl Fm {
     pub fn render<'a>(
         &mut self,
         input: &FmInput,
-        voices: impl Iterator<Item = (&'a mut u32, f32, Gains, Gains)>,
+        voices: impl Iterator<Item = UnisonVoice<'a>>,
         highest_ratio: f32,
         filter: &Halfband,
         len: usize,
@@ -146,25 +120,30 @@ impl Fm {
         let steps = (HIGHEST_CARRIER - input.pitch * highest_ratio) / modulator_pitch;
         let largest = largest_shift(steps) * modulator_pitch;
         let limit = audible * (largest / fastest.max(1.0e-9)).min(1.0);
+        // The limit follows the pitch, which can move: a step would click.
+        let depth = Ramp {
+            from: input.depth.from * self.last_limit.replace(limit).unwrap_or(limit),
+            to: input.depth.to * limit,
+        };
         let reader = Reader::new(modulator, &mut self.modulator_level, level);
-        let frame = |ramp: Ramp, view: &crate::wavetable::TableView| {
+        let frame = |ramp: Ramp, view: &TableView| {
             let from = view.frame_position(ramp.from);
             (from, (view.frame_position(ramp.to) - from) * per_sample)
         };
         let step = shift(input.modulator_pitch * 0.5);
         let (mut position, position_step) = frame(modulator_position, &reader.new);
-        let mut depth = input.depth.from * limit;
-        let depth_step = (input.depth.to - input.depth.from) * limit * per_sample;
+        let mut depth_now = depth.from;
+        let depth_step = (depth.to - depth.from) * per_sample;
         let mut shifts = [0_u32; DOUBLE_BLOCK];
         for (i, s) in shifts.iter_mut().take(double).enumerate() {
             let value = reader.read(self.phase, position, i as f32 * per_sample);
-            *s = shift(value * depth);
+            *s = shift(value * depth_now);
             self.phase = self.phase.wrapping_add(step);
             position += position_step;
-            depth += depth_step;
+            depth_now += depth_step;
         }
 
-        let depth = input.depth.from.max(input.depth.to) * limit;
+        let depth = depth.from.max(depth.to);
         let speed = (input.pitch * highest_ratio + fastest * depth).max(1.0e-9);
         let root = (HIGHEST_CARRIER / speed * fastest * depth / modulator_pitch).cbrt();
         let above = steps_above(root) * modulator_pitch;
@@ -173,10 +152,13 @@ impl Fm {
         let (start, position_step) = frame(carrier_position, &reader.new);
         let mut mix = [[0.0; DOUBLE_BLOCK]; 2];
         let [left, right] = &mut mix;
-        for (phase, ratio, from, to) in voices {
-            if from == [0.0; 2] && to == [0.0; 2] {
-                continue;
-            }
+        for voice in voices {
+            let UnisonVoice {
+                phase,
+                ratio,
+                from,
+                to,
+            } = voice;
             let step = shift(input.pitch * ratio * 0.5);
             let mut position = start;
             let [mut gain_left, mut gain_right] = from;

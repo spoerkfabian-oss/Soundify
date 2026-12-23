@@ -5,7 +5,7 @@ use crate::halfband::Halfband;
 use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
 use crate::smoothing::Smoother;
 use crate::warp::{WarpMode, WarpedCycle};
-use crate::wavetable::Wavetable;
+use crate::wavetable::{Reader, Wavetable};
 use crate::CONTROL_BLOCK;
 
 /// Most unison voices per oscillator.
@@ -101,6 +101,18 @@ pub struct OscillatorBlock {
 }
 
 impl OscillatorBlock {
+    /// Gains of the unison voices for a note with this pitch (cycles per sample).
+    fn note_gains(&self, note: f32, velocity: f32) -> [Gains; MAX_UNISON] {
+        let mut gains = self.gains;
+        for (gains, ratio) in gains.iter_mut().zip(&self.ratios) {
+            // Tones above half the sample rate cannot be played. They fade out shortly
+            // before, where nobody hears them any more.
+            let audible = ((HIGHEST_PITCH - note * ratio) * 20.0).clamp(0.0, 1.0);
+            *gains = gains.map(|g| g * velocity * audible);
+        }
+        gains
+    }
+
     fn position_in(&self, wave: Wave) -> Ramp {
         match wave {
             Wave::Table(_) => self.position,
@@ -108,6 +120,9 @@ impl OscillatorBlock {
         }
     }
 }
+
+/// Fastest tone, in cycles per sample.
+const HIGHEST_PITCH: f32 = 0.5;
 
 /// Follows the settings of one oscillator without steps.
 #[derive(Debug, Clone, Copy, Default)]
@@ -217,6 +232,8 @@ pub struct Oscillator {
     /// precision.
     phases: [u32; MAX_UNISON],
     gains: [Gains; MAX_UNISON],
+    /// Mip levels used in the last block; none after a start or a switch.
+    levels: [Option<usize>; MAX_UNISON],
     source: Source,
     fm: Fm,
 }
@@ -226,6 +243,7 @@ impl Default for Oscillator {
         Self {
             phases: [0; MAX_UNISON],
             gains: [[0.0; 2]; MAX_UNISON],
+            levels: [None; MAX_UNISON],
             source: Source::table(0),
             fm: Fm::default(),
         }
@@ -240,6 +258,7 @@ impl Oscillator {
     pub fn start(
         &mut self,
         block: &OscillatorBlock,
+        note: f32,
         velocity: f32,
         mut random: impl FnMut() -> u32,
     ) {
@@ -249,7 +268,8 @@ impl Oscillator {
         if let (true, Some(first)) = (block.single, self.phases.first_mut()) {
             *first = 0;
         }
-        self.gains = block.gains.map(|g| g.map(|g| g * velocity));
+        self.gains = block.note_gains(note, velocity);
+        self.levels = [None; MAX_UNISON];
         self.source = block.source;
         self.fm.start();
     }
@@ -273,7 +293,7 @@ impl Oscillator {
         let targets = if switching {
             [[0.0; 2]; MAX_UNISON]
         } else {
-            block.gains.map(|g| g.map(|g| g * velocity))
+            block.note_gains(note, velocity)
         };
         let from = std::mem::replace(&mut self.gains, targets);
         let Source { wave, modulator } = self.source;
@@ -281,15 +301,20 @@ impl Oscillator {
         let table = waves.get(wave).filter(|_| !silent);
         let position = block.position_in(wave);
         let modulator = modulator.and_then(|m| Some((waves.get(m)?, other.position_in(m))));
-        // Notes above half the sample rate cannot be played.
-        let audible = |ratio: &f32| note * ratio < 0.5;
+        // A voice that was faster than the highest pitch only fades out.
+        let highest_ratio = HIGHEST_PITCH / note.max(1.0e-9);
         let voices = self
             .phases
             .iter_mut()
             .zip(&block.ratios)
             .zip(from.iter().zip(&targets))
-            .filter(|((_, ratio), _)| audible(ratio))
-            .map(|((phase, ratio), (from, to))| (phase, *ratio, *from, *to));
+            .map(|((phase, ratio), (from, to))| UnisonVoice {
+                phase,
+                ratio: ratio.min(highest_ratio),
+                from: *from,
+                to: *to,
+            })
+            .filter(|v| v.from != [0.0; 2] || v.to != [0.0; 2]);
         match (table, modulator) {
             (Some(table), Some(modulator)) => {
                 let input = FmInput {
@@ -299,17 +324,15 @@ impl Oscillator {
                     pitch: note,
                     modulator_pitch: note * other.ratio,
                 };
-                let highest = block
-                    .ratios
-                    .iter()
-                    .copied()
-                    .filter(audible)
-                    .fold(0.0, f32::max);
+                // Voices not in use have the ratios of those in use.
+                let highest = block.ratios.iter().copied().fold(0.0, f32::max);
+                let highest = highest.min(highest_ratio);
                 self.fm
                     .render(&input, voices, highest, waves.halfband, len, out);
             }
             (table, _) => {
                 if let Some(table) = table {
+                    let voices = voices.zip(&mut self.levels);
                     render_plain(table, position, voices, note, len, out);
                 }
                 self.fm.finish(waves.halfband, len, out);
@@ -318,43 +341,80 @@ impl Oscillator {
         if switching {
             self.source = block.source;
             self.fm.forget_levels();
+            self.levels = [None; MAX_UNISON];
         }
     }
 }
 
-/// Adds unison voices that read `table` at the normal sample rate.
+/// One unison voice during a block.
+pub struct UnisonVoice<'a> {
+    /// The whole `u32` range is one cycle.
+    pub phase: &'a mut u32,
+    /// Pitch factor against the played note.
+    pub ratio: f32,
+    /// Gains at the start.
+    pub from: Gains,
+    /// Gains at the end.
+    pub to: Gains,
+}
+
+/// Adds unison voices that read `table` at the normal sample rate. With each voice comes the
+/// mip level it used last.
 fn render_plain<'a>(
     table: &Wavetable,
     position: Ramp,
-    voices: impl Iterator<Item = (&'a mut u32, f32, Gains, Gains)>,
+    voices: impl Iterator<Item = (UnisonVoice<'a>, &'a mut Option<usize>)>,
     note: f32,
     len: usize,
     out: &mut StereoBlock,
 ) {
     let per_sample = 1.0 / len.max(1) as f32;
-    let [left, right] = out;
-    for (phase, ratio, from, to) in voices {
-        if from == [0.0; 2] && to == [0.0; 2] {
-            continue;
-        }
-        let pitch = note * ratio;
-        let view = table.view(pitch);
-        let step = (pitch * 4_294_967_296.0) as u32;
-        let mut frame = view.frame_position(position.from);
-        let frame_step = (view.frame_position(position.to) - frame) * per_sample;
-        let [mut gain_left, mut gain_right] = from;
-        let step_left = (to[0] - from[0]) * per_sample;
-        let step_right = (to[1] - from[1]) * per_sample;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()).take(len) {
-            let s = view.read(*phase, frame);
-            *l += s * gain_left;
-            *r += s * gain_right;
-            *phase = phase.wrapping_add(step);
-            frame += frame_step;
-            gain_left += step_left;
-            gain_right += step_right;
+    for (mut voice, level) in voices {
+        let pitch = note * voice.ratio;
+        let reader = Reader::new(table, level, table.level(pitch));
+        let from = reader.new.frame_position(position.from);
+        let to = reader.new.frame_position(position.to);
+        let frame = Ramp { from, to };
+        if reader.is_changing() {
+            let read = |phase, frame, i| reader.read(phase, frame, i as f32 * per_sample);
+            add_voice(&mut voice, pitch, frame, read, len, out);
+        } else {
+            // The usual case, without a decision per sample.
+            let read = |phase, frame, _| reader.new.read(phase, frame);
+            add_voice(&mut voice, pitch, frame, read, len, out);
         }
     }
+}
+
+/// Adds one voice. `read` gets the phase, the frame number and the number of the sample.
+#[inline]
+fn add_voice(
+    voice: &mut UnisonVoice,
+    pitch: f32,
+    frame: Ramp,
+    read: impl Fn(u32, f32, usize) -> f32,
+    len: usize,
+    out: &mut StereoBlock,
+) {
+    let per_sample = 1.0 / len.max(1) as f32;
+    let step = (pitch * 4_294_967_296.0) as u32;
+    let frame_step = (frame.to - frame.from) * per_sample;
+    let mut frame = frame.from;
+    let [mut gain_left, mut gain_right] = voice.from;
+    let step_left = (voice.to[0] - voice.from[0]) * per_sample;
+    let step_right = (voice.to[1] - voice.from[1]) * per_sample;
+    let mut phase = *voice.phase;
+    let [left, right] = out;
+    for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).take(len).enumerate() {
+        let s = read(phase, frame, i);
+        *l += s * gain_left;
+        *r += s * gain_right;
+        phase = phase.wrapping_add(step);
+        frame += frame_step;
+        gain_left += step_left;
+        gain_right += step_right;
+    }
+    *voice.phase = phase;
 }
 
 #[cfg(test)]
@@ -458,5 +518,35 @@ mod tests {
             ..settings()
         });
         assert!((1200.0 * b.ratios[0].log2() + 450.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_pitch_that_needs_another_mip_level_does_not_click() {
+        // One full harmonic more or less in a level makes the largest difference.
+        let table = Wavetable::from_spectra("t", &[vec![(1.0, 0.0); 1024]]);
+        let (slow, fast) = (0.0110, 0.0112);
+        assert_ne!(table.level(slow), table.level(fast));
+        for start in (0..64).map(|i| i << 26) {
+            let mut phase = start;
+            let mut level = None;
+            let mut play = |phase: &mut u32, pitch: f32| {
+                let mut out = [[0.0; CONTROL_BLOCK]; 2];
+                let voice = UnisonVoice {
+                    phase,
+                    ratio: 1.0,
+                    from: [1.0; 2],
+                    to: [1.0; 2],
+                };
+                let voices = std::iter::once((voice, &mut level));
+                let ramp = Ramp::default();
+                render_plain(&table, ramp, voices, pitch, CONTROL_BLOCK, &mut out);
+                out[0]
+            };
+            play(&mut phase, slow);
+            let at_change = phase;
+            let first = play(&mut phase, fast)[0];
+            let without_change = table.view_level(table.level(slow)).read(at_change, 0.0);
+            assert!((first - without_change).abs() < 1.0e-6, "{start:x}");
+        }
     }
 }
