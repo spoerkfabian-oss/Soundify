@@ -67,10 +67,13 @@ Section SoundifyPlugins
   SetOutPath "$LOCALAPPDATA\Programs\Common\CLAP"
   File "$%SOUNDIFY_PLUGINS%\Soundify.clap"
   SetOutPath "$INSTDIR"
+  ; The build number for other programs. Only the release workflow writes this file.
+  File /nonfatal "$%SOUNDIFY_PLUGINS%\build.txt"
 SectionEnd
 
 Section un.SoundifyPlugins
   RMDir /r "$LOCALAPPDATA\Programs\Common\VST3\Soundify.vst3"
   Delete "$LOCALAPPDATA\Programs\Common\CLAP\Soundify.clap"
+  Delete "$INSTDIR\build.txt"
 SectionEnd
 '''
