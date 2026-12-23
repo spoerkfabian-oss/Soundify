@@ -19,14 +19,14 @@ They apply to everything reachable from `Engine::process`, `Instrument` (except 
 - **produce NaN or infinity**, or let hosts feed them in: values enter only through `soundify_model::patch`;
 - **do unbounded work**: the cost of a block depends only on its length and the fixed maxima (16 voices, 16 unison).
 
-Instead: atomics for values, states instead of events where a lost message would hurt (see `SharedState`), fixed-size arrays, everything allocated in `new`/`initialize`. Big data that changes while playing (imported wavetables) will be swapped in as a ready-made `Arc` and freed on another thread.
+Instead: atomics for values, states instead of events where a lost message would hurt (see `SharedState`), fixed-size arrays, everything allocated in `new`/`initialize`. Big data that changes while playing (own wavetables) is swapped in as a ready-made `Arc` and freed on another thread (see `OwnTables`).
 
 No clicks: every value that can change while a note plays is ramped or smoothed. No aliasing: read waveforms only through `Wavetable::view`; anything that adds harmonics (warp, FM, distortion) needs oversampling and an aliasing test.
 
 The rules are enforced by `crates/soundify-dsp/tests/no_allocation.rs`, by `assert_no_alloc` in debug builds of the app, and by nih-plug's `assert_process_allocs` in debug builds of the plugin. Extend the test for every new audio feature.
 
 ## Never change after a release
-Parameter `key`s and `curve`s, the order of `FACTORY_NAMES`, `CLAP_ID`, `VST3_CLASS_ID`: DAW projects would lose their sound. Add instead of changing.
+Parameter `key`s and `curve`s, the order of `FACTORY_NAMES`, `CLAP_ID`, `VST3_CLASS_ID`, the names and the format of saved own wavetables: DAW projects would lose their sound. Add instead of changing.
 
 ## Code
 - Layers and crates as in `ARCHITECTURE.md`. `unsafe` only in `soundify-plugin` with a `// SAFETY:` comment.

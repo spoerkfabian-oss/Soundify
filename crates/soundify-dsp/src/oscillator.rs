@@ -4,6 +4,7 @@ use crate::fm::{fm_depth, Fm, FmInput, Ramp};
 use crate::halfband::Halfband;
 use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
 use crate::smoothing::Smoother;
+use crate::tables::{TableRef, Tables};
 use crate::warp::{WarpMode, WarpedCycle};
 use crate::wavetable::{Reader, Wavetable};
 use crate::CONTROL_BLOCK;
@@ -20,8 +21,8 @@ pub type Gains = [f32; 2];
 /// A waveform an oscillator can read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wave {
-    /// A table of the library.
-    Table(usize),
+    /// A wavetable as it is.
+    Table(TableRef),
     /// The reshaped cycle of oscillator A (0) or B (1).
     Warped(usize),
 }
@@ -36,14 +37,18 @@ pub struct Source {
 
 impl Source {
     /// What oscillator `which` plays with these settings.
-    pub fn of(which: usize, oscillators: &[OscillatorSettings; OSCILLATOR_COUNT]) -> Self {
+    pub fn of(
+        which: usize,
+        oscillators: &[OscillatorSettings; OSCILLATOR_COUNT],
+        tables: &Tables,
+    ) -> Self {
         let [a, b] = oscillators;
         let (own, other) = if which == 0 { (a, b) } else { (b, a) };
         let wave = |which: usize, s: &OscillatorSettings| {
             if s.warp.reshapes_cycle() {
                 Wave::Warped(which)
             } else {
-                Wave::Table(s.table)
+                Wave::Table(tables.choose(which, s))
             }
         };
         Self {
@@ -52,10 +57,10 @@ impl Source {
         }
     }
 
-    /// Only a table.
+    /// Only a built-in table.
     pub fn table(index: usize) -> Self {
         Self {
-            wave: Wave::Table(index),
+            wave: Wave::Table(TableRef::BuiltIn(index)),
             modulator: None,
         }
     }
@@ -64,8 +69,8 @@ impl Source {
 /// All waveforms and helpers that the notes share.
 #[derive(Debug, Clone, Copy)]
 pub struct Waves<'a> {
-    /// The wavetable library.
-    pub library: &'a [Wavetable],
+    /// All wavetables.
+    pub tables: &'a Tables,
     /// The reshaped cycles of oscillators A and B.
     pub warped: &'a [WarpedCycle; OSCILLATOR_COUNT],
     /// Filter for the double sample rate.
@@ -75,7 +80,7 @@ pub struct Waves<'a> {
 impl<'a> Waves<'a> {
     fn get(&self, wave: Wave) -> Option<&'a Wavetable> {
         match wave {
-            Wave::Table(index) => self.library.get(index),
+            Wave::Table(table) => self.tables.get(table),
             Wave::Warped(which) => self.warped.get(which).map(WarpedCycle::table),
         }
     }
@@ -85,7 +90,7 @@ impl<'a> Waves<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct OscillatorBlock {
     source: Source,
-    /// Position in tables of the library.
+    /// Position in unwarped tables.
     position: Ramp,
     /// Position in the reshaped cycle.
     warped_position: Ramp,

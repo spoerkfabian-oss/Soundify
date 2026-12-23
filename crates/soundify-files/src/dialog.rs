@@ -1,0 +1,97 @@
+//! The system's windows for opening and saving files. They run on a thread of their own, so
+//! the interface keeps moving behind them.
+
+use std::thread::JoinHandle;
+
+use crate::wav::{read, write, WavError, WavSound};
+
+/// A result that arrives later.
+#[derive(Debug)]
+pub struct Pending<T>(JoinHandle<Option<T>>);
+
+impl<T: Send + 'static> Pending<T> {
+    fn start(work: impl FnOnce() -> Option<T> + Send + 'static) -> Self {
+        Self(std::thread::spawn(work))
+    }
+
+    /// False while the user is still choosing.
+    pub fn is_done(&self) -> bool {
+        self.0.is_finished()
+    }
+
+    /// The result, or `None` if the user cancelled. Waits if it is not done.
+    pub fn finish(self) -> Option<T> {
+        // If the system's window crashed, that counts as cancelled.
+        self.0.join().ok().flatten()
+    }
+}
+
+/// Lets the user choose a WAV file and reads it.
+pub fn choose_and_read() -> Pending<Result<WavSound, WavError>> {
+    Pending::start(|| {
+        let path = dialog("Import a WAV file").pick_file()?;
+        Some(read(&path))
+    })
+}
+
+/// Lets the user choose where to save `samples` as a WAV file with one channel, and writes
+/// it. `name` is the suggested file name without its ending.
+pub fn choose_and_write(name: &str, samples: Vec<f32>) -> Pending<Result<(), WavError>> {
+    /// For single cycles the rate means nothing; this one is the most common.
+    const RATE: u32 = 44_100;
+    let name = format!("{}.wav", file_name(name));
+    Pending::start(move || {
+        let mut path = dialog("Save as a WAV file")
+            .set_file_name(name)
+            .save_file()?;
+        if path.extension().is_none() {
+            path.set_extension("wav");
+        }
+        Some(write(&path, RATE, 1, samples))
+    })
+}
+
+fn dialog(title: &str) -> rfd::FileDialog {
+    rfd::FileDialog::new()
+        .set_title(title)
+        .add_filter("WAV files", &["wav", "WAV"])
+}
+
+/// `name` without characters that file systems refuse.
+fn file_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    match clean.trim_matches([' ', '.']) {
+        "" => "Wavetable".to_owned(),
+        clean => clean.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggested_names_are_allowed_everywhere() {
+        assert_eq!(file_name("Saw 1"), "Saw 1");
+        assert_eq!(file_name("../a:b\n"), "-a-b-");
+        assert_eq!(file_name(" .. "), "Wavetable");
+    }
+
+    #[test]
+    fn results_arrive_and_cancelling_is_noticed() {
+        assert_eq!(Pending::start(|| Some(3)).finish(), Some(3));
+        assert_eq!(Pending::<i32>::start(|| None).finish(), None);
+        let slow = Pending::start(|| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            Some(())
+        });
+        assert!(!slow.is_done());
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "soundify-files"
+description = "WAV files and the windows to choose them, for the app and the plugin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hound = "3.5"
+# Without "wayland": the plugin would need its libraries on every computer.
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

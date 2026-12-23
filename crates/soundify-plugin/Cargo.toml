@@ -18,6 +18,9 @@ soundify-dsp.workspace = true
 soundify-model.workspace = true
 soundify-ui.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+
 # As in the workspace, except that `unsafe` is allowed where it is marked.
 [lints]
 workspace = true

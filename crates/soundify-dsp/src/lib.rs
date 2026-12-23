@@ -14,6 +14,7 @@ mod oscillator;
 mod patch;
 mod self_test;
 mod smoothing;
+mod tables;
 mod voice;
 mod warp;
 mod wavetable;
@@ -27,8 +28,9 @@ pub use patch::{
     NoiseSettings, OscillatorSettings, Patch, SubSettings, OSCILLATOR_COUNT, SUB_SHAPES,
 };
 pub use self_test::SELF_TEST_SECONDS;
+pub use tables::{OwnWavetables, Tables};
 pub use warp::{draw_oscillator, WarpMode, WARP_MODES};
-pub use wavetable::{Spectrum, Wavetable};
+pub use wavetable::{cycle_of, spectrum_of, Spectrum, Wavetable};
 
 /// The longest stretch rendered with one set of control values. Knob movements reach the
 /// sound in steps of this many samples, with ramps in between.
