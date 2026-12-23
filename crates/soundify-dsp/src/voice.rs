@@ -1,9 +1,9 @@
 //! One playing note.
 
 use crate::envelope::{Envelope, EnvelopeRates};
-use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock};
+use crate::noise::{Noise, NoiseBlock};
+use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
 use crate::patch::OSCILLATOR_COUNT;
-use crate::wavetable::Wavetable;
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
@@ -11,6 +11,10 @@ use crate::CONTROL_BLOCK;
 pub struct VoiceBlock {
     /// Oscillators A and B.
     pub oscillators: [OscillatorBlock; OSCILLATOR_COUNT],
+    /// Sub oscillator.
+    pub sub: OscillatorBlock,
+    /// Noise source.
+    pub noise: NoiseBlock,
     /// Rates of the volume envelope.
     pub envelope: EnvelopeRates,
 }
@@ -28,6 +32,8 @@ pub struct Voice {
     fresh: bool,
     envelope: Envelope,
     oscillators: [Oscillator; OSCILLATOR_COUNT],
+    sub: Oscillator,
+    noise: Noise,
 }
 
 impl Voice {
@@ -85,7 +91,7 @@ impl Voice {
     pub fn render(
         &mut self,
         block: &VoiceBlock,
-        library: &[Wavetable],
+        waves: &Waves,
         random: &mut impl FnMut() -> u32,
         len: usize,
         out: &mut StereoBlock,
@@ -94,12 +100,39 @@ impl Voice {
             return;
         }
         let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
-        for (oscillator, osc_block) in self.oscillators.iter_mut().zip(&block.oscillators) {
+        // Every oscillator can be modulated by the other one.
+        let others = block.oscillators.iter().rev();
+        let blocks = block.oscillators.iter().zip(others);
+        for (oscillator, (osc_block, other)) in self.oscillators.iter_mut().zip(blocks) {
             if self.fresh {
                 oscillator.start(osc_block, self.velocity, &mut *random);
             }
-            oscillator.render(osc_block, library, self.pitch, self.velocity, len, &mut raw);
+            oscillator.render(
+                osc_block,
+                other,
+                waves,
+                self.pitch,
+                self.velocity,
+                len,
+                &mut raw,
+            );
         }
+        if self.fresh {
+            // The single sub voice starts at phase 0 and needs no random numbers.
+            self.sub.start(&block.sub, self.velocity, || 0);
+            self.noise.start(&block.noise, self.velocity, self.age);
+        }
+        self.sub.render(
+            &block.sub,
+            &block.sub,
+            waves,
+            self.pitch,
+            self.velocity,
+            len,
+            &mut raw,
+        );
+        self.noise
+            .render(&block.noise, self.velocity, len, &mut raw);
         self.fresh = false;
         let [raw_left, raw_right] = &raw;
         let [left, right] = out;

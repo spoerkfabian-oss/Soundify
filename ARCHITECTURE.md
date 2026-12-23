@@ -8,7 +8,7 @@ Dependencies point only upwards in this table.
 
 | Layer | Crate | Holds |
 |---|---|---|
-| Core | `soundify-dsp` | wavetables, oscillators, envelope, voices, engine, self-test phrase |
+| Core | `soundify-dsp` | wavetables, oscillators, noise, envelope, voices, engine, self-test phrase |
 | Model | `soundify-model` | list of all parameters, conversion to engine settings, state shared with the audio thread |
 | Services | `soundify-services` | sound output (cpal), WAV files, finding and downloading updates |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
@@ -33,6 +33,8 @@ interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin
 - **Control blocks.** Sound is made in stretches of at most 32 samples. Per block, settings move a step towards their target (5 ms lag) and gains and wavetable position are ramped in between.
 - **Wavetables.** A table has up to 64 frames (built-in ones have 64). Each frame is stored in 21 versions with 1024 down to 1 harmonics, two per octave, made by FFT. A voice picks the richest version whose harmonics stay below half the sample rate. Between samples it reads with a cubic curve, between frames linearly. Measured on a saw over the whole keyboard, false tones are at least 79 dB below the loudest partial.
 - **Unison.** Up to 16 copies per oscillator, spread evenly from -detune to +detune. Partners go to opposite sides; the power sum is constant, so the knobs do not change the loudness.
+- **Warp.** Bend, Asym, PWM and Sync turn one cycle into another one. That cycle is computed once per oscillator, freed from harmonics that would alias like any wavetable, and shared by all notes; so it is as clean as an unwarped table and costs nothing per note. While a knob moves, a new cycle is made at most every 5 ms and blended in; the oscillators take turns. FM depends on the pitch of both oscillators, so it runs per note at the double sample rate: the wave of the other oscillator (also if that one is off, without its unison) shifts the phase, both tables are picked by their fastest phase change, the depth is limited for high modulators so that no side tone folds back, a modulator above half the sample rate is silent, and a halfband filter returns to the normal rate. Measured, false tones below 20 kHz are at least 60 dB down for FM (59 dB at 44.1 kHz), at least 65 dB for PWM and Sync, 72 dB for the others.
+- **Sub and noise.** The sub oscillator is a wavetable oscillator with one voice that reads the four shapes from the first built-in table. Every note has its own noise, different on both sides, so chords do not add up to one loud noise; pink noise is filtered white noise of the same loudness.
 - **Phases** are `u32`, one full range per cycle: exact wrap-around, no drift.
 - **Voices.** 16. A repeated note reuses its voice; otherwise a silent, then the quietest fading, then the oldest voice is taken over. It keeps phases and levels, so stealing does not click.
 - **Switching tables** fades out and in over two control blocks.
@@ -43,4 +45,4 @@ The audio thread never waits. Parameters are atomics. On-screen keys are shared 
 
 ## App and updates
 
-The app opens the default output device with the device's own sample rate and reopens it after a failure. Builds from `main` carry a build number and are published as GitHub releases `build-<n>` by `.github/workflows/build.yml`. At its start the app compares its number with the newest release. A copy from the Windows installer downloads the new installer, checks its SHA-256 and starts it; other copies open the download page. The installer also puts the plugins into the user's VST3 and CLAP folders, so they are updated together.
+The app opens the default output device with the device's own sample rate and reopens it after a failure. Builds from `main` carry a build number and are published as GitHub releases `build-<n>` by `.github/workflows/build.yml`. At its start the app compares its number with the newest release. A copy from the Windows installer or the Linux package downloads the new one, checks its SHA-256 and installs it; other copies open the download page. On Linux `pkexec` asks for the password and `apt-get` installs, and the download goes to the user's own cache folder, where no other user can swap it. Installer and package also contain the plugins, so they are updated together.

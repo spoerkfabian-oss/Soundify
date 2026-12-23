@@ -1,7 +1,7 @@
 //! Display of a wavetable: the current waveform (2D) or all frames behind each other (3D).
 
 use egui::{pos2, vec2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
-use soundify_dsp::Wavetable;
+use soundify_dsp::{draw_oscillator, OscillatorSettings, Wavetable, OSCILLATOR_COUNT};
 
 use crate::theme;
 
@@ -17,21 +17,25 @@ const DEPTH: Vec2 = vec2(0.28, 0.5);
 #[derive(Debug, Default)]
 pub struct WaveView {
     flat: bool,
-    /// Table number and its frames.
-    stack: Option<(usize, Vec<Vec<f32>>)>,
+    /// The settings of both oscillators it was made for, and the frames.
+    stack: Option<(Oscillators, Vec<Vec<f32>>)>,
 }
 
+type Oscillators = [OscillatorSettings; OSCILLATOR_COUNT];
+
 impl WaveView {
-    /// Draws the table with number `index`. A click switches between 2D and 3D.
+    /// Draws oscillator `which` as it sounds, warp included. A click switches between 2D and
+    /// 3D.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         size: Vec2,
-        index: usize,
-        table: &Wavetable,
-        position: f32,
+        library: &[Wavetable],
+        oscillators: &Oscillators,
+        which: usize,
         accent: Color32,
     ) {
+        let position = oscillators.get(which).map_or(0.0, |o| o.position);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         if response.clicked() {
             self.flat = !self.flat;
@@ -39,7 +43,7 @@ impl WaveView {
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 4.0, theme::WELL);
         let mut cycle = [0.0; CYCLE_POINTS];
-        table.draw_cycle(position, &mut cycle);
+        draw_oscillator(library, oscillators, which, position, &mut cycle);
         if self.flat {
             let area = rect.shrink2(vec2(8.0, 12.0));
             let zero = area.center().y;
@@ -48,7 +52,12 @@ impl WaveView {
             painter.add(fill(&points, zero, theme::faded(accent, 0.25)));
             painter.add(Shape::line(points, Stroke::new(2.0_f32, accent)));
         } else {
-            for (i, frame) in self.frames(index, table).iter().enumerate().rev() {
+            for (i, frame) in self
+                .frames(library, oscillators, which)
+                .iter()
+                .enumerate()
+                .rev()
+            {
                 let depth = i as f32 / (STACK_FRAMES - 1) as f32;
                 let color = theme::faded(accent, 0.35 - 0.2 * depth);
                 let points = curve(frame, layer(rect, depth));
@@ -67,17 +76,23 @@ impl WaveView {
         response.on_hover_text("Click to switch between 2D and 3D");
     }
 
-    /// The frames of the 3D view, computed again only when the table changes.
-    fn frames(&mut self, index: usize, table: &Wavetable) -> &[Vec<f32>] {
-        if self.stack.as_ref().is_none_or(|(i, _)| *i != index) {
+    /// The frames of the 3D view, computed again only when the settings change.
+    fn frames(
+        &mut self,
+        library: &[Wavetable],
+        oscillators: &Oscillators,
+        which: usize,
+    ) -> &[Vec<f32>] {
+        if self.stack.as_ref().is_none_or(|(o, _)| o != oscillators) {
             let frames = (0..STACK_FRAMES)
                 .map(|i| {
                     let mut frame = vec![0.0; STACK_POINTS];
-                    table.draw_cycle(i as f32 / (STACK_FRAMES - 1) as f32, &mut frame);
+                    let position = i as f32 / (STACK_FRAMES - 1) as f32;
+                    draw_oscillator(library, oscillators, which, position, &mut frame);
                     frame
                 })
                 .collect();
-            self.stack = Some((index, frames));
+            self.stack = Some((*oscillators, frames));
         }
         self.stack.as_ref().map_or(&[], |(_, frames)| frames)
     }

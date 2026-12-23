@@ -10,6 +10,8 @@ fn oscillator() -> OscillatorSettings {
         enabled: true,
         table: 0,
         position: 2.0 / 3.0, // saw: the richest basic shape
+        warp: WarpMode::Off,
+        warp_amount: 0.0,
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
@@ -32,6 +34,17 @@ fn patch() -> Patch {
                 ..oscillator()
             },
         ],
+        sub: SubSettings {
+            enabled: false,
+            shape: 0,
+            octave: 0,
+            level: 1.0,
+        },
+        noise: NoiseSettings {
+            enabled: false,
+            kind: 0,
+            level: 1.0,
+        },
         amp_envelope: EnvelopeSettings {
             attack: 0.001,
             decay: 0.1,
@@ -83,8 +96,8 @@ fn spectrum(samples: &[f32]) -> Vec<f32> {
 }
 
 /// Loudest partial that is not a harmonic of `note`, in dB below the loudest one.
-fn worst_alias_db(note: u8) -> f32 {
-    let mut e = engine(patch());
+fn worst_alias_db(patch: Patch, note: u8) -> f32 {
+    let mut e = engine(patch);
     e.note_on(note, 1.0);
     render(&mut e, 4_800);
     let (l, _) = render(&mut e, 1 << 15);
@@ -97,7 +110,9 @@ fn worst_alias_db(note: u8) -> f32 {
         .skip(8)
         .filter(|(i, _)| {
             let harmonic = *i as f32 * per_bin / hz(note);
-            (harmonic - harmonic.round()).abs() * hz(note) > 6.0 * per_bin
+            // What folds back between 20 and 24 kHz is not heard.
+            *i as f32 * per_bin < 20_000.0
+                && (harmonic - harmonic.round()).abs() * hz(note) > 6.0 * per_bin
         })
         .fold(0.0_f32, |p, (_, b)| p.max(*b));
     20.0 * (worst / loudest).log10()
@@ -106,9 +121,82 @@ fn worst_alias_db(note: u8) -> f32 {
 #[test]
 fn no_note_of_a_saw_has_audible_aliasing() {
     for note in (21..=127).step_by(5) {
-        let db = worst_alias_db(note);
+        let db = worst_alias_db(patch(), note);
         assert!(db < -78.0, "note {note}: alias at {db:.1} dB");
     }
+}
+
+/// A saw with a warp mode.
+fn warped(mode: usize, amount: f32) -> Patch {
+    let mut p = patch();
+    p.oscillators[0].warp = WarpMode::from_index(mode);
+    p.oscillators[0].warp_amount = amount;
+    p
+}
+
+#[test]
+fn no_warp_mode_has_audible_aliasing() {
+    let mut worst = Vec::new();
+    for (mode, name) in WARP_MODES.iter().enumerate().skip(1) {
+        // FM is harmonic only if the pitches of both oscillators are related: here equal.
+        let limit = match *name {
+            "FM" => -60.0,
+            // Narrow pulses have no loud partial that could hide anything.
+            "PWM" | "Sync" => -65.0,
+            _ => -72.0,
+        };
+        for amount in [0.0, 0.35, 1.0] {
+            for note in [28, 45, 60, 77, 96, 111] {
+                for modulator in [0.0, 2.0 / 3.0] {
+                    let mut p = warped(mode, amount);
+                    p.oscillators[1].position = modulator;
+                    let db = worst_alias_db(p, note);
+                    if db > limit {
+                        worst.push(format!(
+                            "{name} {amount} {note} mod {modulator:.1}: {db:.1}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(worst.is_empty(), "{worst:#?}");
+}
+
+#[test]
+fn an_fm_modulator_far_above_the_note_has_no_audible_aliasing() {
+    for (octave, semitones) in [(1, 0), (2, 0), (3, 0), (4, 0), (4, 12)] {
+        for note in [60, 72, 84, 93, 100, 102, 108, 114] {
+            let mut p = warped(7, 1.0);
+            // Sines, so that the loudest wrong tones are not hidden.
+            p.oscillators[0].position = 0.0;
+            p.oscillators[1].position = 0.0;
+            p.oscillators[1].octave = octave;
+            p.oscillators[1].semitones = semitones;
+            let db = worst_alias_db(p, note);
+            assert!(db < -60.0, "note {note}, +{octave}/{semitones}: {db:.1} dB");
+        }
+    }
+}
+
+#[test]
+fn fm_keeps_the_treble_with_few_and_wide_unison_voices() {
+    let treble = |mode: usize| {
+        let mut p = warped(mode, 0.0);
+        p.oscillators[0].unison = 2;
+        p.oscillators[0].detune_cents = 100.0;
+        let mut e = engine(p);
+        e.note_on(60, 1.0);
+        render(&mut e, 9_600);
+        let bins = spectrum(&render(&mut e, 1 << 14).0);
+        let bin = |hz: f32| (hz / RATE * (1 << 14) as f32) as usize;
+        bins[bin(13_500.0)..bin(18_000.0)]
+            .iter()
+            .map(|b| b * b)
+            .sum::<f32>()
+    };
+    let (plain, fm) = (treble(0), treble(7));
+    assert!((fm / plain - 1.0).abs() < 0.1, "{plain} {fm}");
 }
 
 #[test]
@@ -205,7 +293,11 @@ fn a_note_that_arrives_twice_at_once_sounds_like_one() {
 #[test]
 fn the_block_size_of_the_host_does_not_change_the_sound() {
     let play = |size: usize| {
-        let mut e = engine(patch());
+        let mut p = warped(7, 0.4);
+        p.oscillators[1].enabled = true;
+        p.oscillators[1].warp = WarpMode::Sync;
+        p.oscillators[1].warp_amount = 0.3;
+        let mut e = engine(p);
         e.note_on(50, 1.0);
         let mut out = Vec::new();
         while out.len() < 9_600 {
@@ -262,7 +354,127 @@ fn changing_settings_while_a_note_plays_does_not_click() {
         "second oscillator",
         change(|p| p.oscillators[1].enabled = true),
     );
+    assert_no_click("sub on", change(|p| p.sub.enabled = true));
     assert_no_click("table", change(|p| p.oscillators[0].table = 2));
+}
+
+#[test]
+fn warp_changes_and_modes_do_not_click() {
+    for mode in 1..WARP_MODES.len() {
+        let mode = WarpMode::from_index(mode);
+        // A sine stays free of steps in these modes; PWM and Sync have edges of their own.
+        if matches!(mode, WarpMode::Pwm | WarpMode::Sync) {
+            continue;
+        }
+        let set = move |amount: f32| {
+            move |e: &mut Engine| {
+                let mut p = smooth_patch();
+                p.oscillators[0].warp = mode;
+                p.oscillators[0].warp_amount = amount;
+                e.set_patch(p);
+            }
+        };
+        assert_no_click(&format!("{mode:?} on"), set(0.5));
+        assert_no_click(&format!("{mode:?} at zero"), set(0.0));
+    }
+}
+
+#[test]
+fn a_warp_without_amount_sounds_like_no_warp() {
+    let play = |mode: usize| {
+        let mut e = engine(warped(mode, 0.0));
+        e.note_on(50, 1.0);
+        render(&mut e, 9_600);
+        spectrum(&render(&mut e, 1 << 14).0)
+    };
+    let plain = play(0);
+    let loudest = plain.iter().fold(0.0_f32, |p, b| p.max(*b));
+    let audible = (18_000.0 / RATE * (1 << 14) as f32) as usize;
+    for (mode, name) in WARP_MODES.iter().enumerate().skip(1) {
+        let worst = plain
+            .iter()
+            .zip(play(mode))
+            .take(audible)
+            .fold(0.0_f32, |p, (a, b)| p.max((a - b).abs()));
+        assert!(worst < 0.01 * loudest, "{name}: {}", worst / loudest);
+    }
+}
+
+#[test]
+fn fm_needs_only_the_wave_of_the_other_oscillator_not_its_sound() {
+    let play = |amount: f32, on: bool| {
+        let mut p = warped(7, amount);
+        p.oscillators[1].enabled = on;
+        p.oscillators[1].level = 0.0;
+        let mut e = engine(p);
+        e.note_on(50, 1.0);
+        render(&mut e, 4_800).0
+    };
+    assert_ne!(play(0.0, false), play(0.5, false));
+    assert_eq!(play(0.5, true), play(0.5, false));
+}
+
+/// Only the sub oscillator or only the noise.
+fn without_oscillators() -> Patch {
+    let mut p = patch();
+    p.oscillators[0].enabled = false;
+    p
+}
+
+#[test]
+fn the_sub_oscillator_plays_its_shapes_in_its_octave() {
+    for (shape, name) in SUB_SHAPES.iter().enumerate() {
+        let mut p = without_oscillators();
+        p.sub.enabled = true;
+        p.sub.shape = shape;
+        p.sub.octave = -1;
+        let mut e = engine(p);
+        e.note_on(69, 1.0);
+        let sub = render(&mut e, 4_800);
+
+        let mut p = patch();
+        p.oscillators[0].position = shape as f32 / 3.0;
+        let mut e = engine(p);
+        e.note_on(57, 1.0);
+        assert!(peak(&sub.0) > 0.1);
+        let worst = sub
+            .0
+            .iter()
+            .zip(render(&mut e, 4_800).0)
+            .fold(0.0_f32, |p, (a, b)| p.max((a - b).abs()));
+        assert!(worst < 1.0e-3, "{name}: {worst}");
+    }
+}
+
+#[test]
+fn noise_follows_the_envelope_and_differs_between_sides_and_notes() {
+    let mut p = without_oscillators();
+    p.noise.enabled = true;
+    for kind in 0..NOISE_KINDS.len() {
+        p.noise.kind = kind;
+        let mut e = engine(p);
+        e.note_on(60, 1.0);
+        let (l, r) = render(&mut e, 4_800);
+        assert!(peak(&l) > 0.1 && l != r);
+        e.note_off(60);
+        render(&mut e, 9_600);
+        assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
+        e.note_on(60, 1.0);
+        assert_ne!(render(&mut e, 4_800).0, l);
+    }
+}
+
+#[test]
+fn switching_the_noise_off_silences_it() {
+    let mut p = without_oscillators();
+    p.noise.enabled = true;
+    let mut e = engine(p);
+    e.note_on(60, 1.0);
+    assert!(peak(&render(&mut e, 4_800).0) > 0.1);
+    p.noise.enabled = false;
+    e.set_patch(p);
+    render(&mut e, 9_600);
+    assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
 }
 
 #[test]

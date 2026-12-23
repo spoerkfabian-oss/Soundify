@@ -1,4 +1,4 @@
-//! The main screen: header, both oscillators, envelope and keyboard.
+//! The main screen: header, all sound sources, envelope and keyboard.
 
 use egui::{vec2, Color32, Frame, Margin, RichText, Ui, Vec2};
 use soundify_dsp::Wavetable;
@@ -14,24 +14,29 @@ use crate::wave_view::WaveView;
 /// Size the screen is made for, in points.
 pub const EDITOR_SIZE: Vec2 = vec2(920.0, 668.0);
 
-const WAVE_HEIGHT: f32 = 150.0;
+const WAVE_HEIGHT: f32 = 128.0;
+const ENVELOPE_VIEW: Vec2 = vec2(205.0, 70.0);
 const KEYBOARD_HEIGHT: f32 = 72.0;
 const KNOB_ROWS: [&[OscParam]; 2] = [
     &[
         OscParam::Position,
+        OscParam::Warp,
+        OscParam::WarpAmount,
+        OscParam::Octave,
+        OscParam::Semitones,
+        OscParam::Fine,
+    ],
+    &[
         OscParam::Unison,
         OscParam::Detune,
         OscParam::Blend,
         OscParam::Width,
-    ],
-    &[
-        OscParam::Octave,
-        OscParam::Semitones,
-        OscParam::Fine,
         OscParam::Pan,
         OscParam::Level,
     ],
 ];
+const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
+const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
 const ENVELOPE: [ParamId; 4] = [
     ParamId::AMP_ATTACK,
     ParamId::AMP_DECAY,
@@ -80,7 +85,19 @@ impl Editor {
             oscillator(left, a, params, library, Oscillator::A);
             oscillator(right, b, params, library, Oscillator::B);
         });
-        envelope(ui, params);
+        ui.horizontal_top(|ui| {
+            small_source(
+                ui,
+                params,
+                "SUB",
+                theme::ACCENT_SUB,
+                ParamId::SUB_ENABLED,
+                &SUB,
+            );
+            let accent = theme::ACCENT_NOISE;
+            small_source(ui, params, "NOISE", accent, ParamId::NOISE_ENABLED, &NOISE);
+            envelope(ui, params);
+        });
         let size = vec2(ui.available_width(), KEYBOARD_HEIGHT);
         let (held, pressed) = self.keyboard.show(ui, size);
         shared.set_keys(held, pressed);
@@ -130,15 +147,19 @@ impl Editor {
     }
 }
 
-fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+fn panel() -> Frame {
     Frame::new()
         .fill(theme::PANEL)
         .corner_radius(6.0)
         .inner_margin(Margin::same(10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            content(ui);
-        });
+}
+
+/// A panel over the whole available width.
+fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    panel().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        content(ui);
+    });
 }
 
 fn title(ui: &mut Ui, text: &str, color: Color32) {
@@ -168,24 +189,15 @@ fn oscillator(
         let table_id = id(OscParam::Table);
         let table = table_id.spec().curve.value(params.get(table_id)) as usize;
         ui.horizontal(|ui| {
-            let mut now_on = on;
-            if ui
-                .checkbox(&mut now_on, "")
-                .on_hover_text("Switch this oscillator on or off")
-                .changed()
-            {
-                params.change(id(OscParam::Enabled), if now_on { 1.0 } else { 0.0 });
-            }
+            switch(ui, params, id(OscParam::Enabled));
             title(ui, name, accent);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 choose_table(ui, params, library, table_id, table);
             });
         });
-        if let Some(t) = library.get(table) {
-            let position = params.get(id(OscParam::Position));
-            let size = vec2(ui.available_width(), WAVE_HEIGHT);
-            wave.show(ui, size, table, t, position, accent);
-        }
+        let size = vec2(ui.available_width(), WAVE_HEIGHT);
+        let oscillators = patch(|id| params.get(id)).oscillators;
+        wave.show(ui, size, library, &oscillators, which as usize, accent);
         for row in KNOB_ROWS {
             ui.columns(row.len(), |columns| {
                 for (column, param) in columns.iter_mut().zip(row) {
@@ -193,6 +205,41 @@ fn oscillator(
                 }
             });
         }
+    });
+}
+
+/// Checkbox that switches a sound source on or off.
+fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
+    let mut on = params.get(id) >= 0.5;
+    let response = ui.checkbox(&mut on, "");
+    if response.on_hover_text("Switch on or off").changed() {
+        params.change(id, if on { 1.0 } else { 0.0 });
+    }
+}
+
+/// A sound source that needs only a switch and a few knobs.
+fn small_source(
+    ui: &mut Ui,
+    params: &dyn ParamAccess,
+    name: &str,
+    accent: Color32,
+    enabled: ParamId,
+    knobs: &[ParamId],
+) {
+    let on = params.get(enabled) >= 0.5;
+    let accent = if on { accent } else { theme::TEXT_DIM };
+    panel().show(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                switch(ui, params, enabled);
+                title(ui, name, accent);
+            });
+            ui.horizontal(|ui| {
+                for id in knobs {
+                    knob(ui, params, *id, accent);
+                }
+            });
+        });
     });
 }
 
@@ -219,17 +266,19 @@ fn choose_table(
 
 fn envelope(ui: &mut Ui, params: &dyn ParamAccess) {
     section(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                // As high as the titles with a switch next to them.
+                ui.set_min_height(ui.spacing().interact_size.y);
                 title(ui, "AMP ENVELOPE", theme::ACCENT_ENV);
-                let settings = patch(|id| params.get(id)).amp_envelope;
-                envelope_view(ui, vec2(360.0, 54.0), &settings, theme::ACCENT_ENV);
             });
-            ui.add_space(24.0);
-            for id in ENVELOPE {
-                knob(ui, params, id, theme::ACCENT_ENV);
-                ui.add_space(12.0);
-            }
+            ui.horizontal(|ui| {
+                let settings = patch(|id| params.get(id)).amp_envelope;
+                envelope_view(ui, ENVELOPE_VIEW, &settings, theme::ACCENT_ENV);
+                for id in ENVELOPE {
+                    knob(ui, params, id, theme::ACCENT_ENV);
+                }
+            });
         });
     });
 }

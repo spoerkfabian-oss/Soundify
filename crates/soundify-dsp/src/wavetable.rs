@@ -5,8 +5,10 @@
 //! the richest level whose harmonics all stay below half the sample rate, so high notes do
 //! not alias.
 
+use std::sync::Arc;
+
 use realfft::num_complex::Complex32;
-use realfft::RealFftPlanner;
+use realfft::{ComplexToReal, RealFftPlanner};
 
 /// Harmonics of the richest level. Enough for all audible harmonics down to 23 Hz at 48 kHz.
 const MAX_HARMONICS: usize = 1024;
@@ -27,8 +29,20 @@ struct Level {
     harmonics: usize,
     /// Frame length is `1 << len_bits`.
     len_bits: u32,
-    /// All frames one after the other.
+    /// All frames one after the other, each with guards: its last sample again in front of
+    /// it and its first two behind it. So reading needs no wrap-around.
     samples: Vec<f32>,
+    /// Largest change per cycle of every frame, and of all of them.
+    steepness: Vec<f32>,
+    steepest: f32,
+}
+
+impl Level {
+    fn frame(&self, index: usize) -> &[f32] {
+        let len = 1 << self.len_bits;
+        let start = index * stride(len) + GUARD_BEFORE;
+        self.samples.get(start..start + len).unwrap_or(&[])
+    }
 }
 
 /// A named row of waveforms, ready for playback at any pitch.
@@ -47,44 +61,49 @@ impl Wavetable {
     pub fn from_spectra(name: &str, frames: &[Spectrum]) -> Self {
         let silent = [Spectrum::new()];
         let frames = if frames.is_empty() { &silent } else { frames };
-        let mut planner = RealFftPlanner::<f32>::new();
-        let mut gains: Vec<f32> = Vec::new();
-        let mut levels = Vec::new();
-        for harmonics in level_harmonics() {
-            let len = (harmonics * OVERSAMPLING)
-                .next_power_of_two()
-                .clamp(MIN_LEVEL_LEN, MAX_LEVEL_LEN);
-            let ifft = planner.plan_fft_inverse(len);
-            let mut bins = ifft.make_input_vec();
-            let mut cycle = ifft.make_output_vec();
-            let mut samples = Vec::with_capacity(len * frames.len());
-            for (i, frame) in frames.iter().enumerate() {
-                bins.fill(Complex32::default());
-                for (bin, &(sine, cosine)) in
-                    bins.iter_mut().skip(1).zip(frame.iter()).take(harmonics)
-                {
-                    *bin = Complex32::new(cosine * 0.5, -sine * 0.5);
-                }
-                ifft.process(&mut bins, &mut cycle)
-                    .expect("the buffers were made for this transform");
-                // All levels of a frame share the gain of the richest one, or the volume
-                // would change with the pitch.
-                if gains.len() == i {
-                    let peak = cycle.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
-                    gains.push(if peak > 1.0e-6 { 1.0 / peak } else { 0.0 });
-                }
-                let gain = gains[i];
-                samples.extend(cycle.iter().map(|s| s * gain));
-            }
-            levels.push(Level {
-                harmonics,
-                len_bits: len.trailing_zeros(),
-                samples,
-            });
+        let mut table = Self::silent(name, frames.len());
+        let mut writer = LevelWriter::new();
+        for (i, frame) in frames.iter().enumerate() {
+            let mut bins: Vec<Complex32> = std::iter::once(Complex32::default())
+                .chain(
+                    frame
+                        .iter()
+                        .map(|&(sine, cosine)| Complex32::new(cosine * 0.5, -sine * 0.5)),
+                )
+                .collect();
+            writer.write(&bins, &mut table, i);
+            // All levels of a frame share the gain of the richest one, or the volume would
+            // change with the pitch.
+            let peak = table.levels[0]
+                .frame(i)
+                .iter()
+                .fold(0.0_f32, |p, s| p.max(s.abs()));
+            let gain = if peak > 1.0e-6 { 1.0 / peak } else { 0.0 };
+            bins.iter_mut().for_each(|b| *b *= gain);
+            writer.write(&bins, &mut table, i);
         }
+        table
+    }
+
+    /// A table of silent frames, to be filled by a [`LevelWriter`].
+    pub(crate) fn silent(name: &str, frame_count: usize) -> Self {
+        let frame_count = frame_count.max(1);
+        let levels = level_harmonics()
+            .into_iter()
+            .map(|harmonics| {
+                let len = level_len(harmonics);
+                Level {
+                    harmonics,
+                    len_bits: len.trailing_zeros(),
+                    samples: vec![0.0; stride(len) * frame_count],
+                    steepness: vec![0.0; frame_count],
+                    steepest: 0.0,
+                }
+            })
+            .collect();
         Self {
             name: name.to_owned(),
-            frame_count: frames.len(),
+            frame_count,
             levels,
         }
     }
@@ -129,9 +148,38 @@ impl Wavetable {
     /// note that advances `cycles_per_sample`.
     #[inline]
     pub(crate) fn view(&self, cycles_per_sample: f32) -> TableView<'_> {
-        let fits = |l: &&Level| l.harmonics as f32 * cycles_per_sample < 0.5;
-        let level = self.levels.iter().find(fits).or(self.levels.last());
-        match level {
+        self.view_level(self.level(cycles_per_sample))
+    }
+
+    /// Number of the level that [`Wavetable::view`] picks.
+    #[inline]
+    pub(crate) fn level(&self, cycles_per_sample: f32) -> usize {
+        self.first_level(|l| l.harmonics as f32 * cycles_per_sample < 0.5)
+    }
+
+    /// Number of the richest level that does not alias at this pitch and changes by at most
+    /// `fastest` per sample.
+    pub(crate) fn level_for_speed(&self, cycles_per_sample: f32, fastest: f32) -> usize {
+        self.first_level(|l| {
+            l.harmonics as f32 * cycles_per_sample < 0.5
+                && l.steepest * cycles_per_sample <= fastest
+        })
+    }
+
+    fn first_level(&self, fits: impl Fn(&Level) -> bool) -> usize {
+        let last = self.levels.len().saturating_sub(1);
+        self.levels.iter().position(fits).unwrap_or(last)
+    }
+
+    /// Largest change per cycle in a level.
+    pub(crate) fn steepness(&self, level: usize) -> f32 {
+        self.levels.get(level).map_or(0.0, |l| l.steepest)
+    }
+
+    /// A level by its number.
+    #[inline]
+    pub(crate) fn view_level(&self, level: usize) -> TableView<'_> {
+        match self.levels.get(level) {
             Some(l) => TableView {
                 samples: &l.samples,
                 len_bits: l.len_bits,
@@ -140,7 +188,7 @@ impl Wavetable {
             // Tables always have levels; an empty view reads as silence.
             None => TableView {
                 samples: &[],
-                len_bits: 0,
+                len_bits: 1,
                 last_frame: 0,
             },
         }
@@ -155,6 +203,86 @@ impl Wavetable {
             *o = view.read(phase, view.frame_position(position));
         }
     }
+}
+
+/// Writes frames into tables. Creating it allocates; writing is real-time safe.
+#[derive(Clone)]
+pub(crate) struct LevelWriter {
+    /// One transform per level.
+    transforms: Vec<Arc<dyn ComplexToReal<f32>>>,
+    bins: Vec<Complex32>,
+    scratch: Vec<Complex32>,
+}
+
+impl LevelWriter {
+    pub fn new() -> Self {
+        let mut planner = RealFftPlanner::<f32>::new();
+        let transforms: Vec<_> = level_harmonics()
+            .into_iter()
+            .map(|h| planner.plan_fft_inverse(level_len(h)))
+            .collect();
+        let scratch = transforms.iter().map(|t| t.get_scratch_len()).max();
+        Self {
+            transforms,
+            bins: vec![Complex32::default(); MAX_LEVEL_LEN / 2 + 1],
+            scratch: vec![Complex32::default(); scratch.unwrap_or(0)],
+        }
+    }
+
+    /// Writes one frame in all levels. Entry `k` of `spectrum` is harmonic `k`; entry 0 (a
+    /// constant offset) and harmonics above the 1024th are left out.
+    pub fn write(&mut self, spectrum: &[Complex32], table: &mut Wavetable, frame: usize) {
+        for (level, transform) in table.levels.iter_mut().zip(&self.transforms) {
+            let len = 1_usize << level.len_bits;
+            let (Some(guarded), Some(steepness)) = (
+                level
+                    .samples
+                    .get_mut(frame * stride(len)..(frame + 1) * stride(len)),
+                level.steepness.get_mut(frame),
+            ) else {
+                return;
+            };
+            let out = &mut guarded[GUARD_BEFORE..GUARD_BEFORE + len];
+            let bins = &mut self.bins[..len / 2 + 1];
+            bins.fill(Complex32::default());
+            let kept = bins.iter_mut().zip(spectrum).skip(1);
+            for (bin, harmonic) in kept.take(level.harmonics) {
+                *bin = *harmonic;
+            }
+            if transform
+                .process_with_scratch(bins, out, &mut self.scratch)
+                .is_err()
+            {
+                // Cannot happen, the buffers were made for this transform.
+                out.fill(0.0);
+            }
+            let wrap = out.first().zip(out.last()).map_or(0.0, |(a, b)| a - b);
+            *steepness = out
+                .windows(2)
+                .fold(wrap.abs(), |p, w| p.max((w[1] - w[0]).abs()))
+                * len as f32;
+            guarded.copy_within(len..len + GUARD_BEFORE, 0);
+            guarded.copy_within(GUARD_BEFORE..GUARD_BEFORE + GUARD_AFTER, GUARD_BEFORE + len);
+            level.steepest = level.steepness.iter().fold(0.0, |p, s| p.max(*s));
+        }
+    }
+}
+
+/// Repeated samples before and after every frame.
+const GUARD_BEFORE: usize = 1;
+const GUARD_AFTER: usize = 2;
+
+/// Distance between the starts of two frames of `len` samples.
+#[inline]
+fn stride(len: usize) -> usize {
+    GUARD_BEFORE + len + GUARD_AFTER
+}
+
+/// Samples per frame of a level.
+fn level_len(harmonics: usize) -> usize {
+    (harmonics * OVERSAMPLING)
+        .next_power_of_two()
+        .clamp(MIN_LEVEL_LEN, MAX_LEVEL_LEN)
 }
 
 /// Harmonic counts of the mip levels, richest first: two levels per octave.
@@ -193,29 +321,21 @@ impl TableView<'_> {
     #[inline]
     pub fn read(&self, phase: u32, frame: f32) -> f32 {
         let len = 1_usize << self.len_bits;
-        let mask = len - 1;
         let index = (phase >> (32 - self.len_bits)) as usize;
         let between = (phase << self.len_bits) as f32 * (1.0 / 4_294_967_296.0);
         let lower = (frame as usize).min(self.last_frame);
         let upper = (lower + 1).min(self.last_frame);
         let morph = frame - lower as f32;
-        let (Some(a), Some(b)) = (
-            self.samples.get(lower * len..(lower + 1) * len),
-            self.samples.get(upper * len..(upper + 1) * len),
-        ) else {
+        // The four samples around the phase lie next to each other, thanks to the guards.
+        let around = |frame: usize| {
+            let start = frame * stride(len) + index;
+            self.samples.get(start..)?.first_chunk::<4>()
+        };
+        let (Some(a), Some(b)) = (around(lower), around(upper)) else {
             return 0.0;
         };
-        // `& mask` keeps every index inside the frame, so these cannot panic.
-        let at = |i: usize| {
-            let i = i & mask;
-            a[i] + (b[i] - a[i]) * morph
-        };
-        let (y0, y1, y2, y3) = (
-            at(index.wrapping_sub(1)),
-            at(index),
-            at(index + 1),
-            at(index + 2),
-        );
+        let at = |i: usize| a[i] + (b[i] - a[i]) * morph;
+        let (y0, y1, y2, y3) = (at(0), at(1), at(2), at(3));
         // Catmull-Rom spline.
         let c1 = 0.5 * (y2 - y0);
         let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;

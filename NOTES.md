@@ -15,9 +15,18 @@
 | 2026-12-23 | Start sound: five-voice saw unison from OSC A | the self-test is musical right after the start |
 | 2026-12-23 | 8 stored samples per harmonic | with 4, false tones were only 54 dB down |
 | 2026-12-23 | The installer puts plugins into the per-user folders under `%LOCALAPPDATA%\Programs\Common` | no administrator rights; Musiton searches there |
+| 2026-12-23 | Phase 2 begins before the listening test of phase 1 | the owner asked to go on; the test needs their Windows computer |
+| 2026-12-23 | Sub and noise have no pan knob | keeps the window size; a sub belongs in the centre. Can be added later |
+| 2026-12-23 | Sub and noise are off in the start sound | the start sound stays as it was |
+| 2026-12-23 | Linux package before its phase (owner) | the owner uses Zorin OS |
+| 2026-12-23 | The Linux package installs plugins for all users under `/usr/lib` | a package must not write into home folders; DAWs search there |
+| 2026-12-23 | Bend, Asym, PWM and Sync are computed as finished cycles, not by oversampling | cleaner and far cheaper with unison; the roadmap had planned 2x and 4x oversampling |
+| 2026-12-23 | FM uses the other oscillator's wave even if that one is off | a modulator often should not be heard itself |
 
 ## Open issues
-- **The repository is private.** Releases cannot be downloaded without signing in, so neither the install command nor the self-update works until the owner makes it public.
+- FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.
+- Switching a table or warp mode fades over a fixed number of samples, not a fixed time. At 192 kHz that is short (0.17 ms); no click was measured at 44.1 and 48 kHz.
+- Musiton opens plugin windows only on Windows (`window::SUPPORTED` in its `musiton-plugin-host`). On Linux it shows sliders instead of Soundify's window. To be solved in Musiton.
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
 - Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
@@ -26,4 +35,5 @@
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
 
 ## Phase log
+- **Phase 2 (in progress).** Sub oscillator, noise and warp modes are built. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
 - **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.

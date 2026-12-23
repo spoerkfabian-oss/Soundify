@@ -4,7 +4,8 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    EnvelopeSettings, OscillatorSettings, Patch, FACTORY_NAMES, MAX_UNISON, OSCILLATOR_COUNT,
+    EnvelopeSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, WarpMode,
+    FACTORY_NAMES, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::value::{Curve, Format};
@@ -28,6 +29,8 @@ pub enum OscParam {
     Enabled,
     Table,
     Position,
+    Warp,
+    WarpAmount,
     Octave,
     Semitones,
     Fine,
@@ -39,10 +42,12 @@ pub enum OscParam {
     Level,
 }
 
-const OSC_PARAMS: [OscParam; 12] = [
+const OSC_PARAMS: [OscParam; 14] = [
     OscParam::Enabled,
     OscParam::Table,
     OscParam::Position,
+    OscParam::Warp,
+    OscParam::WarpAmount,
     OscParam::Octave,
     OscParam::Semitones,
     OscParam::Fine,
@@ -55,6 +60,9 @@ const OSC_PARAMS: [OscParam; 12] = [
 ];
 
 const AFTER_OSCILLATORS: usize = OSCILLATOR_COUNT * OSC_PARAMS.len();
+
+/// The sub oscillator has 4 parameters, the noise source 3.
+const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
 
 /// Everything there is to know about a parameter except its current value.
 #[derive(Debug, Clone, PartialEq)]
@@ -93,6 +101,83 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     let mut specs = Vec::with_capacity(ParamId::COUNT);
     specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::A, p)));
     specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::B, p)));
+    let last = |names: &[&str]| names.len() as i32 - 1;
+    let steps = |min, max| Curve::Steps { min, max };
+    for (key, name, label, group, curve, format, default) in [
+        (
+            "sub_enabled",
+            "Sub On",
+            "ON",
+            SUB,
+            steps(0, 1),
+            Format::Switch,
+            0.0,
+        ),
+        (
+            "sub_shape",
+            "Sub Shape",
+            "SHAPE",
+            SUB,
+            steps(0, last(&SUB_SHAPES)),
+            Format::Choice(&SUB_SHAPES),
+            0.0,
+        ),
+        (
+            "sub_octave",
+            "Sub Octave",
+            "OCT",
+            SUB,
+            steps(-4, 4),
+            Format::Octaves,
+            -1.0,
+        ),
+        (
+            "sub_level",
+            "Sub Level",
+            "LEVEL",
+            SUB,
+            LEVEL,
+            Format::Decibels,
+            0.75,
+        ),
+        (
+            "noise_enabled",
+            "Noise On",
+            "ON",
+            NOISE,
+            steps(0, 1),
+            Format::Switch,
+            0.0,
+        ),
+        (
+            "noise_kind",
+            "Noise Type",
+            "TYPE",
+            NOISE,
+            steps(0, last(&NOISE_KINDS)),
+            Format::Choice(&NOISE_KINDS),
+            0.0,
+        ),
+        (
+            "noise_level",
+            "Noise Level",
+            "LEVEL",
+            NOISE,
+            LEVEL,
+            Format::Decibels,
+            0.25,
+        ),
+    ] {
+        specs.push(spec(
+            key.into(),
+            name.into(),
+            label,
+            group,
+            curve,
+            format,
+            default,
+        ));
+    }
     let time = |max| Curve::Power { max, exponent: 3.0 };
     for (key, label, curve, format, default) in [
         ("amp_attack", "ATTACK", time(10.0), Format::Seconds, 0.003),
@@ -127,6 +212,9 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     ));
     specs
 });
+
+const SUB: &str = "Sub";
+const NOISE: &str = "Noise";
 
 /// Gain knobs: most of the way is spent on the loud, useful part.
 const LEVEL: Curve = Curve::Power {
@@ -174,7 +262,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
                 "Wavetable",
                 "TABLE",
                 steps(0, last_table),
-                Format::Table,
+                Format::Choice(&FACTORY_NAMES),
                 default,
             )
         }
@@ -185,6 +273,22 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
             linear(0.0, 1.0),
             Format::Percent,
             if is_a { 2.0 / 3.0 } else { 0.0 },
+        ),
+        OscParam::Warp => (
+            "warp",
+            "Warp Mode",
+            "WARP",
+            steps(0, WARP_MODES.len() as i32 - 1),
+            Format::Choice(&WARP_MODES),
+            0.0,
+        ),
+        OscParam::WarpAmount => (
+            "warp_amount",
+            "Warp Amount",
+            "AMOUNT",
+            linear(0.0, 1.0),
+            Format::Percent,
+            0.0,
         ),
         OscParam::Octave => (
             "octave",
@@ -262,17 +366,31 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_OSCILLATORS + 5;
+    pub const COUNT: usize = AFTER_SOURCES + 5;
+    /// Sub oscillator on or off.
+    pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
+    /// Waveform of the sub oscillator.
+    pub const SUB_SHAPE: Self = Self(AFTER_OSCILLATORS + 1);
+    /// Octave of the sub oscillator.
+    pub const SUB_OCTAVE: Self = Self(AFTER_OSCILLATORS + 2);
+    /// Level of the sub oscillator.
+    pub const SUB_LEVEL: Self = Self(AFTER_OSCILLATORS + 3);
+    /// Noise on or off.
+    pub const NOISE_ENABLED: Self = Self(AFTER_OSCILLATORS + 4);
+    /// Kind of noise.
+    pub const NOISE_KIND: Self = Self(AFTER_OSCILLATORS + 5);
+    /// Level of the noise.
+    pub const NOISE_LEVEL: Self = Self(AFTER_OSCILLATORS + 6);
     /// Attack time of the volume envelope.
-    pub const AMP_ATTACK: Self = Self(AFTER_OSCILLATORS);
+    pub const AMP_ATTACK: Self = Self(AFTER_SOURCES);
     /// Decay time of the volume envelope.
-    pub const AMP_DECAY: Self = Self(AFTER_OSCILLATORS + 1);
+    pub const AMP_DECAY: Self = Self(AFTER_SOURCES + 1);
     /// Sustain level of the volume envelope.
-    pub const AMP_SUSTAIN: Self = Self(AFTER_OSCILLATORS + 2);
+    pub const AMP_SUSTAIN: Self = Self(AFTER_SOURCES + 2);
     /// Release time of the volume envelope.
-    pub const AMP_RELEASE: Self = Self(AFTER_OSCILLATORS + 3);
+    pub const AMP_RELEASE: Self = Self(AFTER_SOURCES + 3);
     /// Output volume.
-    pub const MASTER: Self = Self(AFTER_OSCILLATORS + 4);
+    pub const MASTER: Self = Self(AFTER_SOURCES + 4);
 
     /// A parameter of an oscillator.
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
@@ -312,6 +430,8 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             enabled: value(OscParam::Enabled) >= 0.5,
             table: value(OscParam::Table) as usize,
             position: value(OscParam::Position),
+            warp: WarpMode::from_index(value(OscParam::Warp) as usize),
+            warp_amount: value(OscParam::WarpAmount),
             octave: value(OscParam::Octave) as i32,
             semitones: value(OscParam::Semitones) as i32,
             fine_cents: value(OscParam::Fine),
@@ -325,6 +445,17 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
     };
     Patch {
         oscillators: [oscillator(Oscillator::A), oscillator(Oscillator::B)],
+        sub: SubSettings {
+            enabled: value(ParamId::SUB_ENABLED) >= 0.5,
+            shape: value(ParamId::SUB_SHAPE) as usize,
+            octave: value(ParamId::SUB_OCTAVE) as i32,
+            level: value(ParamId::SUB_LEVEL),
+        },
+        noise: NoiseSettings {
+            enabled: value(ParamId::NOISE_ENABLED) >= 0.5,
+            kind: value(ParamId::NOISE_KIND) as usize,
+            level: value(ParamId::NOISE_LEVEL),
+        },
         amp_envelope: EnvelopeSettings {
             attack: value(ParamId::AMP_ATTACK),
             decay: value(ParamId::AMP_DECAY),
@@ -358,6 +489,13 @@ mod tests {
             key(ParamId::osc(Oscillator::B, OscParam::Level)),
             "osc_b_level"
         );
+        assert_eq!(key(ParamId::SUB_ENABLED), "sub_enabled");
+        assert_eq!(key(ParamId::SUB_SHAPE), "sub_shape");
+        assert_eq!(key(ParamId::SUB_OCTAVE), "sub_octave");
+        assert_eq!(key(ParamId::SUB_LEVEL), "sub_level");
+        assert_eq!(key(ParamId::NOISE_ENABLED), "noise_enabled");
+        assert_eq!(key(ParamId::NOISE_KIND), "noise_kind");
+        assert_eq!(key(ParamId::NOISE_LEVEL), "noise_level");
         assert_eq!(key(ParamId::AMP_ATTACK), "amp_attack");
         assert_eq!(key(ParamId::AMP_RELEASE), "amp_release");
         assert_eq!(key(ParamId::MASTER), "master");

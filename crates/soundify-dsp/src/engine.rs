@@ -3,11 +3,15 @@
 use std::sync::Arc;
 
 use crate::envelope::EnvelopeRates;
-use crate::oscillator::OscillatorControl;
+use crate::fm::Ramp;
+use crate::halfband::Halfband;
+use crate::noise::NoiseControl;
+use crate::oscillator::{OscillatorControl, Source, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::voice::{Voice, VoiceBlock};
+use crate::warp::WarpedCycle;
 use crate::wavetable::Wavetable;
 use crate::CONTROL_BLOCK;
 
@@ -25,6 +29,12 @@ pub struct Engine {
     patch: Patch,
     voices: [Voice; MAX_VOICES],
     controls: [OscillatorControl; OSCILLATOR_COUNT],
+    warped: [WarpedCycle; OSCILLATOR_COUNT],
+    /// The oscillator that may compute a new warped cycle in this block.
+    turn: usize,
+    halfband: Halfband,
+    sub: OscillatorControl,
+    noise: NoiseControl,
     master: Smoother,
     last_master: f32,
     notes_started: u64,
@@ -41,6 +51,11 @@ impl Engine {
             patch,
             voices: Default::default(),
             controls: Default::default(),
+            warped: std::array::from_fn(|_| WarpedCycle::new()),
+            turn: 0,
+            halfband: Halfband::new(),
+            sub: Default::default(),
+            noise: Default::default(),
             master: Smoother::default(),
             last_master: 0.0,
             notes_started: 0,
@@ -151,19 +166,38 @@ impl Engine {
     fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
         let len = left.len().min(right.len()).min(CONTROL_BLOCK);
         // Nothing sounds: new settings can apply at once, without a glide.
+        if self.voices.iter().all(|v| !v.is_active()) {
+            // No warp has to be computed, and the next note starts with the settings of then.
+            self.last_master = self.master.snap(self.patch.master_gain * HEADROOM);
+            return;
+        }
         let silent = self.voices.iter().all(|v| !v.is_active() || v.is_fresh());
         let coefficient = if silent {
             1.0
         } else {
             block_coefficient(len, self.sample_rate)
         };
-        let [a, b] = &mut self.controls;
-        let [settings_a, settings_b] = &self.patch.oscillators;
+        let settings = &self.patch.oscillators;
+        let (library, rate) = (&self.library, self.sample_rate);
+        // The oscillators take turns with new warped cycles, so that never both fall into the
+        // same block.
+        self.turn = 1 - self.turn.min(1);
+        let turn = self.turn;
+        let mut next = |i: usize| {
+            let s = &settings[i];
+            let warped = self.warped[i].advance(library, s, len, rate, silent, i == turn);
+            let source = Source::of(i, settings);
+            self.controls[i].next_block(&settings[i], source, warped, coefficient)
+        };
         let block = VoiceBlock {
-            oscillators: [
-                a.next_block(settings_a, coefficient),
-                b.next_block(settings_b, coefficient),
-            ],
+            oscillators: [next(0), next(1)],
+            sub: self.sub.next_block(
+                &self.patch.sub.as_oscillator(),
+                Source::table(0),
+                Ramp::default(),
+                coefficient,
+            ),
+            noise: self.noise.next_block(&self.patch.noise, coefficient),
             envelope: EnvelopeRates::new(&self.patch.amp_envelope, self.sample_rate),
         };
         let target = self.patch.master_gain * HEADROOM;
@@ -185,8 +219,13 @@ impl Engine {
             *state ^= *state << 5;
             *state
         };
+        let waves = Waves {
+            library: &self.library,
+            warped: &self.warped,
+            halfband: &self.halfband,
+        };
         for voice in &mut self.voices {
-            voice.render(&block, &self.library, &mut random, len, &mut mix);
+            voice.render(&block, &waves, &mut random, len, &mut mix);
         }
         let [mix_left, mix_right] = &mix;
         for (((l, r), ml), mr) in left.iter_mut().zip(right).zip(mix_left).zip(mix_right) {

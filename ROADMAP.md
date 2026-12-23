@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows.
+Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 has begun.**
 
 Each phase ends with something that can be heard or clicked, and with `cargo xtask check` green.
 
@@ -16,9 +16,10 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [ ] **Accepted when**: the app plays on the owner's Windows computer without dropouts, and the plugin plays in Musiton with its window open
 
 ## Phase 2 — Full sound sources
-- [ ] Warp modes Bend +/-, Asym, PWM, Sync, FM from the other oscillator, shown in the waveform display. *Design:* warps change the phase before the table is read; the oscillator runs at 2x (Sync and FM 4x) and picks its table version by the steepest phase speed
-- [ ] Sub oscillator: sine, triangle, saw, square
-- [ ] Noise oscillator: white, pink, and samples for attacks and textures
+- [x] Warp modes Bend +/-, Asym +/-, PWM, Sync, FM from the other oscillator, shown in the waveform display
+- [x] Sub oscillator: sine, triangle, saw, square
+- [x] Noise oscillator: white, pink
+- [ ] Noise from samples, for attacks and textures
 - [ ] Import of single-cycle WAVs and of files with several cycles; simple wavetable editor (draw, harmonics)
 - [ ] MIDI input in the app; pitch bend, mod wheel, sustain pedal
 - [ ] **Accepted when**: aliasing tests cover every warp mode and an imported WAV plays in app and plugin
@@ -51,6 +52,7 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 ## Phase 7 — Polish
 - [ ] Window scaling, for high-resolution screens
 - [ ] Choice of audio device, buffer size and MIDI input
-- [ ] Self-update on Linux (.deb/.rpm as in Musiton)
+- [x] Package with self-update for Ubuntu, Zorin and Debian (.deb)
+- [ ] The same for Fedora (.rpm)
 - [ ] Performance: SIMD, skipping of silent parts
 - [ ] Licence list of all included libraries
