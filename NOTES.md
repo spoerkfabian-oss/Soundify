@@ -22,6 +22,9 @@
 | 2026-12-23 | The Linux package installs plugins for all users under `/usr/lib` | a package must not write into home folders; DAWs search there |
 | 2026-12-23 | Bend, Asym, PWM and Sync are computed as finished cycles, not by oversampling | cleaner and far cheaper with unison; the roadmap had planned 2x and 4x oversampling |
 | 2026-12-23 | FM uses the other oscillator's wave even if that one is off | a modulator often should not be heard itself |
+| 2026-12-23 | Every release has `Soundify-plugins-windows-x64.zip`, `Soundify-plugins-linux-x86_64.zip` (VST3, CLAP, licence) and `SHA256SUMS`; the names never change | owner approved: Musiton offers Soundify as an optional download |
+| 2026-12-23 | Parameter keys stay as they are, new ones are only added | owner approved: Musiton's presets and its AI tools address them by name |
+| 2026-12-23 | Setup and `.tar.gz` contain a `build.txt` with the build number | the owner's hub shows the installed build; the `.deb` has the number in its version |
 
 ## Open issues
 - FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.

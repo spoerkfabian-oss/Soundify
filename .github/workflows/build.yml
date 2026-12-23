@@ -41,6 +41,10 @@ jobs:
           grep -q "^version = \"0.1.$SOUNDIFY_BUILD\"" Cargo.toml
       - name: Plugins
         run: cargo xtask bundle soundify-plugin --release
+      # Other programs, such as the owner's hub, read the build number from this file.
+      - name: File with the build number
+        shell: bash
+        run: printf '%s\n' "$SOUNDIFY_BUILD" > target/bundled/build.txt
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked
       - name: Installer
@@ -59,15 +63,28 @@ jobs:
           if (-not $app) { throw 'soundify.exe was not installed' }
           # The updater recognizes an installed copy by this file.
           if (-not (Test-Path "$($app.DirectoryName)\uninstall.exe")) { throw 'uninstall.exe is missing' }
+          if ((Get-Content "$($app.DirectoryName)\build.txt") -ne $env:SOUNDIFY_BUILD) { throw 'build.txt is wrong' }
           foreach ($f in "$common\VST3\Soundify.vst3\Contents\x86_64-win\Soundify.vst3", "$common\CLAP\Soundify.clap") {
             if (-not (Test-Path $f)) { throw "$f was not installed" }
           }
           Start-Process -Wait "$($app.DirectoryName)\uninstall.exe" -ArgumentList '/S', "_?=$($app.DirectoryName)"
           if (Test-Path "$common\CLAP\Soundify.clap") { throw 'the plugin was not removed' }
+          if (Test-Path "$($app.DirectoryName)\build.txt") { throw 'build.txt was not removed' }
+      # Musiton downloads the plugins under these names: never change them.
+      - name: Archive with the plugins only
+        shell: pwsh
+        run: |
+          Compress-Archive -Path target/bundled/Soundify.vst3, target/bundled/Soundify.clap, LICENSE -DestinationPath target/packages/Soundify-plugins-windows-x64.zip
+          Expand-Archive target/packages/Soundify-plugins-windows-x64.zip -DestinationPath target/zip-test
+          foreach ($f in 'Soundify.vst3\Contents\x86_64-win\Soundify.vst3', 'Soundify.clap', 'LICENSE') {
+            if (-not (Test-Path "target/zip-test/$f" -PathType Leaf)) { throw "$f is not in the archive" }
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: Soundify-windows
-          path: target/packages/Soundify-setup.exe
+          path: |
+            target/packages/Soundify-setup.exe
+            target/packages/Soundify-plugins-windows-x64.zip
           if-no-files-found: error
 
   linux:
@@ -110,13 +127,26 @@ jobs:
         run: |
           mkdir -p target/packages/Soundify
           cp -r target/release/soundify target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE README.md target/packages/Soundify/
+          # Other programs, such as the owner's hub, read the build number from this file.
+          printf '%s\n' "$SOUNDIFY_BUILD" > target/packages/Soundify/build.txt
           tar -C target/packages -czf target/packages/Soundify-linux-x86_64.tar.gz Soundify
+      # Musiton downloads the plugins under these names: never change them.
+      - name: Archive with the plugins only
+        run: |
+          archive="$PWD/target/packages/Soundify-plugins-linux-x86_64.zip"
+          (cd target/bundled && zip -qr "$archive" Soundify.vst3 Soundify.clap)
+          zip -qj "$archive" LICENSE
+          unzip -q "$archive" -d target/zip-test
+          for f in Soundify.vst3/Contents/x86_64-linux/Soundify.so Soundify.clap LICENSE; do
+            test -f "target/zip-test/$f" || { echo "$f is not in the archive"; exit 1; }
+          done
       - uses: actions/upload-artifact@v6
         with:
           name: Soundify-linux
           path: |
             target/packages/Soundify-amd64.deb
             target/packages/Soundify-linux-x86_64.tar.gz
+            target/packages/Soundify-plugins-linux-x86_64.zip
           if-no-files-found: error
 
   release:
@@ -136,6 +166,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
+          (cd files && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS .)
           # The update window shows the first line of the commit message.
           gh release create "build-$SOUNDIFY_BUILD" files/* \
             --title "Soundify build $SOUNDIFY_BUILD" \
