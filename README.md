@@ -35,6 +35,24 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
 - Click a waveform to switch between 2D and 3D.
 
+## With Claude Code or in a terminal
+
+`soundify-cli` comes with the app. It changes the sound in the open window, plays notes, makes and loads wavetables, and calculates sounds as WAV files with measurements and a picture. Claude Code gets the same as tools:
+
+```bash
+claude mcp add --scope user soundify -- soundify-cli mcp
+```
+
+On Windows, give the full path of `soundify-cli.exe`; it lies beside `soundify.exe`. Then ask Claude, for example: "Open Soundify and make a deep, warm bass."
+
+All commands: `soundify-cli help`. An example without the app:
+
+```bash
+soundify-cli render --notes '["C3", "E3", "G3"]' --parameters '{"osc_a_unison": 7}' --path chord.wav
+```
+
+This controls the app, not the plugin in a DAW. `soundify --no-remote` starts the app without this access.
+
 ## Build
 
 Install [Rust](https://rustup.rs) (on Windows with the Visual Studio C++ build tools), then:

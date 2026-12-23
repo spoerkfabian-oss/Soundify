@@ -35,6 +35,8 @@
 | 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | owner decided: a song sounds the same on every computer and after the WAV was moved; the rounding noise is 98 dB down |
 | 2026-12-23 | At most 64 frames; longer files are thinned out evenly | 256 frames would take over 30 MB per oscillator; frames are blended anyway |
 | 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
+| 2026-12-23 | `soundify-cli` controls the app over a port of this computer with a token; on by default, off with `--no-remote` | Works at once after installing. Only programs of the same user can read the token, and those could change the user's files anyway |
+| 2026-12-23 | The noises from samples built on one branch are left out | The project's note says the owner prefers other features; they stay in commit 7f4b9e7 |
 
 ## Open issues
 - An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
@@ -54,6 +56,7 @@
 - A Windows setup that is cancelled because Soundify runs has already written the new `build.txt`; the next complete setup corrects it.
 - Screen, computer keys, MIDI keyboards and the DAW share one voice per note: releasing a note on one of them ends it for all.
 - To be checked in Musiton: a held note must stay steady right after a project was loaded. A host that sends the values of hidden MIDI parameters nobody touched (0.5) would cause a permanent vibrato.
+- `soundify-cli` controls the app only, not the plugin in a DAW. The app's sound cannot be undone; `soundify-cli` returns the values before every change and keeps replaced own wavetables as files. With several windows open it controls the newest.
 
 ## Phase log
 - **Phase 2 (in progress).** Sub oscillator, noise, warp modes, own wavetables (import, drawing) and MIDI (keyboards, pitch bend, mod wheel, pedal) are built. MIDI was not tried with a real keyboard. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.

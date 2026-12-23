@@ -19,6 +19,7 @@ eframe.workspace = true
 soundify-dsp.workspace = true
 soundify-model.workspace = true
 soundify-profiling.workspace = true
+soundify-remote.workspace = true
 soundify-services.workspace = true
 soundify-ui.workspace = true
 
@@ -45,10 +46,10 @@ category = "Music"
 license-file = "../../LICENSE"
 icons = ["assets/icon.ico", "assets/icon-256.png"]
 formats = ["nsis"]
-before-packaging-command = "cargo build --release -p soundify-app"
+before-packaging-command = "cargo build --release -p soundify-app -p soundify-cli"
 binaries-dir = "../../target/release"
 out-dir = "../../target/packages"
-binaries = [{ path = "soundify", main = true }]
+binaries = [{ path = "soundify", main = true }, { path = "soundify-cli" }]
 
 [package.metadata.packager.deb]
 desktop-template = "assets/soundify.desktop"
@@ -67,6 +68,9 @@ preinstall-section = '''
 ; Puts the plugins where DAWs look for them without administrator rights. The variable
 ; SOUNDIFY_PLUGINS is read when the installer is built: folder of the bundled plugins.
 Section SoundifyPlugins
+  ; Windows cannot replace a running program, and AI assistants keep this one running.
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM soundify-cli.exe'
+  Pop $0
   SetOutPath "$LOCALAPPDATA\Programs\Common\VST3"
   File /r "$%SOUNDIFY_PLUGINS%\Soundify.vst3"
   SetOutPath "$LOCALAPPDATA\Programs\Common\CLAP"
@@ -77,6 +81,8 @@ Section SoundifyPlugins
 SectionEnd
 
 Section un.SoundifyPlugins
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM soundify-cli.exe'
+  Pop $0
   RMDir /r "$LOCALAPPDATA\Programs\Common\VST3\Soundify.vst3"
   Delete "$LOCALAPPDATA\Programs\Common\CLAP\Soundify.clap"
   Delete "$INSTDIR\build.txt"

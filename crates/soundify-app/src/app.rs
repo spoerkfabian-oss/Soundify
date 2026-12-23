@@ -5,6 +5,7 @@ use std::sync::Arc;
 use eframe::egui;
 use soundify_dsp::factory_library;
 use soundify_model::{ParamStore, SharedState};
+use soundify_remote::{Control, Server};
 use soundify_ui::{theme, Editor};
 
 use crate::midi_button::MidiButton;
@@ -19,6 +20,8 @@ pub struct App {
     midi: MidiButton,
     editor: Editor,
     updater: Updater,
+    /// Lets `soundify-cli` control the sound while the app runs.
+    remote: Option<Server>,
 }
 
 impl App {
@@ -32,6 +35,8 @@ impl App {
         Self {
             midi: MidiButton::new(shared.clone()),
             sound: Sound::new(params.clone(), shared.clone()),
+            // After the sound: notes played before it is ready would stay silent.
+            remote: start_remote(&params, &shared),
             params,
             shared,
             editor: Editor::new(true, factory_library()),
@@ -40,10 +45,27 @@ impl App {
     }
 }
 
+/// `--no-remote` leaves it out. If it fails, the app works as usual.
+fn start_remote(params: &Arc<ParamStore>, shared: &Arc<SharedState>) -> Option<Server> {
+    if std::env::args().any(|a| a == "--no-remote") {
+        return None;
+    }
+    let control = Control::new(params.clone(), shared.clone());
+    Server::start(&soundify_remote::default_file(), control)
+        .inspect_err(|e| eprintln!("no remote control: {e}"))
+        .ok()
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         soundify_profiling::zone!("Window");
         self.sound.keep_running();
+        if let Some(remote) = &self.remote {
+            // Every few seconds is enough; the window draws about 60 times in one.
+            if ctx.cumulative_pass_nr().is_multiple_of(200) {
+                remote.keep_announced();
+            }
+        }
         let status = self.sound.status();
         let midi = &mut self.midi;
         let updater = &mut self.updater;

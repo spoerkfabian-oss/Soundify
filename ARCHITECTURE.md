@@ -12,8 +12,10 @@ Dependencies point only upwards in this table.
 | Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, state shared with the audio thread |
 | Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
 | Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates |
+| Services | `soundify-remote` | control of the running app by other programs on the same computer |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
 | App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
+| App | `soundify-cli` | the command line and the MCP server for AI assistants |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
 | Tools | `soundify-profiling` | measuring points for the Timesaver profiler; empty in normal builds |
 | Tools | `xtask` | `cargo xtask check` and `cargo xtask bundle` |
@@ -53,6 +55,14 @@ The plugin saves them as the fields `osc_a_own_table_data` and `osc_b_own_table_
 The window for choosing files runs on its own thread. The plugin therefore stays in memory once it was loaded (`stay_loaded.rs`), or that thread could lose its code when the DAW removes the plugin.
 
 WAV files are cut into frames by the length noted in the file (`clm ` chunk), otherwise into 2048 samples if the length is a multiple of it, otherwise files up to 8192 samples are one cycle. Of more than 64 frames, evenly spread ones are kept.
+
+## Command line and AI assistants
+
+`soundify-cli` and its MCP server (`soundify-cli mcp`, JSON-RPC on standard input and output) share one list of commands: `soundify-cli/src/commands.rs`. Parameters come from the list in `soundify-model`, so new ones appear by themselves.
+
+The app listens on a random port that only this computer can reach. Port and a random token stand in `remote.json` in the user's own folder (`~/.cache/soundify`, `%LOCALAPPDATA%\soundify`). A connection sends one line of JSON and gets one back. The app knows five small commands (`get`, `set`, `set_table`, `play`, `stop`); they use the same atomics and own wavetables as the interface, so the audio thread notices no difference. `play` acts like one more MIDI keyboard. Reading and writing files and rendering happen in `soundify-cli`, with the same engine.
+
+Without the app, a single command can only render; the MCP server keeps a sound of its own and hands it over when it opens the app.
 
 ## App and updates
 

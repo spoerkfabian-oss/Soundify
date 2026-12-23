@@ -1,0 +1,162 @@
+//! The sound that the commands work on: the one in the running app, otherwise one of our own.
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{bail, Result};
+use serde_json::{json, Value};
+use soundify_model::{OwnTable, ParamId, ParamStore, SharedState};
+use soundify_remote::{default_file, send, Control, RemoteError};
+
+/// Knob positions and own wavetables of a sound at one moment.
+#[derive(Debug, Clone)]
+pub struct Sound {
+    /// In the order of [`ParamId::all`].
+    pub positions: Vec<f32>,
+    /// As text, by oscillator.
+    pub tables: [Option<String>; 2],
+}
+
+impl Sound {
+    /// Knob position of a parameter.
+    pub fn position(&self, id: ParamId) -> f32 {
+        self.positions[id.index()]
+    }
+
+    /// The own wavetable of an oscillator.
+    pub fn table(&self, which: usize) -> Result<Option<OwnTable>> {
+        let text = self.tables[which].as_deref();
+        Ok(text.map(OwnTable::from_text).transpose()?)
+    }
+}
+
+fn start_sound() -> Control {
+    Control::new(
+        Arc::new(ParamStore::default()),
+        Arc::new(SharedState::default()),
+    )
+}
+
+/// Access to the sound.
+pub struct Session {
+    file: PathBuf,
+    own: Control,
+    /// `own` was changed and the app does not know it yet.
+    waits: Cell<bool>,
+    /// The program goes on after this command, so changes to `own` are worth something.
+    lasting: bool,
+}
+
+impl Session {
+    /// For a single command.
+    pub fn single() -> Self {
+        Self::new(default_file(), false)
+    }
+
+    /// For many commands in a row.
+    pub fn lasting() -> Self {
+        Self::new(default_file(), true)
+    }
+
+    /// Looks for the app in `file`.
+    pub fn new(file: PathBuf, lasting: bool) -> Self {
+        Self {
+            file,
+            own: start_sound(),
+            waits: Cell::new(false),
+            lasting,
+        }
+    }
+
+    /// Is the app there?
+    pub fn app_is_open(&self) -> bool {
+        send(&self.file, json!({"cmd": "get"})).is_ok()
+    }
+
+    /// The current sound.
+    pub fn sound(&self) -> Result<Sound> {
+        let answer = self.read(json!({"cmd": "get", "tables": true}))?;
+        Ok(Self::parse(&answer))
+    }
+
+    fn parse(answer: &Value) -> Sound {
+        let position = |id: ParamId| {
+            let spec = id.spec();
+            // An app of another version may not have the parameter.
+            let position = answer["params"][&spec.key].as_f64();
+            position.map_or(spec.default, |p| p as f32)
+        };
+        Sound {
+            positions: ParamId::all().map(position).collect(),
+            tables: [0, 1].map(|i| answer["tables"][i].as_str().map(str::to_owned)),
+        }
+    }
+
+    /// State of the app, or `None` without one.
+    pub fn app_state(&self) -> Result<Option<Value>> {
+        match send(&self.file, json!({"cmd": "get"})) {
+            Ok(state) => Ok(Some(state)),
+            Err(RemoteError::NotRunning) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn read(&self, command: Value) -> Result<Value> {
+        match send(&self.file, command.clone()) {
+            Err(RemoteError::NotRunning) => self.own.run(&command).map_err(anyhow::Error::msg),
+            answer => Ok(answer?),
+        }
+    }
+
+    /// Runs a command that changes the sound. Returns where it was changed.
+    pub fn change(&self, command: Value) -> Result<&'static str> {
+        match send(&self.file, command.clone()) {
+            Ok(_) => Ok("the open app"),
+            Err(RemoteError::NotRunning) if self.lasting => {
+                self.own.run(&command).map_err(anyhow::Error::msg)?;
+                self.waits.set(true);
+                Ok("this session only, because the app is not open")
+            }
+            Err(RemoteError::NotRunning) => {
+                bail!("Soundify is not open, so the change would be lost: `soundify-cli open_app` first")
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Runs a command that needs loudspeakers.
+    pub fn in_app(&self, command: Value) -> Result<Value> {
+        match send(&self.file, command) {
+            Err(RemoteError::NotRunning) => {
+                bail!("Soundify is not open: use open_app first, or render to make a file")
+            }
+            answer => Ok(answer?),
+        }
+    }
+
+    /// Is there a sound made without the app that the app does not have?
+    pub fn has_unmoved_sound(&self) -> bool {
+        self.waits.get()
+    }
+
+    /// Hands the sound made without the app over to it, if there is one.
+    pub fn move_into_app(&mut self) -> Result<bool> {
+        if !self.waits.get() {
+            return Ok(false);
+        }
+        let own = self.own.run(&json!({"cmd": "get", "tables": true}));
+        let answer = own.map_err(anyhow::Error::msg)?;
+        let sound = Self::parse(&answer);
+        for (which, table) in sound.tables.iter().enumerate() {
+            if let Some(table) = table {
+                self.in_app(json!({"cmd": "set_table", "oscillator": which, "table": table}))?;
+            }
+        }
+        self.in_app(json!({"cmd": "set", "params": answer["params"]}))?;
+        // From now on the app has the sound; without it, a new one begins.
+        self.own = start_sound();
+        self.waits.set(false);
+        Ok(true)
+    }
+}

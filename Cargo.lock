@@ -3217,9 +3217,25 @@ dependencies = [
  "soundify-dsp",
  "soundify-model",
  "soundify-profiling",
+ "soundify-remote",
  "soundify-services",
  "soundify-ui",
  "winresource",
+]
+
+[[package]]
+name = "soundify-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "png",
+ "realfft",
+ "serde_json",
+ "soundify-dsp",
+ "soundify-files",
+ "soundify-model",
+ "soundify-remote",
 ]
 
 [[package]]
@@ -3271,6 +3287,16 @@ dependencies = [
  "assert_no_alloc 1.1.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "soundify-model",
  "trace-client",
+]
+
+[[package]]
+name = "soundify-remote"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "serde_json",
+ "soundify-model",
+ "thiserror 2.0.23",
 ]
 
 [[package]]
