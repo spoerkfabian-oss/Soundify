@@ -318,8 +318,7 @@ impl Oscillator {
                 ratio: ratio.min(highest_ratio),
                 from: *from,
                 to: *to,
-            })
-            .filter(|v| v.from != [0.0; 2] || v.to != [0.0; 2]);
+            });
         match (table, modulator) {
             (Some(table), Some(modulator)) => {
                 let input = FmInput {
@@ -332,15 +331,27 @@ impl Oscillator {
                 // Voices not in use have the ratios of those in use.
                 let highest = block.ratios.iter().copied().fold(0.0, f32::max);
                 let highest = highest.min(highest_ratio);
+                let voices = voices.filter(UnisonVoice::sounds);
                 self.fm
                     .render(&input, voices, highest, waves.halfband, len, out);
             }
             (table, _) => {
                 if let Some(table) = table {
+                    // Every voice keeps its own level, also while others are silent.
                     let voices = voices.zip(&mut self.levels);
+                    let voices = voices.filter_map(|(voice, level)| {
+                        if voice.from == [0.0; 2] {
+                            // Nobody hears a change now, and the pitch may have jumped.
+                            *level = None;
+                        }
+                        voice.sounds().then_some((voice, level))
+                    });
                     render_plain(table, position, voices, note, len, out);
                 }
                 self.fm.finish(waves.halfband, len, out);
+                if silent {
+                    self.fm.forget_levels();
+                }
             }
         }
         if switching {
@@ -361,6 +372,12 @@ pub struct UnisonVoice<'a> {
     pub from: Gains,
     /// Gains at the end.
     pub to: Gains,
+}
+
+impl UnisonVoice<'_> {
+    fn sounds(&self) -> bool {
+        self.from != [0.0; 2] || self.to != [0.0; 2]
+    }
 }
 
 /// Adds unison voices that read `table` at the normal sample rate. With each voice comes the
@@ -523,6 +540,51 @@ mod tests {
             ..settings()
         });
         assert!((1200.0 * b.ratios[0].log2() + 450.0).abs() < 0.01);
+    }
+
+    /// Two voices beside the centre come in right after the pitch jumped up, as when a note
+    /// takes over the slot of a much lower one.
+    #[test]
+    fn unison_voices_that_come_in_do_not_use_the_levels_of_others() {
+        let tables = Tables::new(crate::factory_library());
+        let warped = std::array::from_fn(|_| WarpedCycle::new());
+        let halfband = Halfband::new();
+        let waves = Waves {
+            tables: &tables,
+            warped: &warped,
+            halfband: &halfband,
+        };
+        let with = |blend| {
+            block(OscillatorSettings {
+                unison: 3,
+                blend,
+                ..settings()
+            })
+        };
+        let (narrow, wide) = (with(0.0), with(1.0));
+        let render = |o: &mut Oscillator, block: &OscillatorBlock, note: f32| {
+            let mut out = [[0.0; CONTROL_BLOCK]; 2];
+            o.render(block, block, &waves, note, 1.0, CONTROL_BLOCK, &mut out);
+        };
+        let (low, high) = (0.001, 0.016);
+        let table = waves.get(Source::table(0).wave).unwrap();
+        let mut o = Oscillator::default();
+        o.start(&narrow, low, 1.0, || 0);
+        render(&mut o, &narrow, low);
+        let centre_only = [None, Some(table.level(low)), None];
+        assert_eq!(o.levels[..3], centre_only, "the centre voice has its own");
+        render(&mut o, &narrow, high);
+        render(&mut o, &wide, high);
+        let own = |ratio| Some(table.level(high * ratio));
+        let ratios = &wide.ratios;
+        assert_eq!(
+            o.levels[..3],
+            [own(ratios[0]), own(ratios[1]), own(ratios[2])]
+        );
+        // Voices that went silent forget theirs.
+        render(&mut o, &narrow, high);
+        render(&mut o, &narrow, high);
+        assert_eq!(o.levels[..3], [None, own(ratios[1]), None]);
     }
 
     #[test]

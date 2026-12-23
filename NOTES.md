@@ -42,6 +42,7 @@
 - The plugin window has a fixed size of 920 x 668 pixels, which is small on high-resolution screens (phase 7).
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
+- If a DAW sends blocks of only a few samples, a moving pitch changes the mip level there without a blend, and a stolen low voice reads its old level for up to 32 samples. Whether that can be heard is not known.
 - **Import WAV…** needs a desktop portal or `zenity` on Linux. Without either, nothing visible happens.
 - To be checked in Musiton: does it notice a drawing as a change of the project if the own wavetable was already on?
 - A Windows setup that is cancelled because Soundify runs has already written the new `build.txt`; the next complete setup corrects it.
