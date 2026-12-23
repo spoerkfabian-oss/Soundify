@@ -17,6 +17,8 @@ pub struct EnvelopeSettings {
 const TIME_CONSTANTS_FOR_60_DB: f32 = 6.908;
 /// Level (-80 dB) at which a released note counts as finished.
 const SILENCE: f32 = 1.0e-4;
+/// Closer than this to the sustain level counts as arrived.
+const CLOSE_ENOUGH: f32 = 1.0e-6;
 /// Shorter times would click.
 const SHORTEST_SECONDS: f32 = 0.001;
 
@@ -102,7 +104,15 @@ impl Envelope {
                     self.stage = Stage::Decay;
                 }
             }
-            Stage::Decay => self.level += (rates.sustain - self.level) * rates.decay,
+            Stage::Decay => {
+                let distance = rates.sustain - self.level;
+                // Arriving exactly keeps denormal numbers away, which are slow.
+                self.level = if distance.abs() < CLOSE_ENOUGH {
+                    rates.sustain
+                } else {
+                    self.level + distance * rates.decay
+                };
+            }
             Stage::Release => {
                 self.level -= self.level * rates.release;
                 if self.level < SILENCE {
@@ -169,6 +179,24 @@ mod tests {
         let mut e = Envelope::default();
         e.release();
         assert!(!e.is_active());
+    }
+
+    #[test]
+    fn a_held_note_without_sustain_reaches_exact_silence() {
+        let settings = EnvelopeSettings {
+            attack: 0.01,
+            decay: 0.1,
+            sustain: 0.0,
+            release: 0.2,
+        };
+        let r = EnvelopeRates::new(&settings, RATE);
+        let mut e = Envelope::default();
+        e.press();
+        for _ in 0..(0.5 * RATE) as usize {
+            e.next(&r);
+        }
+        assert_eq!(e.level(), 0.0);
+        assert!(e.is_active(), "the key is still held");
     }
 
     #[test]

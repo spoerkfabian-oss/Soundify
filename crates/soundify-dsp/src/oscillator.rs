@@ -144,7 +144,9 @@ impl Default for Oscillator {
 
 impl Oscillator {
     /// Gets ready for a note that starts from silence. A single voice always starts at the
-    /// same phase, which gives every note the same attack; unison voices start anywhere.
+    /// same phase, which gives every note the same attack; unison voices start anywhere,
+    /// also those not in use yet: if they came in together later, they would add up to a
+    /// loud burst.
     pub fn start(
         &mut self,
         block: &OscillatorBlock,
@@ -152,7 +154,10 @@ impl Oscillator {
         mut random: impl FnMut() -> u32,
     ) {
         for phase in &mut self.phases {
-            *phase = if block.single { 0 } else { random() };
+            *phase = random();
+        }
+        if let (true, Some(first)) = (block.single, self.phases.first_mut()) {
+            *first = 0;
         }
         self.gains = block.gains.map(|g| g.map(|g| g * velocity));
         self.table = block.table;

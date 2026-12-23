@@ -173,6 +173,20 @@ fn a_repeated_note_uses_one_voice() {
     assert_eq!(e.active_voices(), 1);
 }
 
+#[test]
+fn adding_unison_voices_to_a_held_note_does_not_get_louder() {
+    let mut p = patch();
+    p.oscillators[0].width = 0.0;
+    p.oscillators[0].detune_cents = 0.0;
+    let mut e = engine(p);
+    e.note_on(60, 1.0);
+    let before = peak(&render(&mut e, 4_800).0);
+    p.oscillators[0].unison = 16;
+    e.set_patch(p);
+    let after = peak(&render(&mut e, 9_600).0);
+    assert!(after < before * 2.0, "{before} -> {after}");
+}
+
 /// Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event.
 #[test]
 fn a_note_that_arrives_twice_at_once_sounds_like_one() {
