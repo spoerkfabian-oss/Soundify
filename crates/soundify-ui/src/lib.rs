@@ -5,6 +5,7 @@ pub use egui;
 
 mod editor;
 mod envelope_view;
+mod filter_panel;
 mod keyboard;
 mod knob;
 mod meter;

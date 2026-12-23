@@ -31,7 +31,7 @@ impl HostParam {
                 .with_value_to_string(Arc::new(|v| spec.format.text(v as f32)))
                 .with_string_to_value(Arc::new(|t| spec.format.parse(t).map(|v| v as i32))),
             ),
-            Curve::Linear { .. } | Curve::Power { .. } => Self::Smooth(
+            Curve::Linear { .. } | Curve::Power { .. } | Curve::Exponential { .. } => Self::Smooth(
                 FloatParam::new(
                     &spec.name,
                     spec.default,

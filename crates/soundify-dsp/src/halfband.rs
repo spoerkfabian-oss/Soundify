@@ -1,4 +1,4 @@
-//! Halves the sample rate after oversampling.
+//! Doubles the sample rate for oversampling and halves it again.
 
 use crate::oscillator::StereoBlock;
 use crate::CONTROL_BLOCK;
@@ -46,6 +46,58 @@ impl Halfband {
         Self {
             side: side.map(|c| c * 0.25 / sum),
         }
+    }
+}
+
+/// Samples before the newest one that doubling the rate looks at.
+const BEFORE: usize = 2 * PAIRS - 1;
+
+/// Doubles the sample rate of one stereo signal.
+#[derive(Debug, Clone, Copy)]
+pub struct Interpolator {
+    history: [[f32; BEFORE]; 2],
+}
+
+impl Default for Interpolator {
+    fn default() -> Self {
+        Self {
+            history: [[0.0; BEFORE]; 2],
+        }
+    }
+}
+
+impl Interpolator {
+    /// Turns `len` samples (at most a control block) into `2 * len`.
+    pub fn run(
+        &mut self,
+        filter: &Halfband,
+        input: &StereoBlock,
+        len: usize,
+        out: &mut [[f32; DOUBLE_BLOCK]; 2],
+    ) {
+        let len = len.min(CONTROL_BLOCK);
+        for ((history, input), out) in self.history.iter_mut().zip(input).zip(out) {
+            let mut line = [0.0; BEFORE + CONTROL_BLOCK];
+            let (old, new) = line.split_at_mut(BEFORE);
+            old.copy_from_slice(history);
+            new.copy_from_slice(input);
+            let windows = line.windows(BEFORE + 1).take(len);
+            for (out, x) in out.chunks_exact_mut(2).zip(windows) {
+                let (before, after) = x.split_at(PAIRS);
+                let pairs = before.iter().rev().zip(after);
+                let between: f32 = pairs.zip(&filter.side).map(|((a, b), c)| (a + b) * c).sum();
+                if let ([first, second], Some(sample)) = (out, before.last()) {
+                    *first = *sample;
+                    *second = 2.0 * between;
+                }
+            }
+            history.copy_from_slice(&line[len..len + BEFORE]);
+        }
+    }
+
+    /// Whether a sample it still remembers fulfils `test`.
+    pub fn contains(&self, test: impl Fn(&f32) -> bool) -> bool {
+        self.history.iter().flatten().any(test)
     }
 }
 
@@ -152,6 +204,31 @@ mod tests {
         for hz in [28_500.0, 35_000.0, 47_000.0] {
             let g = gain(hz / 96_000.0);
             assert!(g < 2.0e-4, "{hz} Hz: {g}");
+        }
+    }
+
+    #[test]
+    fn doubling_and_halving_the_rate_only_delays_the_sound() {
+        let filter = Halfband::new();
+        let (mut up, mut down) = (Interpolator::default(), Decimator::default());
+        let tone = |n: f32| (n * 0.9).sin();
+        let mut heard = Vec::new();
+        for (block, len) in [32, 7, 32, 1, 20, 32, 32, 32].into_iter().enumerate() {
+            let start = heard.len();
+            let mut input = [[0.0; CONTROL_BLOCK]; 2];
+            for (i, s) in input[1].iter_mut().enumerate().take(len) {
+                *s = tone((start + i) as f32);
+            }
+            let mut double = [[0.0; DOUBLE_BLOCK]; 2];
+            up.run(&filter, &input, len, &mut double);
+            let mut out = [[0.0; CONTROL_BLOCK]; 2];
+            down.add(&filter, &double, len, &mut out);
+            assert_eq!(out[0], [0.0; CONTROL_BLOCK], "block {block}");
+            heard.extend_from_slice(&out[1][..len]);
+        }
+        for (i, s) in heard.iter().enumerate().skip(80) {
+            let wanted = tone(i as f32 - 31.5);
+            assert!((s - wanted).abs() < 2.0e-3, "sample {i}: {s}, not {wanted}");
         }
     }
 

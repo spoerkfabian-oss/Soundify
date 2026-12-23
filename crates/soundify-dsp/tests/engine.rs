@@ -48,6 +48,15 @@ fn patch() -> Patch {
             kind: 0,
             level: 1.0,
         },
+        filter: FilterSettings {
+            enabled: false,
+            kind: 0,
+            cutoff_hz: 1_000.0,
+            resonance: 0.0,
+            drive: 0.0,
+            key_tracking: 0.0,
+            sources: [true; 4],
+        },
         amp_envelope: EnvelopeSettings {
             attack: 0.001,
             decay: 0.1,
@@ -804,4 +813,194 @@ fn nothing_hangs_on_the_pedal_after_release_all_and_the_self_test() {
     render(&mut e, 24_000);
     e.stop_self_test();
     assert!(!still_sounds(&mut e));
+}
+
+fn filtered(kind: &str, cutoff_hz: f32, resonance: f32) -> Patch {
+    let mut p = patch();
+    p.filter.enabled = true;
+    p.filter.kind = FILTER_TYPES.iter().position(|k| *k == kind).unwrap();
+    p.filter.cutoff_hz = cutoff_hz;
+    p.filter.resonance = resonance;
+    p
+}
+
+/// Loudness of a single tone after the filter against the tone without it.
+fn measured_gain(mut p: Patch, note: u8) -> f32 {
+    p.oscillators[0].position = 0.0; // sine
+    let level = |p: Patch| {
+        let mut e = engine(p);
+        e.note_on(note, 1.0);
+        render(&mut e, 24_000);
+        let (l, _) = render(&mut e, 24_000);
+        (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt()
+    };
+    let with = level(p);
+    p.filter.enabled = false;
+    with / level(p)
+}
+
+#[test]
+fn every_filter_type_has_the_calculated_curve() {
+    let db = |gain: f32| 20.0 * gain.max(1.0e-4).log10();
+    for kind in FILTER_TYPES {
+        for (cutoff, resonance) in [(300.0, 0.0), (1_000.0, 0.5), (4_000.0, 1.0)] {
+            let p = filtered(kind, cutoff, resonance);
+            for note in (24..=128).step_by(8).filter(|n| *n < 128) {
+                let measured = db(measured_gain(p, note));
+                let wanted = db(filter_gain(&p.filter, hz(note), RATE));
+                // Very quiet tones drown in the rounding of the test itself.
+                if wanted > -70.0 {
+                    let error = (measured - wanted).abs();
+                    let what = format!("{kind}, {cutoff} Hz, resonance {resonance}, note {note}");
+                    assert!(error < 0.3, "{what}: {measured} dB, not {wanted} dB");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn slopes_and_cutoff_are_as_named() {
+    let db = |kind: &str, hz: f32| {
+        let p = filtered(kind, 1_000.0, 0.0);
+        20.0 * filter_gain(&p.filter, hz, RATE).log10()
+    };
+    for (kind, slope) in [("Low 12", 12.0), ("Low 24", 24.0)] {
+        assert!((db(kind, 1_000.0) + 3.0).abs() < 0.1, "{kind}");
+        assert!((db(kind, 2_000.0) - db(kind, 4_000.0) - slope).abs() < 1.0);
+        assert!(db(kind, 50.0).abs() < 0.1);
+    }
+    for (kind, slope) in [("High 12", 12.0), ("High 24", 24.0)] {
+        assert!((db(kind, 250.0) - db(kind, 125.0) - slope).abs() < 1.0);
+        assert!(db(kind, 15_000.0).abs() < 0.1);
+    }
+    for kind in ["Band 12", "Band 24"] {
+        assert!(db(kind, 1_000.0).abs() < 0.1);
+    }
+    for kind in ["Notch 12", "Notch 24"] {
+        assert!(db(kind, 1_000.0) < -60.0);
+    }
+}
+
+#[test]
+fn the_cutoff_follows_the_keys() {
+    let mut p = filtered("Low 24", 1_000.0, 0.0);
+    p.filter.key_tracking = 1.0;
+    let low = measured_gain(p, 60 + 12);
+    let high = measured_gain(p, 60 + 36);
+    assert!((low / high - 1.0).abs() < 0.02, "{low} {high}");
+    p.filter.key_tracking = 0.0;
+    assert!(measured_gain(p, 60 + 36) < 0.5 * high);
+}
+
+#[test]
+fn fast_sweeps_at_full_resonance_stay_stable() {
+    for kind in FILTER_TYPES {
+        let mut p = filtered(kind, 20.0, 1.0);
+        p.filter.drive = 1.0;
+        p.filter.key_tracking = 1.0;
+        let mut e = engine(p);
+        for note in [12, 60, 127] {
+            e.note_on(note, 1.0);
+        }
+        let mut worst = 0.0_f32;
+        for i in 0..3_000 {
+            p.filter.cutoff_hz = if i % 2 == 0 { 20.0 } else { 20_000.0 };
+            e.set_patch(p);
+            let (l, _) = render(&mut e, 1 + i % 90);
+            assert!(l.iter().all(|s| s.is_finite()));
+            worst = worst.max(peak(&l));
+        }
+        assert!(worst < 12.0, "{kind}: {worst}");
+        // Nothing keeps ringing.
+        e.release_all();
+        render(&mut e, 9_600);
+        assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
+    }
+}
+
+#[test]
+fn only_chosen_sources_go_through_the_filter() {
+    let mut p = filtered("Low 24", 100.0, 0.0);
+    let sound = |p: Patch| {
+        let mut e = engine(p);
+        e.note_on(84, 1.0);
+        render(&mut e, 4_800).0
+    };
+    let filtered = peak(&sound(p));
+    p.filter.sources[0] = false;
+    let past = sound(p);
+    assert!(filtered < 0.05 * peak(&past), "{filtered}");
+    p.filter.enabled = false;
+    assert_eq!(sound(p), past, "a filter without sources changes nothing");
+    p.filter.enabled = true;
+    p.oscillators[0].enabled = false;
+    p.sub.enabled = true;
+    p.sub.shape = 2;
+    let through = peak(&sound(p));
+    p.filter.sources[2] = false;
+    assert!(through < 0.05 * peak(&sound(p)));
+    p.sub.enabled = false;
+    p.noise.enabled = true;
+    let through = peak(&sound(p));
+    p.filter.sources[3] = false;
+    assert!(through < 0.3 * peak(&sound(p)));
+}
+
+#[test]
+fn the_filter_does_not_click_when_it_changes() {
+    type Change = (&'static str, fn(&mut Patch, usize));
+    let changes: [Change; 6] = [
+        ("cutoff", |p, i| {
+            p.filter.cutoff_hz = [300.0, 3_000.0][i % 2]
+        }),
+        ("resonance", |p, i| p.filter.resonance = (i % 2) as f32),
+        ("type", |p, i| p.filter.kind = i * 3 % FILTER_TYPES.len()),
+        ("drive", |p, i| p.filter.drive = (i % 2) as f32),
+        ("on and off", |p, i| p.filter.enabled = i % 2 == 0),
+        ("source", |p, i| p.filter.sources[0] = i % 2 == 0),
+    ];
+    for (name, change) in changes {
+        let mut p = filtered("Low 24", 800.0, 0.3);
+        p.oscillators[0].position = 0.0;
+        let mut e = engine(p);
+        e.note_on(45, 1.0);
+        render(&mut e, 4_800);
+        let mut out = Vec::new();
+        for i in 0..32 {
+            change(&mut p, i);
+            e.set_patch(p);
+            out.extend(render(&mut e, 1_501).0);
+        }
+        // Loudest treble that a click would have, against the tone.
+        let bins = spectrum(&out);
+        let first = (6_000.0 / RATE * 2.0 * bins.len() as f32) as usize;
+        let tone = peak(&bins);
+        let treble = 20.0 * (peak(&bins[first..]) / tone).log10();
+        println!("{name}: {treble:.1} dB");
+        assert!(treble < -95.0, "{name}: {treble} dB");
+    }
+}
+
+#[test]
+fn the_drive_has_little_aliasing() {
+    for (note, limit) in [
+        (48, -65.0),
+        (72, -55.0),
+        (84, -50.0),
+        (96, -45.0),
+        (108, -40.0),
+    ] {
+        for position in [0.0, 2.0 / 3.0] {
+            let mut p = filtered("Low 12", 20_000.0, 0.0);
+            p.oscillators[0].position = position;
+            p.filter.drive = 1.0;
+            let worst = worst_alias_db(p, note);
+            println!("note {note}, position {position}: {worst:.1} dB");
+            assert!(
+                worst < limit,
+                "note {note}, position {position}: {worst} dB"
+            );
+        }
+    }
 }

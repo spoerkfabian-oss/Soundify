@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::envelope::EnvelopeRates;
+use crate::filter::FilterControl;
 use crate::fm::Ramp;
 use crate::halfband::Halfband;
 use crate::noise::NoiseControl;
@@ -39,6 +40,7 @@ pub struct Engine {
     halfband: Halfband,
     sub: OscillatorControl,
     noise: NoiseControl,
+    filter: FilterControl,
     pitch: PitchControl,
     /// Pitch bend from -1 to 1.
     bend: f32,
@@ -68,6 +70,7 @@ impl Engine {
             halfband: Halfband::new(),
             sub: Default::default(),
             noise: Default::default(),
+            filter: Default::default(),
             pitch: Default::default(),
             bend: 0.0,
             wheel: 0.0,
@@ -273,6 +276,9 @@ impl Engine {
                 coefficient,
             ),
             noise: self.noise.next_block(&self.patch.noise, coefficient),
+            filter: self
+                .filter
+                .next_block(&self.patch.filter, self.sample_rate, coefficient),
             pitch_factor: self.pitch.next_block(
                 self.bend * self.patch.bend_range * 100.0,
                 self.wheel,

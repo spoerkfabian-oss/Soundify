@@ -24,10 +24,10 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [ ] **Accepted when**: aliasing tests cover every warp mode and an imported WAV plays in app and plugin
 
 ## Phase 3 — Filter
-- [ ] Lowpass, highpass, bandpass, notch with 12 and 24 dB/oct, cutoff, resonance, drive, keytracking. *Design:* zero-delay state-variable filter per voice, two in a row for 24 dB; drive with 2x oversampling
-- [ ] Routing buttons A, B, Sub, Noise
-- [ ] Filter curve display
-- [ ] **Accepted when**: measured curves match the calculated ones and fast cutoff sweeps at full resonance stay stable
+- [x] Lowpass, highpass, bandpass, notch with 12 and 24 dB/oct, cutoff, resonance, drive, keytracking. *Design:* zero-delay state-variable filter per voice, two in a row for 24 dB; everything at the double sample rate
+- [x] Routing buttons A, B, Sub, Noise
+- [x] Filter curve display
+- [x] **Accepted when**: measured curves match the calculated ones and fast cutoff sweeps at full resonance stay stable
 
 ## Phase 4 — Modulation
 - [ ] ENV 1–3 and LFO 1–4 with drawable curves, BPM sync, modes Free, Trigger, Envelope

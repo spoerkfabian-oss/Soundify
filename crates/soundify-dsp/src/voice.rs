@@ -1,6 +1,7 @@
 //! One playing note.
 
 use crate::envelope::{Envelope, EnvelopeRates};
+use crate::filter::{Filter, FilterBlock};
 use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
 use crate::patch::OSCILLATOR_COUNT;
@@ -15,6 +16,8 @@ pub struct VoiceBlock {
     pub sub: OscillatorBlock,
     /// Noise source.
     pub noise: NoiseBlock,
+    /// Filter.
+    pub filter: FilterBlock,
     /// Factor for the pitch of all notes: pitch bend and vibrato.
     pub pitch_factor: f32,
     /// Rates of the volume envelope.
@@ -38,6 +41,7 @@ pub struct Voice {
     oscillators: [Oscillator; OSCILLATOR_COUNT],
     sub: Oscillator,
     noise: Noise,
+    filter: Filter,
 }
 
 impl Voice {
@@ -117,31 +121,41 @@ impl Voice {
         }
         let pitch = self.pitch * block.pitch_factor;
         let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
+        let mut wet = raw;
+        if self.fresh {
+            self.filter = Filter::default();
+        }
+        let velocity = self.velocity;
         // Every oscillator can be modulated by the other one.
         let others = block.oscillators.iter().rev();
         let blocks = block.oscillators.iter().zip(others);
+        let mut source = 0;
         for (oscillator, (osc_block, other)) in self.oscillators.iter_mut().zip(blocks) {
             if self.fresh {
                 oscillator.start(osc_block, pitch, self.velocity, &mut *random);
             }
-            oscillator.render(osc_block, other, waves, pitch, self.velocity, len, &mut raw);
+            block.filter.route(source, len, &mut raw, &mut wet, |out| {
+                oscillator.render(osc_block, other, waves, pitch, velocity, len, out);
+            });
+            source += 1;
         }
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
             self.sub.start(&block.sub, pitch, self.velocity, || 0);
             self.noise.start(&block.noise, self.velocity, self.age);
         }
-        self.sub.render(
-            &block.sub,
-            &block.sub,
-            waves,
-            pitch,
-            self.velocity,
-            len,
-            &mut raw,
-        );
-        self.noise
-            .render(&block.noise, self.velocity, len, &mut raw);
+        let sub = &mut self.sub;
+        block.filter.route(source, len, &mut raw, &mut wet, |out| {
+            sub.render(&block.sub, &block.sub, waves, pitch, velocity, len, out);
+        });
+        let noise = &mut self.noise;
+        block
+            .filter
+            .route(source + 1, len, &mut raw, &mut wet, |out| {
+                noise.render(&block.noise, velocity, len, out);
+            });
+        let (filter, halfband) = (&mut self.filter, waves.halfband);
+        filter.render(&block.filter, halfband, pitch, &wet, len, &mut raw);
         self.fresh = false;
         let [raw_left, raw_right] = &raw;
         let [left, right] = out;

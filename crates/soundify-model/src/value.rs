@@ -17,6 +17,13 @@ pub enum Curve {
         /// Above 1.
         exponent: f32,
     },
+    /// Every part of the way multiplies by the same factor, for frequencies.
+    Exponential {
+        /// Value at 0, above 0.
+        min: f32,
+        /// Value at 1.
+        max: f32,
+    },
     /// Whole numbers.
     Steps {
         /// Value at 0.
@@ -33,6 +40,7 @@ impl Curve {
         match *self {
             Curve::Linear { min, max } => min + (max - min) * p,
             Curve::Power { max, exponent } => max * p.powf(exponent),
+            Curve::Exponential { min, max } => min * (max / min).powf(p),
             Curve::Steps { min, max } => (min as f32 + (max - min) as f32 * p).round(),
         }
     }
@@ -42,6 +50,7 @@ impl Curve {
         let p = match *self {
             Curve::Linear { min, max } => (value - min) / (max - min),
             Curve::Power { max, exponent } => (value / max).max(0.0).powf(1.0 / exponent),
+            Curve::Exponential { min, max } => (value.max(min) / min).ln() / (max / min).ln(),
             Curve::Steps { min, max } => (value.round() - min as f32) / (max - min) as f32,
         };
         p.clamp(0.0, 1.0)
@@ -65,6 +74,8 @@ pub enum Format {
     Pan,
     /// Linear gain in decibels.
     Decibels,
+    /// "440 Hz", "1.50 kHz".
+    Hertz,
     /// "12.0 ct".
     Cents,
     /// "+7 st".
@@ -96,6 +107,9 @@ impl Format {
             Format::Decibels => {
                 format!("{:.1} dB", (200.0 * value.log10()).round() / 10.0 + 0.0)
             }
+            Format::Hertz if value < 999.5 => format!("{value:.0} Hz"),
+            Format::Hertz if value < 9_995.0 => format!("{:.2} kHz", value / 1000.0),
+            Format::Hertz => format!("{:.1} kHz", value / 1000.0),
             Format::Cents => format!("{:.1} ct", (value * 10.0).round() / 10.0 + 0.0),
             Format::Semitones => format!("{:+} st", value as i32),
             Format::Octaves => format!("{:+} oct", value as i32),
@@ -131,6 +145,7 @@ impl Format {
             Format::Decibels if text.starts_with("-inf") => 0.0,
             Format::Decibels => 10.0_f32.powf(number.ok()? / 20.0),
             Format::Seconds if unit == "ms" => number.ok()? / 1000.0,
+            Format::Hertz if unit.starts_with('k') => number.ok()? * 1000.0,
             Format::Switch => match text.as_str() {
                 "on" | "1" => 1.0,
                 "off" | "0" => 0.0,

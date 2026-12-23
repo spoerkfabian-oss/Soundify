@@ -8,7 +8,7 @@ Dependencies point only upwards in this table.
 
 | Layer | Crate | Holds |
 |---|---|---|
-| Core | `soundify-dsp` | wavetables, oscillators, noise, envelope, voices, engine, self-test phrase |
+| Core | `soundify-dsp` | wavetables, oscillators, noise, filter, envelope, voices, engine, self-test phrase |
 | Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, state shared with the audio thread |
 | Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
 | Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates |
@@ -37,6 +37,7 @@ interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin
 - **Unison.** Up to 16 copies per oscillator, spread evenly from -detune to +detune. Partners go to opposite sides; the power sum is constant, so the knobs do not change the loudness.
 - **Warp.** Bend, Asym, PWM and Sync turn one cycle into another one. That cycle is computed once per oscillator, freed from harmonics that would alias like any wavetable, and shared by all notes; so it is as clean as an unwarped table and costs nothing per note. While a knob moves, a new cycle is made at most every 5 ms and blended in; the oscillators take turns. FM depends on the pitch of both oscillators, so it runs per note at the double sample rate: the wave of the other oscillator (also if that one is off, without its unison) shifts the phase, both tables are picked by their fastest phase change, the depth is limited for high modulators so that no side tone folds back, a modulator above half the sample rate is silent, and a halfband filter returns to the normal rate. Measured, false tones below 20 kHz are at least 60 dB down for FM (59 dB at 44.1 kHz), at least 65 dB for PWM and Sync, 72 dB for the others.
 - **Sub and noise.** The sub oscillator is a wavetable oscillator with one voice that reads the four shapes from the first built-in table. Every note has its own noise, different on both sides, so chords do not add up to one loud noise; pink noise is filtered white noise of the same loudness.
+- **Filter.** Every note has its own, between the sources and the volume envelope. Buttons decide which sources go through it; with the filter off, nothing changes and nothing is computed. It runs at the double sample rate: a halfband filter doubles the rate, then come the drive (`x · √(1+s²) / √(1+s²x²)`, which keeps full scale where it is) and two state-variable stages with trapezoidal integration; the oscillators' halfband filter returns to the normal rate. That delays the filtered sources by 0.65 ms. The type is only a mix of the stages' outputs, so types, slopes and all knobs glide without clicks. The display draws `filter_gain`, the formula of the same stages; the measured curves agree within 0.3 dB. False tones of a fully driven saw are 70 dB down at C3, 58 dB at C5, 46 dB at C7.
 - **Phases** are `u32`, one full range per cycle: exact wrap-around, no drift.
 - **Voices.** 16. A repeated note reuses its voice; otherwise a silent, then the quietest fading, then the oldest voice is taken over. It keeps phases and levels, so stealing does not click.
 - **Switching tables** fades out and in over two control blocks.

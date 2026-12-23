@@ -28,6 +28,10 @@
 | 2026-12-23 | An own wavetable is switched on by a new parameter `osc_?_own_table` | the ranges of released parameters must not change, or old projects would sound different |
 | 2026-12-23 | Measuring for Timesaver is a feature of the app (`profiling`), not part of released builds or the plugin. `trace-client` is fixed to one commit | normal builds stay exactly as fast; a change in Timesaver cannot break ours. Its repository must stay public |
 | 2026-12-23 | With `profiling`, the audio thread allocates its buffer once, at its first block | the system starts that thread, so nobody else can do it; owner agreed |
+| 2026-12-23 | The filter always runs at the double sample rate, not only with drive | the same delay with and without drive, so the knob does not click; about 3 % of a core for 16 notes |
+| 2026-12-23 | `filter_type` has exactly 8 types. Other kinds (comb, ladder, formant) get a new parameter | the range of a released parameter must not change |
+| 2026-12-23 | The filter is off in the start sound | old projects sound the same |
+| 2026-12-23 | The window is 1180 wide instead of 920, the filter stands beside the oscillators | still fits on 1366 x 768 |
 | 2026-12-23 | No noises from samples. Twelve computed ones were built (`acec395`) and taken out again before a release | the owner prefers more useful features |
 | 2026-12-23 | MIDI keyboards pass on a state (how often a note was pressed, how many keyboards hold it), not events | no queue can overflow and no note can hang; unplugging one keyboard releases only its own keys |
 | 2026-12-23 | The app opens all MIDI keyboards by itself and looks for new ones every second; a button switches them off | nothing to set up; on Windows often only one program at a time can use a keyboard |

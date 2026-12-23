@@ -111,6 +111,28 @@ pub struct NoiseSettings {
     pub level: f32,
 }
 
+/// Sources that can go through the filter: oscillators A and B, sub oscillator, noise.
+pub const FILTER_SOURCES: usize = OSCILLATOR_COUNT + 2;
+
+/// Settings of the filter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FilterSettings {
+    /// Off means that all sources go past it; free of cost.
+    pub enabled: bool,
+    /// Index into [`FILTER_TYPES`](crate::FILTER_TYPES).
+    pub kind: usize,
+    /// Cutoff frequency for middle C.
+    pub cutoff_hz: f32,
+    /// 0 (flat) to 1 (sharp peak).
+    pub resonance: f32,
+    /// Distortion in front of the filter, 0 (none) to 1.
+    pub drive: f32,
+    /// How far the cutoff follows the keys, 0 (not) to 1 (as much as the pitch).
+    pub key_tracking: f32,
+    /// Which sources go through the filter; the others go past it.
+    pub sources: [bool; FILTER_SOURCES],
+}
+
 /// All settings of a sound.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Patch {
@@ -120,6 +142,8 @@ pub struct Patch {
     pub sub: SubSettings,
     /// Noise source.
     pub noise: NoiseSettings,
+    /// The filter of every note.
+    pub filter: FilterSettings,
     /// The envelope that shapes the volume of every note.
     pub amp_envelope: EnvelopeSettings,
     /// Linear output gain.

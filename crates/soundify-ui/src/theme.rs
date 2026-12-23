@@ -22,6 +22,8 @@ pub const ACCENT_B: Color32 = Color32::from_rgb(0xff, 0x9f, 0x4a);
 pub const ACCENT_SUB: Color32 = Color32::from_rgb(0xf2, 0x6d, 0x9b);
 /// Noise source.
 pub const ACCENT_NOISE: Color32 = Color32::from_rgb(0xc9, 0xd1, 0x5a);
+/// Filter.
+pub const ACCENT_FILTER: Color32 = Color32::from_rgb(0x7f, 0xd9, 0x6a);
 /// Envelopes.
 pub const ACCENT_ENV: Color32 = Color32::from_rgb(0x9d, 0x8c, 0xff);
 /// Everything that belongs to no section.

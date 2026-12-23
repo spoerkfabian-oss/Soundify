@@ -7,6 +7,7 @@ use soundify_dsp::{Tables, Wavetable};
 use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
 use crate::envelope_view::envelope_view;
+use crate::filter_panel::{choose_type, filter_panel};
 use crate::keyboard::Keyboard;
 use crate::knob::knob;
 use crate::meter::Meter;
@@ -15,8 +16,10 @@ use crate::theme;
 use crate::wave_view::WaveView;
 
 /// Size the screen is made for, in points.
-pub const EDITOR_SIZE: Vec2 = vec2(920.0, 668.0);
+pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
 
+/// Width of the filter section; the oscillators share the rest.
+const FILTER_WIDTH: f32 = 252.0;
 const WAVE_HEIGHT: f32 = 128.0;
 const ENVELOPE_VIEW: Vec2 = vec2(205.0, 70.0);
 const KEYBOARD_HEIGHT: f32 = 72.0;
@@ -94,11 +97,18 @@ impl Editor {
         for editor in &mut self.table_editors {
             editor.show(ui.ctx(), params, shared, self.tables.library());
         }
-        ui.columns_const(|columns: &mut [Ui; 2]| {
-            let parts = self.waves.iter_mut().zip(&mut self.table_editors);
-            for (ui, (wave, editor)) in columns.iter_mut().zip(parts) {
-                oscillator(ui, wave, editor, params, shared, &self.tables);
+        ui.horizontal_top(|ui| {
+            let gap = ui.spacing().item_spacing.x;
+            let width = (ui.available_width() - FILTER_WIDTH) / 2.0 - gap;
+            let top_down = egui::Layout::top_down(egui::Align::Min);
+            for (wave, editor) in self.waves.iter_mut().zip(&mut self.table_editors) {
+                ui.allocate_ui_with_layout(vec2(width, 0.0), top_down, |ui| {
+                    oscillator(ui, wave, editor, params, shared, &self.tables);
+                });
             }
+            ui.allocate_ui_with_layout(vec2(FILTER_WIDTH, 0.0), top_down, |ui| {
+                filter(ui, params);
+            });
         });
         ui.horizontal_top(|ui| {
             small_source(
@@ -224,7 +234,26 @@ fn oscillator(
     });
 }
 
-/// Checkbox that switches a sound source on or off.
+fn filter(ui: &mut Ui, params: &dyn ParamAccess) {
+    let on = params.get(ParamId::FILTER_ENABLED) >= 0.5;
+    let accent = if on {
+        theme::ACCENT_FILTER
+    } else {
+        theme::TEXT_DIM
+    };
+    section(ui, |ui| {
+        ui.horizontal(|ui| {
+            switch(ui, params, ParamId::FILTER_ENABLED);
+            title(ui, "FILTER", accent);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                choose_type(ui, params);
+            });
+        });
+        filter_panel(ui, params, WAVE_HEIGHT, accent);
+    });
+}
+
+/// Checkbox that switches a section on or off.
 fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
     let mut on = params.get(id) >= 0.5;
     let response = ui.checkbox(&mut on, "");

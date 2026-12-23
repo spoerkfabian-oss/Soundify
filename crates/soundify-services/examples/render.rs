@@ -41,18 +41,21 @@ fn main() -> anyhow::Result<()> {
         let load = start.elapsed().as_secs_f32() / seconds * 100.0;
         println!("{name}: {load:.0} % of one core");
     };
+    patch.filter.drive = 0.5;
     println!("{MAX_VOICES} voices, 2 oscillators x {MAX_UNISON} unison, sub and noise");
     measure("no warp", patch);
+    patch.filter.enabled = true;
+    measure("no warp, filter", patch);
     patch.oscillators[0].warp = WarpMode::Fm;
     patch.oscillators[0].warp_amount = 0.5;
-    measure("A with FM", patch);
+    measure("A with FM, filter", patch);
     patch.oscillators[1].warp = WarpMode::Fm;
     patch.oscillators[1].warp_amount = 0.5;
-    measure("both with FM", patch);
+    measure("both with FM, filter", patch);
     for oscillator in &mut patch.oscillators {
         oscillator.unison = 5;
     }
-    measure("both with FM, 5 unison", patch);
+    measure("both with FM, filter, 5 unison", patch);
 
     // The cost of a moving warp knob: a new cycle every few milliseconds.
     patch.oscillators[1].warp = WarpMode::Sync;
