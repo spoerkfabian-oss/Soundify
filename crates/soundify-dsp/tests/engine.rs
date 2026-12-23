@@ -32,6 +32,17 @@ fn patch() -> Patch {
                 ..oscillator()
             },
         ],
+        sub: SubSettings {
+            enabled: false,
+            shape: 0,
+            octave: 0,
+            level: 1.0,
+        },
+        noise: NoiseSettings {
+            enabled: false,
+            kind: 0,
+            level: 1.0,
+        },
         amp_envelope: EnvelopeSettings {
             attack: 0.001,
             decay: 0.1,
@@ -262,7 +273,71 @@ fn changing_settings_while_a_note_plays_does_not_click() {
         "second oscillator",
         change(|p| p.oscillators[1].enabled = true),
     );
+    assert_no_click("sub on", change(|p| p.sub.enabled = true));
     assert_no_click("table", change(|p| p.oscillators[0].table = 2));
+}
+
+/// Only the sub oscillator or only the noise.
+fn without_oscillators() -> Patch {
+    let mut p = patch();
+    p.oscillators[0].enabled = false;
+    p
+}
+
+#[test]
+fn the_sub_oscillator_plays_its_shapes_in_its_octave() {
+    for (shape, name) in SUB_SHAPES.iter().enumerate() {
+        let mut p = without_oscillators();
+        p.sub.enabled = true;
+        p.sub.shape = shape;
+        p.sub.octave = -1;
+        let mut e = engine(p);
+        e.note_on(69, 1.0);
+        let sub = render(&mut e, 4_800);
+
+        let mut p = patch();
+        p.oscillators[0].position = shape as f32 / 3.0;
+        let mut e = engine(p);
+        e.note_on(57, 1.0);
+        assert!(peak(&sub.0) > 0.1);
+        let worst = sub
+            .0
+            .iter()
+            .zip(render(&mut e, 4_800).0)
+            .fold(0.0_f32, |p, (a, b)| p.max((a - b).abs()));
+        assert!(worst < 1.0e-3, "{name}: {worst}");
+    }
+}
+
+#[test]
+fn noise_follows_the_envelope_and_differs_between_sides_and_notes() {
+    let mut p = without_oscillators();
+    p.noise.enabled = true;
+    for kind in 0..NOISE_KINDS.len() {
+        p.noise.kind = kind;
+        let mut e = engine(p);
+        e.note_on(60, 1.0);
+        let (l, r) = render(&mut e, 4_800);
+        assert!(peak(&l) > 0.1 && l != r);
+        e.note_off(60);
+        render(&mut e, 9_600);
+        assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
+        e.note_on(60, 1.0);
+        assert_ne!(render(&mut e, 4_800).0, l);
+    }
+}
+
+#[test]
+fn switching_the_noise_off_silences_it() {
+    let mut p = without_oscillators();
+    p.noise.enabled = true;
+    let mut e = engine(p);
+    e.note_on(60, 1.0);
+    assert!(peak(&render(&mut e, 4_800).0) > 0.1);
+    p.noise.enabled = false;
+    e.set_patch(p);
+    render(&mut e, 9_600);
+    assert_eq!(peak(&render(&mut e, 1_000).0), 0.0);
 }
 
 #[test]

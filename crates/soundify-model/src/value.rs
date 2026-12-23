@@ -1,7 +1,5 @@
 //! Conversion between knob positions (0 to 1), real values and text.
 
-use soundify_dsp::FACTORY_NAMES;
-
 /// How a knob position maps to the parameter's real value.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Curve {
@@ -79,8 +77,8 @@ pub enum Format {
     Count,
     /// "On" or "Off".
     Switch,
-    /// Name of a built-in wavetable.
-    Table,
+    /// Name from a list, by its place.
+    Choice(&'static [&'static str]),
 }
 
 impl Format {
@@ -105,7 +103,7 @@ impl Format {
             Format::Seconds => format!("{value:.2} s"),
             Format::Count => format!("{value:.0}"),
             Format::Switch => if value >= 0.5 { "On" } else { "Off" }.into(),
-            Format::Table => FACTORY_NAMES
+            Format::Choice(names) => names
                 .get(value.max(0.0) as usize)
                 .copied()
                 .unwrap_or("?")
@@ -138,9 +136,9 @@ impl Format {
                 "off" | "0" => 0.0,
                 _ => return None,
             },
-            Format::Table => FACTORY_NAMES
-                .iter()
-                .position(|n| n.eq_ignore_ascii_case(&text))? as f32,
+            Format::Choice(names) => {
+                names.iter().position(|n| n.eq_ignore_ascii_case(&text))? as f32
+            }
             _ => number.ok()?,
         })
     }
@@ -149,6 +147,8 @@ impl Format {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const CHOICE: Format = Format::Choice(&["Saw", "Saw to Square"]);
 
     #[test]
     fn text_shows_the_unit_people_expect() {
@@ -163,8 +163,8 @@ mod tests {
             (Format::Seconds, 0.9999, "1.00 s"),
             (Format::Semitones, 7.0, "+7 st"),
             (Format::Cents, -0.01, "0.0 ct"),
-            (Format::Table, 1.0, "Saw to Square"),
-            (Format::Table, 99.0, "?"),
+            (CHOICE, 1.0, "Saw to Square"),
+            (CHOICE, 99.0, "?"),
         ] {
             assert_eq!(format.text(value), text);
         }
@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn nonsense_is_not_a_value() {
-        for f in [Format::Percent, Format::Pan, Format::Seconds, Format::Table] {
+        for f in [Format::Percent, Format::Pan, Format::Seconds, CHOICE] {
             assert_eq!(f.parse("banana"), None, "{f:?}");
             assert_eq!(f.parse(""), None, "{f:?}");
         }

@@ -44,28 +44,23 @@ impl OscillatorControl {
     /// Prepares the next block. `coefficient` is how far to move towards the settings
     /// (1 = jump).
     pub fn next_block(&mut self, s: &OscillatorSettings, coefficient: f32) -> OscillatorBlock {
-        let follow = |smoother: &mut Smoother, target: f32| {
-            if coefficient >= 1.0 {
-                smoother.snap(target)
-            } else {
-                smoother.advance(target, coefficient)
-            }
-        };
-        let position = follow(&mut self.position, s.position);
+        let position = self.position.follow(s.position, coefficient);
         let position_from = if coefficient >= 1.0 {
             position
         } else {
             self.last_position
         };
         self.last_position = position;
-        let cents = follow(&mut self.fine, s.fine_cents)
+        let cents = self.fine.follow(s.fine_cents, coefficient)
             + 100.0 * s.semitones as f32
             + 1200.0 * s.octave as f32;
-        let detune = follow(&mut self.detune, s.detune_cents);
-        let blend = follow(&mut self.blend, s.blend);
-        let width = follow(&mut self.width, s.width);
-        let pan = follow(&mut self.pan, s.pan);
-        let level = follow(&mut self.level, if s.enabled { s.level } else { 0.0 });
+        let detune = self.detune.follow(s.detune_cents, coefficient);
+        let blend = self.blend.follow(s.blend, coefficient);
+        let width = self.width.follow(s.width, coefficient);
+        let pan = self.pan.follow(s.pan, coefficient);
+        let level = self
+            .level
+            .follow(if s.enabled { s.level } else { 0.0 }, coefficient);
 
         let count = s.unison.clamp(1, MAX_UNISON);
         let mut block = OscillatorBlock {

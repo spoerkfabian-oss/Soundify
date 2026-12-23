@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows.
+Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 has begun.**
 
 Each phase ends with something that can be heard or clicked, and with `cargo xtask check` green.
 
@@ -17,8 +17,9 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 
 ## Phase 2 — Full sound sources
 - [ ] Warp modes Bend +/-, Asym, PWM, Sync, FM from the other oscillator, shown in the waveform display. *Design:* warps change the phase before the table is read; the oscillator runs at 2x (Sync and FM 4x) and picks its table version by the steepest phase speed
-- [ ] Sub oscillator: sine, triangle, saw, square
-- [ ] Noise oscillator: white, pink, and samples for attacks and textures
+- [x] Sub oscillator: sine, triangle, saw, square
+- [x] Noise oscillator: white, pink
+- [ ] Noise from samples, for attacks and textures
 - [ ] Import of single-cycle WAVs and of files with several cycles; simple wavetable editor (draw, harmonics)
 - [ ] MIDI input in the app; pitch bend, mod wheel, sustain pedal
 - [ ] **Accepted when**: aliasing tests cover every warp mode and an imported WAV plays in app and plugin

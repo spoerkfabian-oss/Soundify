@@ -15,9 +15,11 @@
 | 2026-12-23 | Start sound: five-voice saw unison from OSC A | the self-test is musical right after the start |
 | 2026-12-23 | 8 stored samples per harmonic | with 4, false tones were only 54 dB down |
 | 2026-12-23 | The installer puts plugins into the per-user folders under `%LOCALAPPDATA%\Programs\Common` | no administrator rights; Musiton searches there |
+| 2026-12-23 | Phase 2 begins before the listening test of phase 1 | the owner asked to go on; the test needs their Windows computer |
+| 2026-12-23 | Sub and noise have no pan knob | keeps the window size; a sub belongs in the centre. Can be added later |
+| 2026-12-23 | Sub and noise are off in the start sound | the start sound stays as it was |
 
 ## Open issues
-- **The repository is private.** Releases cannot be downloaded without signing in, so neither the install command nor the self-update works until the owner makes it public.
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
 - Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
@@ -26,4 +28,5 @@
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
 
 ## Phase log
+- **Phase 2 (in progress).** Sub oscillator and noise are built.
 - **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.

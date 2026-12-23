@@ -1,6 +1,7 @@
 //! One playing note.
 
 use crate::envelope::{Envelope, EnvelopeRates};
+use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock};
 use crate::patch::OSCILLATOR_COUNT;
 use crate::wavetable::Wavetable;
@@ -11,6 +12,10 @@ use crate::CONTROL_BLOCK;
 pub struct VoiceBlock {
     /// Oscillators A and B.
     pub oscillators: [OscillatorBlock; OSCILLATOR_COUNT],
+    /// Sub oscillator.
+    pub sub: OscillatorBlock,
+    /// Noise source.
+    pub noise: NoiseBlock,
     /// Rates of the volume envelope.
     pub envelope: EnvelopeRates,
 }
@@ -28,6 +33,8 @@ pub struct Voice {
     fresh: bool,
     envelope: Envelope,
     oscillators: [Oscillator; OSCILLATOR_COUNT],
+    sub: Oscillator,
+    noise: Noise,
 }
 
 impl Voice {
@@ -100,6 +107,21 @@ impl Voice {
             }
             oscillator.render(osc_block, library, self.pitch, self.velocity, len, &mut raw);
         }
+        if self.fresh {
+            // The single sub voice starts at phase 0 and needs no random numbers.
+            self.sub.start(&block.sub, self.velocity, || 0);
+            self.noise.start(&block.noise, self.velocity, self.age);
+        }
+        self.sub.render(
+            &block.sub,
+            library,
+            self.pitch,
+            self.velocity,
+            len,
+            &mut raw,
+        );
+        self.noise
+            .render(&block.noise, self.velocity, len, &mut raw);
         self.fresh = false;
         let [raw_left, raw_right] = &raw;
         let [left, right] = out;

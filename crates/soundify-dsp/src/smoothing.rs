@@ -23,6 +23,15 @@ impl Smoother {
         target
     }
 
+    /// Jumps if `coefficient` is 1, otherwise moves towards `target`.
+    pub fn follow(&mut self, target: f32, coefficient: f32) -> f32 {
+        if coefficient >= 1.0 {
+            self.snap(target)
+        } else {
+            self.advance(target, coefficient)
+        }
+    }
+
     /// Moves towards `target` and returns the new value.
     pub fn advance(&mut self, target: f32, coefficient: f32) -> f32 {
         self.value += (target - self.value) * coefficient;

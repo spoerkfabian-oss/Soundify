@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::envelope::EnvelopeRates;
+use crate::noise::NoiseControl;
 use crate::oscillator::OscillatorControl;
 use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::self_test::{PhraseEvent, PhrasePlayer};
@@ -25,6 +26,8 @@ pub struct Engine {
     patch: Patch,
     voices: [Voice; MAX_VOICES],
     controls: [OscillatorControl; OSCILLATOR_COUNT],
+    sub: OscillatorControl,
+    noise: NoiseControl,
     master: Smoother,
     last_master: f32,
     notes_started: u64,
@@ -41,6 +44,8 @@ impl Engine {
             patch,
             voices: Default::default(),
             controls: Default::default(),
+            sub: Default::default(),
+            noise: Default::default(),
             master: Smoother::default(),
             last_master: 0.0,
             notes_started: 0,
@@ -164,6 +169,10 @@ impl Engine {
                 a.next_block(settings_a, coefficient),
                 b.next_block(settings_b, coefficient),
             ],
+            sub: self
+                .sub
+                .next_block(&self.patch.sub.as_oscillator(), coefficient),
+            noise: self.noise.next_block(&self.patch.noise, coefficient),
             envelope: EnvelopeRates::new(&self.patch.amp_envelope, self.sample_rate),
         };
         let target = self.patch.master_gain * HEADROOM;

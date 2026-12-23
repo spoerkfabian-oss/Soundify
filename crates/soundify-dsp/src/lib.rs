@@ -7,6 +7,7 @@
 mod engine;
 mod envelope;
 mod factory;
+mod noise;
 mod oscillator;
 mod patch;
 mod self_test;
@@ -17,8 +18,11 @@ mod wavetable;
 pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
 pub use factory::{factory_library, FACTORY_NAMES};
+pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
-pub use patch::{OscillatorSettings, Patch, OSCILLATOR_COUNT};
+pub use patch::{
+    NoiseSettings, OscillatorSettings, Patch, SubSettings, OSCILLATOR_COUNT, SUB_SHAPES,
+};
 pub use self_test::SELF_TEST_SECONDS;
 pub use wavetable::{Spectrum, Wavetable};
 

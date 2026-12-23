@@ -26,6 +26,8 @@ fn main() -> anyhow::Result<()> {
         oscillator.enabled = true;
         oscillator.unison = MAX_UNISON;
     }
+    patch.sub.enabled = true;
+    patch.noise.enabled = true;
     let mut engine = Engine::new(factory_library(), RATE as f32, patch);
     for i in 0..MAX_VOICES {
         engine.note_on(36 + 3 * i as u8, 1.0);
@@ -33,6 +35,6 @@ fn main() -> anyhow::Result<()> {
     let start = Instant::now();
     engine.process(&mut left, &mut right);
     let load = start.elapsed().as_secs_f32() / seconds * 100.0;
-    println!("{MAX_VOICES} voices x 2 oscillators x {MAX_UNISON} unison: {load:.0} % of one core");
+    println!("{MAX_VOICES} voices x 2 oscillators x {MAX_UNISON} unison, sub and noise: {load:.0} % of one core");
     Ok(())
 }

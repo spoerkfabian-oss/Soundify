@@ -45,6 +45,17 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
     };
     let mut patch = Patch {
         oscillators: [oscillator; 2],
+        sub: SubSettings {
+            enabled: true,
+            shape: 0,
+            octave: 0,
+            level: 1.0,
+        },
+        noise: NoiseSettings {
+            enabled: true,
+            kind: 0,
+            level: 1.0,
+        },
         amp_envelope: EnvelopeSettings {
             attack: 0.01,
             decay: 0.1,
@@ -68,6 +79,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[0].position = i as f32 / 400.0;
         patch.oscillators[1].table = i % 4;
         patch.oscillators[1].unison = 1 + i % 16;
+        patch.sub.shape = i % 4;
+        patch.noise.kind = i % 2;
         engine.set_patch(patch);
         engine.process(&mut l, &mut r);
     }
