@@ -121,6 +121,8 @@ impl Plugin for Soundify {
                     // CLAP's "all notes" (-1) arrives as 255.
                     if note > 127 {
                         instrument.release_all();
+                    } else if matches!(event, NoteEvent::Choke { .. }) {
+                        instrument.cut_off(note);
                     } else {
                         instrument.note_off(note);
                     }

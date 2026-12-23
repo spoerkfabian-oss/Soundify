@@ -50,6 +50,7 @@ impl Instrument {
     /// from the interface. `interface_open` is false when no window exists; keys that were
     /// down when it closed are then released.
     pub fn begin_block(&mut self, patch: Patch, interface_open: bool) {
+        soundify_profiling::zone!("Apply input");
         self.engine.set_patch(patch);
         self.own_tables_wait |= self.own_tables.update();
         if self.own_tables_wait {
@@ -88,6 +89,11 @@ impl Instrument {
         self.engine.note_off(note);
     }
 
+    /// Releases a note from MIDI even if the sustain pedal is down.
+    pub fn cut_off(&mut self, note: u8) {
+        self.engine.release(note);
+    }
+
     /// Applies a MIDI message from a DAW.
     pub fn midi(&mut self, message: MidiMessage) {
         let engine = &mut self.engine;
@@ -116,6 +122,7 @@ impl Instrument {
     /// Renders samples, overwriting both buffers.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.engine.process(left, right);
+        soundify_profiling::counter!("Voices", self.engine.active_voices() as f64);
         let peak = left
             .iter()
             .chain(right.iter())

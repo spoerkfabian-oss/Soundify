@@ -49,6 +49,22 @@ cargo xtask bundle soundify-plugin --release
 
 All steps, tests and the Linux packages needed: [CLAUDE.md](CLAUDE.md). How it works: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Find stutters with Timesaver
+
+This shows live how long audio blocks and window pictures take. In a folder with [Timesaver](https://github.com/spoerkfabian-oss/Timesaver), start its window and click **Live**:
+
+```bash
+cargo run --release -p trace-app
+```
+
+Then, in the folder of Soundify:
+
+```bash
+cargo run --release -p soundify-app --features profiling -- --profile live
+```
+
+`--profile my.trace` writes a file instead, which Timesaver opens later. Released versions cannot record.
+
 ## Licence
 
 [GPL-3.0](LICENSE).

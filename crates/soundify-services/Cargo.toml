@@ -14,6 +14,7 @@ cpal = "0.18"
 midir = "0.11"
 serde_json.workspace = true
 sha2 = "0.10"
+soundify-profiling.workspace = true
 thiserror.workspace = true
 ureq = "3"
 

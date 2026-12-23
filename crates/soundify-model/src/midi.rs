@@ -474,6 +474,29 @@ mod tests {
     }
 
     #[test]
+    fn a_note_that_is_cut_off_ignores_the_pedal() {
+        let mut s = Setup::new();
+        s.instrument.midi(MidiMessage::Sustain(true));
+        s.instrument.note_on(60, 1.0);
+        s.instrument.cut_off(60);
+        assert_eq!(s.blocks(LONG), 0);
+    }
+
+    #[test]
+    fn a_pedal_held_on_two_keyboards_ends_with_the_last() {
+        let mut s = Setup::new();
+        let (mut a, mut b) = (s.keyboard(), s.keyboard());
+        a.receive(&[0xB0, 64, 127]);
+        b.receive(&[0xB0, 64, 127]);
+        a.receive(&[0x90, 60, 100]);
+        a.receive(&[0x80, 60, 0]);
+        drop(a);
+        assert_eq!(s.blocks(LONG), 1);
+        b.receive(&[0xB0, 64, 0]);
+        assert_eq!(s.blocks(LONG), 0);
+    }
+
+    #[test]
     fn without_a_keyboard_the_daw_keeps_control() {
         let mut s = Setup::new();
         s.instrument.midi(MidiMessage::Sustain(true));

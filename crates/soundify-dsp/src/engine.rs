@@ -123,7 +123,7 @@ impl Engine {
     }
 
     /// Releases a note, whatever the pedal does.
-    fn release(&mut self, note: u8) {
+    pub fn release(&mut self, note: u8) {
         let held = self.voices.iter_mut().filter(|v| v.holds(note));
         held.for_each(Voice::release);
     }
@@ -234,6 +234,7 @@ impl Engine {
 
     /// Renders one control block into silent buffers.
     fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
+        soundify_profiling::zone!("Control block");
         let len = left.len().min(right.len()).min(CONTROL_BLOCK);
         // At the end of this block every sounding note plays the newest tables.
         self.tables_settled = true;
@@ -256,6 +257,7 @@ impl Engine {
         self.turn = 1 - self.turn.min(1);
         let turn = self.turn;
         let mut next = |i: usize| {
+            soundify_profiling::zone!("Oscillator settings and warp");
             let s = &settings[i];
             let wave = tables.choose(i, s);
             let warped = self.warped[i].advance(tables, wave, s, len, rate, silent, i == turn);
@@ -304,6 +306,7 @@ impl Engine {
             warped: &self.warped,
             halfband: &self.halfband,
         };
+        soundify_profiling::zone!("Voices");
         for voice in &mut self.voices {
             voice.render(&block, &waves, &mut random, len, &mut mix);
         }

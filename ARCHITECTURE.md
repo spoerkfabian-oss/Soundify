@@ -15,6 +15,7 @@ Dependencies point only upwards in this table.
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
 | App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
+| Tools | `soundify-profiling` | measuring points for the Timesaver profiler; empty in normal builds |
 | Tools | `xtask` | `cargo xtask check` and `cargo xtask bundle` |
 
 App and plugin differ only in where parameters live and who asks for samples. Both show `soundify_ui::Editor` and play `soundify_model::Instrument`.

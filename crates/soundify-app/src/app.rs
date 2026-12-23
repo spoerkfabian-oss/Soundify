@@ -42,6 +42,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        soundify_profiling::zone!("Window");
         self.sound.keep_running();
         let status = self.sound.status();
         let midi = &mut self.midi;
@@ -63,10 +64,12 @@ impl eframe::App for App {
                 };
                 midi.show(ui);
             };
+            soundify_profiling::zone!("Editor");
             self.editor.show(ui, &*self.params, &self.shared, extra);
         });
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.
         ctx.request_repaint();
+        soundify_profiling::frame_mark!("Frame");
     }
 }
