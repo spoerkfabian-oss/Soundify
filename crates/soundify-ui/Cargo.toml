@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 egui.workspace = true
 soundify-dsp.workspace = true
+soundify-files.workspace = true
 soundify-model.workspace = true
 
 [lints]

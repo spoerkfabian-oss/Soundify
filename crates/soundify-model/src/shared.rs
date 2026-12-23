@@ -1,5 +1,6 @@
-//! Lock-free exchange between the interface and the audio thread, apart from parameters.
+//! Exchange between the interface and the audio thread, apart from parameters.
 
+use crate::own_tables::OwnTables;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// A set of MIDI notes: bit `n` stands for note `n`.
@@ -51,9 +52,15 @@ pub struct SharedState {
     /// Largest output level since the interface last looked (`f32` bits).
     peak: AtomicU32,
     voices: AtomicU32,
+    own_tables: OwnTables,
 }
 
 impl SharedState {
+    /// The own wavetables. Not for the audio thread.
+    pub fn own_tables(&self) -> &OwnTables {
+        &self.own_tables
+    }
+
     /// Interface: these keys are down now, and `pressed` went down since the last call.
     pub fn set_keys(&self, held: Keys, pressed: Keys) {
         // `tapped` first: if the audio thread looks in between, the note starts now and is

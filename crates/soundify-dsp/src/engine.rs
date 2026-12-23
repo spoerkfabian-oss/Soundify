@@ -10,6 +10,7 @@ use crate::oscillator::{OscillatorControl, Source, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
+use crate::tables::{OwnWavetables, Tables};
 use crate::voice::{Voice, VoiceBlock};
 use crate::warp::WarpedCycle;
 use crate::wavetable::Wavetable;
@@ -24,7 +25,9 @@ const HEADROOM: f32 = 0.35;
 /// The sound engine. Creating it allocates; everything else is real-time safe.
 #[derive(Debug, Clone)]
 pub struct Engine {
-    library: Arc<[Wavetable]>,
+    tables: Tables,
+    /// Every note has switched to the newest own tables, so older ones are out of use.
+    tables_settled: bool,
     sample_rate: f32,
     patch: Patch,
     voices: [Voice; MAX_VOICES],
@@ -43,10 +46,11 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Creates a silent engine that plays `patch` with the tables of `library`.
+    /// Creates a silent engine that plays `patch` with the built-in tables `library`.
     pub fn new(library: Arc<[Wavetable]>, sample_rate: f32, patch: Patch) -> Self {
         Self {
-            library,
+            tables: Tables::new(library),
+            tables_settled: true,
             sample_rate,
             patch,
             voices: Default::default(),
@@ -67,6 +71,18 @@ impl Engine {
     /// Changes the sound. Playing notes follow without clicks.
     pub fn set_patch(&mut self, patch: Patch) {
         self.patch = patch;
+    }
+
+    /// Exchanges the own tables of all oscillators; playing notes follow without clicks.
+    /// Returns false if notes still have to leave the tables before: then nothing happens,
+    /// try again after the next samples. Tables may be let go here, so the caller must see to
+    /// it that somebody outside the audio thread holds them too.
+    pub fn set_own_tables(&mut self, own: &OwnWavetables) -> bool {
+        if !self.tables_settled {
+            return false;
+        }
+        self.tables_settled = !self.tables.set_own(own);
+        true
     }
 
     /// Starts a note. `velocity` is 0 to 1. A note that still sounds is played again in its
@@ -165,6 +181,8 @@ impl Engine {
     /// Renders one control block into silent buffers.
     fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
         let len = left.len().min(right.len()).min(CONTROL_BLOCK);
+        // At the end of this block every sounding note plays the newest tables.
+        self.tables_settled = true;
         // Nothing sounds: new settings can apply at once, without a glide.
         if self.voices.iter().all(|v| !v.is_active()) {
             // No warp has to be computed, and the next note starts with the settings of then.
@@ -178,15 +196,16 @@ impl Engine {
             block_coefficient(len, self.sample_rate)
         };
         let settings = &self.patch.oscillators;
-        let (library, rate) = (&self.library, self.sample_rate);
+        let (tables, rate) = (&self.tables, self.sample_rate);
         // The oscillators take turns with new warped cycles, so that never both fall into the
         // same block.
         self.turn = 1 - self.turn.min(1);
         let turn = self.turn;
         let mut next = |i: usize| {
             let s = &settings[i];
-            let warped = self.warped[i].advance(library, s, len, rate, silent, i == turn);
-            let source = Source::of(i, settings);
+            let wave = tables.choose(i, s);
+            let warped = self.warped[i].advance(tables, wave, s, len, rate, silent, i == turn);
+            let source = Source::of(i, settings, tables);
             self.controls[i].next_block(&settings[i], source, warped, coefficient)
         };
         let block = VoiceBlock {
@@ -220,7 +239,7 @@ impl Engine {
             *state
         };
         let waves = Waves {
-            library: &self.library,
+            tables: &self.tables,
             warped: &self.warped,
             halfband: &self.halfband,
         };

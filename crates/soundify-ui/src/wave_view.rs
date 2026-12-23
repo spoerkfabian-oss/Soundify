@@ -1,7 +1,7 @@
 //! Display of a wavetable: the current waveform (2D) or all frames behind each other (3D).
 
 use egui::{pos2, vec2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
-use soundify_dsp::{draw_oscillator, OscillatorSettings, Wavetable, OSCILLATOR_COUNT};
+use soundify_dsp::{draw_oscillator, OscillatorSettings, Tables, OSCILLATOR_COUNT};
 
 use crate::theme;
 
@@ -24,13 +24,18 @@ pub struct WaveView {
 type Oscillators = [OscillatorSettings; OSCILLATOR_COUNT];
 
 impl WaveView {
+    /// Call when the wavetables themselves have changed.
+    pub fn refresh(&mut self) {
+        self.stack = None;
+    }
+
     /// Draws oscillator `which` as it sounds, warp included. A click switches between 2D and
     /// 3D.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         size: Vec2,
-        library: &[Wavetable],
+        tables: &Tables,
         oscillators: &Oscillators,
         which: usize,
         accent: Color32,
@@ -43,7 +48,7 @@ impl WaveView {
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 4.0, theme::WELL);
         let mut cycle = [0.0; CYCLE_POINTS];
-        draw_oscillator(library, oscillators, which, position, &mut cycle);
+        draw_oscillator(tables, oscillators, which, position, &mut cycle);
         if self.flat {
             let area = rect.shrink2(vec2(8.0, 12.0));
             let zero = area.center().y;
@@ -53,7 +58,7 @@ impl WaveView {
             painter.add(Shape::line(points, Stroke::new(2.0_f32, accent)));
         } else {
             for (i, frame) in self
-                .frames(library, oscillators, which)
+                .frames(tables, oscillators, which)
                 .iter()
                 .enumerate()
                 .rev()
@@ -77,18 +82,13 @@ impl WaveView {
     }
 
     /// The frames of the 3D view, computed again only when the settings change.
-    fn frames(
-        &mut self,
-        library: &[Wavetable],
-        oscillators: &Oscillators,
-        which: usize,
-    ) -> &[Vec<f32>] {
+    fn frames(&mut self, tables: &Tables, oscillators: &Oscillators, which: usize) -> &[Vec<f32>] {
         if self.stack.as_ref().is_none_or(|(o, _)| o != oscillators) {
             let frames = (0..STACK_FRAMES)
                 .map(|i| {
                     let mut frame = vec![0.0; STACK_POINTS];
                     let position = i as f32 / (STACK_FRAMES - 1) as f32;
-                    draw_oscillator(library, oscillators, which, position, &mut frame);
+                    draw_oscillator(tables, oscillators, which, position, &mut frame);
                     frame
                 })
                 .collect();
@@ -108,7 +108,7 @@ fn layer(rect: Rect, depth: f32) -> Rect {
 }
 
 /// Screen points of samples from -1 to 1, closed so that the cycle ends where it starts.
-fn curve(samples: &[f32], area: Rect) -> Vec<Pos2> {
+pub fn curve(samples: &[f32], area: Rect) -> Vec<Pos2> {
     let n = samples.len().max(1);
     (0..=n)
         .zip(samples.iter().cycle())
@@ -122,7 +122,7 @@ fn curve(samples: &[f32], area: Rect) -> Vec<Pos2> {
 }
 
 /// The area between a curve and the height `zero`.
-fn fill(points: &[Pos2], zero: f32, color: Color32) -> Shape {
+pub fn fill(points: &[Pos2], zero: f32, color: Color32) -> Shape {
     let mut mesh = Mesh::default();
     for p in points {
         let i = mesh.vertices.len() as u32;

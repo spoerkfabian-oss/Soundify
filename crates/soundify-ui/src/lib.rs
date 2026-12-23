@@ -8,6 +8,7 @@ mod envelope_view;
 mod keyboard;
 mod knob;
 mod meter;
+mod table_editor;
 pub mod theme;
 mod wave_view;
 

@@ -1,5 +1,7 @@
 //! Behaviour of the whole engine, measured on its output.
 
+use std::sync::Arc;
+
 use realfft::RealFftPlanner;
 use soundify_dsp::*;
 
@@ -9,6 +11,7 @@ fn oscillator() -> OscillatorSettings {
     OscillatorSettings {
         enabled: true,
         table: 0,
+        own_table: false,
         position: 2.0 / 3.0, // saw: the richest basic shape
         warp: WarpMode::Off,
         warp_amount: 0.0,
@@ -97,7 +100,13 @@ fn spectrum(samples: &[f32]) -> Vec<f32> {
 
 /// Loudest partial that is not a harmonic of `note`, in dB below the loudest one.
 fn worst_alias_db(patch: Patch, note: u8) -> f32 {
+    worst_alias(patch, &None, note)
+}
+
+/// The same with an own table for oscillator A.
+fn worst_alias(patch: Patch, own: &Option<Arc<Wavetable>>, note: u8) -> f32 {
     let mut e = engine(patch);
+    e.set_own_tables(&[own.clone(), None]);
     e.note_on(note, 1.0);
     render(&mut e, 4_800);
     let (l, _) = render(&mut e, 1 << 15);
@@ -379,6 +388,52 @@ fn warp_changes_and_modes_do_not_click() {
     }
 }
 
+/// Loudest tone between 2 and 10 kHz while a knob moves, in dB below the loudest of all.
+fn clicks_db(patch: Patch, note: u8, change: impl Fn(&mut Patch, f32)) -> f32 {
+    let mut e = engine(patch);
+    e.note_on(note, 1.0);
+    render(&mut e, 4_800);
+    let mut out = Vec::new();
+    for i in 0..512 {
+        let mut p = patch;
+        change(&mut p, i as f32 / 512.0);
+        e.set_patch(p);
+        out.extend(render(&mut e, 32).0);
+    }
+    let bins = spectrum(&out);
+    let bin = |hz: f32| (hz / RATE * out.len() as f32) as usize;
+    let loudest = bins.iter().fold(0.0_f32, |p, b| p.max(*b));
+    let clicks = peak(&bins[bin(2_000.0)..bin(10_000.0)]);
+    20.0 * (clicks / loudest).log10()
+}
+
+#[test]
+fn the_pitch_of_a_high_fm_modulator_moves_without_clicks() {
+    // A low sine with a modulator between 18.8 and 21 kHz: nothing belongs in the middle.
+    let mut p = warped(7, 1.0);
+    p.oscillators[0].position = 0.0;
+    p.oscillators[1].position = 0.0;
+    p.oscillators[0].octave = -3;
+    p.oscillators[1].octave = 4;
+    p.oscillators[1].semitones = 12;
+    let db = clicks_db(p, 75, |p, t| {
+        p.oscillators[1].fine_cents = 100.0 * (t * 60.0).sin();
+    });
+    assert!(db < -85.0, "{db:.1} dB");
+}
+
+#[test]
+fn a_tone_that_leaves_the_audible_range_fades_out() {
+    // A sine at 22 kHz that is tuned up beyond half the sample rate and back.
+    let mut p = smooth_patch();
+    p.oscillators[0].octave = 2;
+    let db = clicks_db(p, 113, |p, t| {
+        p.oscillators[0].fine_cents = 100.0 * (t * 40.0).sin();
+        p.oscillators[0].semitones = 1;
+    });
+    assert!(db < -50.0, "{db:.1} dB");
+}
+
 #[test]
 fn a_warp_without_amount_sounds_like_no_warp() {
     let play = |mode: usize| {
@@ -488,6 +543,89 @@ fn stealing_a_voice_does_not_click() {
     e.note_on(46, 0.8);
     out.extend(render(&mut e, 4_800).0);
     assert!(largest_step(&out) < normal * 1.5);
+}
+
+/// A table with one cycle of these harmonics.
+fn own(spectrum: &[(f32, f32)]) -> Option<Arc<Wavetable>> {
+    let cycle = cycle_of(spectrum, 2048);
+    Some(Arc::new(Wavetable::from_cycles_as_loud("own", &[cycle])))
+}
+
+fn with_own_table(mut p: Patch) -> Patch {
+    p.oscillators[0].own_table = true;
+    p
+}
+
+#[test]
+fn an_own_table_replaces_the_built_in_one_only_when_there_is_one() {
+    let play = |p: Patch, table: Option<Arc<Wavetable>>| {
+        let mut e = engine(p);
+        assert!(e.set_own_tables(&[table, None]));
+        e.note_on(57, 1.0);
+        render(&mut e, 4_800).0
+    };
+    let built_in = play(patch(), None);
+    let sine = own(&[(1.0, 0.0)]);
+    assert_eq!(play(with_own_table(patch()), None), built_in);
+    assert_eq!(play(patch(), sine.clone()), built_in);
+    let mut sine_patch = with_own_table(patch());
+    sine_patch.oscillators[0].table = 99;
+    let heard = play(sine_patch, sine);
+    let wanted = play(smooth_patch(), None);
+    let error = heard.iter().zip(&wanted).map(|(a, b)| (a - b).abs());
+    assert!(error.fold(0.0, f32::max) < 1.0e-3);
+}
+
+#[test]
+fn an_own_table_full_of_harmonics_has_no_audible_aliasing() {
+    // As loud at the top as at the bottom, like an endlessly narrow pulse. The false tones
+    // come from reading between samples and lie 44 dB below their equally loud neighbours.
+    let spectrum: Vec<_> = (0..1023)
+        .map(|i| (0.01 * (i as f32).cos(), 0.01 * (i as f32 * i as f32).sin()))
+        .collect();
+    let table = own(&spectrum);
+    for note in (21..=127).step_by(5) {
+        let db = worst_alias(with_own_table(patch()), &table, note);
+        assert!(db < -42.0, "note {note}: alias at {db:.1} dB");
+    }
+}
+
+#[test]
+fn exchanging_own_tables_while_a_note_plays_does_not_click() {
+    let (a, b) = (own(&[(1.0, 0.0)]), own(&[(-0.6, 0.3)]));
+    for warp in [WarpMode::Off, WarpMode::BendIn, WarpMode::Fm] {
+        assert_no_click(&format!("own table, {warp:?}"), |e| {
+            let mut p = with_own_table(smooth_patch());
+            p.oscillators[0].warp = warp;
+            p.oscillators[0].warp_amount = 0.2;
+            e.set_patch(p);
+            assert!(e.set_own_tables(&[a.clone(), a.clone()]));
+        });
+        let mut e = engine(with_own_table(smooth_patch()));
+        e.set_own_tables(&[a.clone(), None]);
+        e.note_on(45, 1.0);
+        let normal = largest_step(&render(&mut e, 4_800).0);
+        for table in [&b, &a, &None, &b] {
+            assert!(e.set_own_tables(&[table.clone(), None]));
+            let step = largest_step(&render(&mut e, 1_003).0);
+            assert!(step < normal * 1.5, "step {step}, normal {normal}");
+        }
+    }
+}
+
+#[test]
+fn a_table_that_notes_still_read_is_not_taken_away() {
+    let (a, b) = (own(&[(1.0, 0.0)]), own(&[(0.0, 1.0)]));
+    let mut e = engine(with_own_table(smooth_patch()));
+    e.note_on(45, 1.0);
+    render(&mut e, 100);
+    assert!(e.set_own_tables(&[a.clone(), None]));
+    assert!(
+        !e.set_own_tables(&[b.clone(), None]),
+        "notes have to leave first"
+    );
+    render(&mut e, 1);
+    assert!(e.set_own_tables(&[b.clone(), None]));
 }
 
 #[test]

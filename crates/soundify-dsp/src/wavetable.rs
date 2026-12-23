@@ -59,19 +59,20 @@ impl Wavetable {
     ///
     /// Allocates and is slow: never call it on the audio thread.
     pub fn from_spectra(name: &str, frames: &[Spectrum]) -> Self {
+        Self::build(name, frames, true)
+    }
+
+    fn build(name: &str, frames: &[Spectrum], same_loudness: bool) -> Self {
         let silent = [Spectrum::new()];
         let frames = if frames.is_empty() { &silent } else { frames };
         let mut table = Self::silent(name, frames.len());
         let mut writer = LevelWriter::new();
         for (i, frame) in frames.iter().enumerate() {
-            let mut bins: Vec<Complex32> = std::iter::once(Complex32::default())
-                .chain(
-                    frame
-                        .iter()
-                        .map(|&(sine, cosine)| Complex32::new(cosine * 0.5, -sine * 0.5)),
-                )
-                .collect();
+            let mut bins = bins_of(frame);
             writer.write(&bins, &mut table, i);
+            if !same_loudness {
+                continue;
+            }
             // All levels of a frame share the gain of the richest one, or the volume would
             // change with the pitch.
             let peak = table.levels[0]
@@ -111,27 +112,12 @@ impl Wavetable {
     /// Builds a table from single-cycle waveforms of any length. A constant offset (DC) is
     /// removed. Same limits as [`Wavetable::from_spectra`].
     pub fn from_cycles(name: &str, cycles: &[Vec<f32>]) -> Self {
-        let mut planner = RealFftPlanner::<f32>::new();
-        let spectra: Vec<Spectrum> = cycles
-            .iter()
-            .map(|cycle| {
-                if cycle.is_empty() {
-                    return Spectrum::new();
-                }
-                let fft = planner.plan_fft_forward(cycle.len());
-                let mut input = cycle.clone();
-                let mut bins = fft.make_output_vec();
-                fft.process(&mut input, &mut bins)
-                    .expect("the buffers were made for this transform");
-                let scale = 2.0 / cycle.len() as f32;
-                bins.iter()
-                    .skip(1)
-                    .take(MAX_HARMONICS)
-                    .map(|b| (-b.im * scale, b.re * scale))
-                    .collect()
-            })
-            .collect();
-        Self::from_spectra(name, &spectra)
+        Self::from_spectra(name, &spectra_of(cycles))
+    }
+
+    /// Like [`Wavetable::from_cycles`], but every cycle keeps its level.
+    pub fn from_cycles_as_loud(name: &str, cycles: &[Vec<f32>]) -> Self {
+        Self::build(name, &spectra_of(cycles), false)
     }
 
     /// Display name.
@@ -145,7 +131,7 @@ impl Wavetable {
     }
 
     /// The richest view of the table without harmonics above half the sample rate, for a
-    /// note that advances `cycles_per_sample`.
+    /// pitch that never moves. Otherwise use a [`Reader`].
     #[inline]
     pub(crate) fn view(&self, cycles_per_sample: f32) -> TableView<'_> {
         self.view_level(self.level(cycles_per_sample))
@@ -203,6 +189,64 @@ impl Wavetable {
             *o = view.read(phase, view.frame_position(position));
         }
     }
+}
+
+/// The harmonics of one cycle of any length, at most 1024 and without the constant offset.
+pub fn spectrum_of(cycle: &[f32]) -> Spectrum {
+    analyse(&mut RealFftPlanner::new(), cycle)
+}
+
+fn spectra_of(cycles: &[Vec<f32>]) -> Vec<Spectrum> {
+    let mut planner = RealFftPlanner::new();
+    cycles.iter().map(|c| analyse(&mut planner, c)).collect()
+}
+
+fn analyse(planner: &mut RealFftPlanner<f32>, cycle: &[f32]) -> Spectrum {
+    if cycle.is_empty() {
+        return Spectrum::new();
+    }
+    let fft = planner.plan_fft_forward(cycle.len());
+    let mut input = cycle.to_vec();
+    let mut bins = fft.make_output_vec();
+    fft.process(&mut input, &mut bins)
+        .expect("the buffers were made for this transform");
+    let scale = 2.0 / cycle.len() as f32;
+    bins.iter()
+        .skip(1)
+        .take(MAX_HARMONICS)
+        .map(|b| (-b.im * scale, b.re * scale))
+        .collect()
+}
+
+/// One cycle of `len` samples with these harmonics; those that `len` samples cannot hold are
+/// left out.
+pub fn cycle_of(spectrum: &[(f32, f32)], len: usize) -> Vec<f32> {
+    if len == 0 {
+        return Vec::new();
+    }
+    let transform = RealFftPlanner::<f32>::new().plan_fft_inverse(len);
+    let mut bins = transform.make_input_vec();
+    // The one at half the sample rate has no sine part and stays empty.
+    let usable = len.div_ceil(2);
+    for (bin, harmonic) in bins.iter_mut().take(usable).zip(bins_of(spectrum)) {
+        *bin = harmonic;
+    }
+    let mut out = transform.make_output_vec();
+    transform
+        .process(&mut bins, &mut out)
+        .expect("the buffers were made for this transform");
+    out
+}
+
+/// Harmonics as the transforms want them; entry 0 is the constant offset.
+fn bins_of(spectrum: &[(f32, f32)]) -> Vec<Complex32> {
+    std::iter::once(Complex32::default())
+        .chain(
+            spectrum
+                .iter()
+                .map(|&(sine, cosine)| Complex32::new(cosine * 0.5, -sine * 0.5)),
+        )
+        .collect()
 }
 
 /// Writes frames into tables. Creating it allocates; writing is real-time safe.
@@ -344,6 +388,45 @@ impl TableView<'_> {
     }
 }
 
+/// Reads a table while it changes from one mip level to another. Changing at once would
+/// click.
+pub(crate) struct Reader<'a> {
+    old: Option<TableView<'a>>,
+    /// The level that is read from now on.
+    pub new: TableView<'a>,
+}
+
+impl<'a> Reader<'a> {
+    /// `last` is the level read before, if any; it is replaced by `level`.
+    #[inline]
+    pub fn new(table: &'a Wavetable, last: &mut Option<usize>, level: usize) -> Self {
+        let old = last.replace(level).filter(|l| *l != level);
+        Self {
+            old: old.map(|l| table.view_level(l)),
+            new: table.view_level(level),
+        }
+    }
+
+    /// True while two levels are read.
+    #[inline]
+    pub fn is_changing(&self) -> bool {
+        self.old.is_some()
+    }
+
+    /// Like [`TableView::read`]. `progress` goes from 0 (old level) to 1 (new level).
+    #[inline]
+    pub fn read(&self, phase: u32, frame: f32, progress: f32) -> f32 {
+        let new = self.new.read(phase, frame);
+        match &self.old {
+            None => new,
+            Some(old) => {
+                let old = old.read(phase, frame);
+                old + (new - old) * progress
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,6 +462,26 @@ mod tests {
             let want = (p.sin() + 0.4 * (3.0 * p).cos()) / peak;
             assert!((s - want).abs() < 2.0e-3, "{i}: {s} instead of {want}");
         }
+    }
+
+    #[test]
+    fn harmonics_turn_back_into_the_same_cycle() {
+        let spectrum = vec![(0.5, 0.0), (0.0, -0.25), (0.1, 0.2)];
+        for len in [7, 64, 2048] {
+            let back = spectrum_of(&super::cycle_of(&spectrum, len));
+            for (a, b) in spectrum.iter().zip(&back) {
+                assert!((a.0 - b.0).abs() < 1.0e-5 && (a.1 - b.1).abs() < 1.0e-5);
+            }
+        }
+        assert!(super::cycle_of(&spectrum, 0).is_empty());
+    }
+
+    #[test]
+    fn cycles_can_keep_their_level() {
+        let sine = |level: f32| super::cycle_of(&[(level, 0.0)], 256);
+        let t = Wavetable::from_cycles_as_loud("t", &[sine(1.0), sine(0.25)]);
+        assert!((cycle_of(&t, 0.0)[128] - 1.0).abs() < 1.0e-3);
+        assert!((cycle_of(&t, 1.0)[128] - 0.25).abs() < 1.0e-3);
     }
 
     #[test]
