@@ -47,7 +47,9 @@ The audio thread never waits. Parameters are atomics. On-screen keys are shared 
 
 ## Own wavetables in projects
 
-The plugin saves them as the fields `osc_a_own_table_data` and `osc_b_own_table_data` next to the parameters: JSON with format number, name, frame length and the samples as 16-bit numbers in Base64. A full table takes about 350 kB. The app does not save its sound yet (phase 6); **Save as WAV** keeps a table.
+The plugin saves them as the fields `osc_a_own_table_data` and `osc_b_own_table_data` next to the parameters: JSON with format number, name, frame length and the samples as 16-bit numbers in Base64. A full table takes about 350 kB. A table that this version cannot read is kept and saved again until the user makes a new one. The app does not save its sound yet (phase 6); **Save as WAV** keeps a table.
+
+The window for choosing files runs on its own thread. The plugin therefore stays in memory once it was loaded (`stay_loaded.rs`), or that thread could lose its code when the DAW removes the plugin.
 
 WAV files are cut into frames by the length noted in the file (`clm ` chunk), otherwise into 2048 samples if the length is a multiple of it, otherwise files up to 8192 samples are one cycle. Of more than 64 frames, evenly spread ones are kept.
 

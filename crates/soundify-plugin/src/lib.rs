@@ -1,6 +1,7 @@
 //! Soundify as VST3 and CLAP plugin.
 
 mod params;
+mod stay_loaded;
 mod window;
 
 use std::sync::Arc;
@@ -55,6 +56,7 @@ impl Plugin for Soundify {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+        stay_loaded::stay_loaded();
         let (params, shared) = (self.params.clone(), self.shared.clone());
         let editor = create_egui_editor(
             self.params.window.clone(),

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 use soundify_dsp::{Patch, OSCILLATOR_COUNT};
-use soundify_model::{patch, Curve, OwnTable, ParamAccess, ParamId, ParamSpec, SharedState};
+use soundify_model::{patch, Curve, ParamAccess, ParamId, ParamSpec, SharedState};
 use soundify_ui::EDITOR_SIZE;
 
 /// One parameter as the DAW sees it.
@@ -123,19 +123,17 @@ unsafe impl Params for SynthParams {
         let own = self.shared.own_tables();
         (0..OSCILLATOR_COUNT)
             .zip(OWN_TABLES)
-            .filter_map(|(which, key)| Some((key.to_owned(), own.get(which)?.to_text())))
+            .filter_map(|(which, key)| Some((key.to_owned(), own.save(which)?)))
             .collect()
     }
 
     fn deserialize_fields(&self, saved: &BTreeMap<String, String>) {
         for (which, key) in OWN_TABLES.into_iter().enumerate() {
-            let table = saved.get(key).and_then(|text| {
-                OwnTable::from_text(text)
-                    .inspect_err(|e| nih_error!("{key}: {e}"))
-                    .ok()
-            });
             // Also without one: the table of the sound before must not stay.
-            self.shared.own_tables().set(which, table.map(Arc::new));
+            let text = saved.get(key).map(String::as_str);
+            if let Err(e) = self.shared.own_tables().load(which, text) {
+                nih_error!("{key}: {e}");
+            }
         }
     }
 }
@@ -179,6 +177,7 @@ impl ParamAccess for HostParams<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use soundify_model::OwnTable;
 
     #[test]
     fn the_daw_starts_with_the_same_sound_as_the_app() {

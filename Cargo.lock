@@ -3138,6 +3138,7 @@ dependencies = [
  "soundify-dsp",
  "soundify-model",
  "soundify-ui",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

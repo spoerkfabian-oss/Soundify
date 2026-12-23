@@ -183,7 +183,7 @@ fn an_fm_modulator_far_above_the_note_has_no_audible_aliasing() {
             p.oscillators[1].octave = octave;
             p.oscillators[1].semitones = semitones;
             let db = worst_alias_db(p, note);
-            assert!(db < -42.0, "note {note}, +{octave}/{semitones}: {db:.1} dB");
+            assert!(db < -60.0, "note {note}, +{octave}/{semitones}: {db:.1} dB");
         }
     }
 }

@@ -25,15 +25,17 @@ const BARS: usize = 64;
 const UNDO_STEPS: usize = 30;
 
 /// Mouse movement that has not ended yet. It is heard when the button is released.
-enum Drag {
-    Drawing {
-        cycle: Vec<f32>,
-        last: (f32, f32),
-    },
-    Harmonics {
-        spectrum: Spectrum,
-        last: (f32, f32),
-    },
+struct Drag {
+    /// The frame it began on. A DAW can move WT POS meanwhile.
+    frame: usize,
+    /// Where the mouse was in the last picture.
+    last: (f32, f32),
+    edit: Edit,
+}
+
+enum Edit {
+    Cycle(Vec<f32>),
+    Harmonics(Spectrum),
 }
 
 /// Wavetable menu and editor window of one oscillator.
@@ -41,7 +43,10 @@ pub struct TableEditor {
     oscillator: Oscillator,
     open: bool,
     drag: Option<Drag>,
+    /// The table that the steps below belong to.
+    seen: Option<Arc<OwnTable>>,
     undo: Vec<Arc<OwnTable>>,
+    redo: Vec<Arc<OwnTable>>,
     /// The file the table was imported from, to cut it differently.
     recording: Option<WavSound>,
     reading: Option<Pending<Result<WavSound, WavError>>>,
@@ -72,7 +77,9 @@ impl TableEditor {
             oscillator,
             open: false,
             drag: None,
+            seen: None,
             undo: Vec::new(),
+            redo: Vec::new(),
             recording: None,
             reading: None,
             writing: None,
@@ -115,11 +122,18 @@ impl TableEditor {
             Some(own) if plays_own => own.name(),
             _ => name(built_in),
         };
-        let edit = ui
-            .button("Edit")
-            .on_hover_text("Draw the waveform, change its harmonics or import a WAV file");
+        let problem = shared.own_tables().problem(self.oscillator as usize);
+        let edit = match &problem {
+            None => ui
+                .button("Edit")
+                .on_hover_text("Draw the waveform, change its harmonics or import a WAV file"),
+            Some(problem) => ui
+                .button(RichText::new("Edit").color(theme::WARNING))
+                .on_hover_text(problem.to_string()),
+        };
         if edit.clicked() {
-            if !plays_own {
+            // A saved table that could not be read must not be replaced by accident.
+            if !plays_own && problem.is_none() {
                 let copy = copy_of(library.get(built_in));
                 self.recording = None;
                 self.replace(access, copy);
@@ -182,14 +196,44 @@ impl TableEditor {
             }
             self.undo.push(old);
         }
+        self.redo.clear();
         self.play(access, Arc::new(table));
     }
 
-    fn play(&self, access: &Access, table: Arc<OwnTable>) {
+    fn play(&mut self, access: &Access, table: Arc<OwnTable>) {
+        self.seen = Some(table.clone());
         let own_tables = access.shared.own_tables();
         own_tables.set(self.oscillator as usize, Some(table));
         // Also if it is on already: so the DAW notices that the project has changed.
         access.params.change(self.id(OscParam::OwnTable), 1.0);
+    }
+
+    /// Goes a step back, or forward again.
+    fn step(&mut self, access: &Access, back: bool) {
+        let (from, to) = if back {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        let Some(table) = from.pop() else {
+            return;
+        };
+        to.extend(self.seen.clone());
+        self.recording = None;
+        self.play(access, table);
+    }
+
+    /// Notices when the DAW has loaded another sound: the steps and the file belong to the
+    /// table before and must not get into the new one.
+    fn follow(&mut self, shared: &SharedState) {
+        let now = self.table(shared);
+        if self.seen.as_ref().map(Arc::as_ptr) != now.as_ref().map(Arc::as_ptr) {
+            self.undo.clear();
+            self.redo.clear();
+            self.recording = None;
+            self.drag = None;
+            self.seen = now;
+        }
     }
 
     /// Takes chosen files in and draws the window if it is open.
@@ -205,6 +249,7 @@ impl TableEditor {
             shared,
             library,
         };
+        self.follow(shared);
         self.take_files(ctx, access);
         if !self.open {
             self.drag = None;
@@ -264,12 +309,20 @@ impl TableEditor {
             ui.colored_label(theme::WARNING, problem);
         }
         let Some(table) = table else {
+            let which = self.oscillator as usize;
+            if let Some(problem) = access.shared.own_tables().problem(which) {
+                let text = format!("{problem}. It stays in the project until you make a new one.");
+                ui.colored_label(theme::WARNING, text);
+            }
             ui.label("Import a WAV file or start with a new wavetable.");
             return;
         };
         let last = table.frames().len() - 1;
         let position = access.params.get(self.id(OscParam::Position));
-        let index = ((position * last as f32).round() as usize).min(last);
+        let index = match &self.drag {
+            Some(drag) => drag.frame.min(last),
+            None => ((position * last as f32).round() as usize).min(last),
+        };
 
         self.shape_buttons(ui, access, &table, index);
         self.drawing(ui, access, &table, index, accent);
@@ -312,11 +365,11 @@ impl TableEditor {
             self.problem = None;
             self.writing = Some(choose_and_write(table.name(), table.frames().concat()));
         }
-        let undo = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo"));
-        if undo.clicked() {
-            if let Some(before) = self.undo.pop() {
-                self.recording = None;
-                self.play(access, before);
+        for (name, back) in [("Undo", true), ("Redo", false)] {
+            let steps = if back { &self.undo } else { &self.redo };
+            let button = ui.add_enabled(!steps.is_empty(), egui::Button::new(name));
+            if button.clicked() {
+                self.step(access, back);
             }
         }
         self.cycle_length(ui, access);
@@ -368,30 +421,40 @@ impl TableEditor {
     ) {
         let (rect, response) = ui.allocate_exact_size(DRAWING, Sense::click_and_drag());
         let area = rect.shrink2(vec2(0.0, 6.0));
-        let pointer = pointer_in(ui, &response, area);
-        if let Some((x, height)) = pointer {
+        if let Some((x, height)) = pointer_in(ui, &response, area) {
             let now = (x, 2.0 * height - 1.0);
             let (mut cycle, last) = match self.drag.take() {
-                Some(Drag::Drawing { cycle, last }) => (cycle, last),
+                Some(Drag {
+                    edit: Edit::Cycle(cycle),
+                    last,
+                    ..
+                }) => (cycle, last),
                 _ => (table.frames()[index].clone(), now),
             };
             draw_line(&mut cycle, last, now);
-            self.drag = Some(Drag::Drawing { cycle, last: now });
-        } else if let Some(Drag::Drawing { cycle, .. }) =
-            self.drag.take_if(|d| matches!(d, Drag::Drawing { .. }))
-        {
+            self.drag = Some(Drag {
+                frame: index,
+                last: now,
+                edit: Edit::Cycle(cycle),
+            });
+        } else if let Some(Edit::Cycle(cycle)) = self.end_drag(|e| matches!(e, Edit::Cycle(_))) {
             self.replace(access, table.with_frame(index, &cycle));
             self.paint_cycle(ui, rect, area, &cycle, accent);
             return;
         }
-        match &self.drag {
-            Some(Drag::Drawing { cycle, .. }) => self.paint_cycle(ui, rect, area, cycle, accent),
-            Some(Drag::Harmonics { spectrum, .. }) => {
+        match self.drag.as_ref().map(|d| &d.edit) {
+            Some(Edit::Cycle(cycle)) => self.paint_cycle(ui, rect, area, cycle, accent),
+            Some(Edit::Harmonics(spectrum)) => {
                 let cycle = cycle_of(spectrum, FRAME_LEN);
                 self.paint_cycle(ui, rect, area, &cycle, accent);
             }
             None => self.paint_cycle(ui, rect, area, &table.frames()[index], accent),
         }
+    }
+
+    /// Takes the running edit if it is of the given kind.
+    fn end_drag(&mut self, kind: impl Fn(&Edit) -> bool) -> Option<Edit> {
+        self.drag.take_if(|d| kind(&d.edit)).map(|d| d.edit)
     }
 
     fn paint_cycle(&self, ui: &Ui, rect: Rect, area: Rect, cycle: &[f32], accent: Color32) {
@@ -424,7 +487,11 @@ impl TableEditor {
         let area = rect.shrink2(vec2(2.0, 4.0));
         if let Some(now) = pointer_in(ui, &response, area) {
             let (mut spectrum, last) = match self.drag.take() {
-                Some(Drag::Harmonics { spectrum, last }) => (spectrum, last),
+                Some(Drag {
+                    edit: Edit::Harmonics(spectrum),
+                    last,
+                    ..
+                }) => (spectrum, last),
                 _ => (spectrum_of(&table.frames()[index]), now),
             };
             // All bars the mouse has passed since the last picture.
@@ -433,19 +500,20 @@ impl TableEditor {
             for i in from..=to {
                 set_harmonic(&mut spectrum, i, level_at(now.1));
             }
-            self.drag = Some(Drag::Harmonics {
-                spectrum,
+            self.drag = Some(Drag {
+                frame: index,
                 last: now,
+                edit: Edit::Harmonics(spectrum),
             });
-        } else if let Some(Drag::Harmonics { spectrum, .. }) =
-            self.drag.take_if(|d| matches!(d, Drag::Harmonics { .. }))
+        } else if let Some(Edit::Harmonics(spectrum)) =
+            self.end_drag(|e| matches!(e, Edit::Harmonics(_)))
         {
             let cycle = cycle_of(&spectrum, FRAME_LEN);
             self.replace(access, table.with_frame(index, &cycle));
         }
-        let shown = match &self.drag {
-            Some(Drag::Harmonics { spectrum, .. }) => spectrum.clone(),
-            Some(Drag::Drawing { cycle, .. }) => spectrum_of(cycle),
+        let shown = match self.drag.as_ref().map(|d| &d.edit) {
+            Some(Edit::Harmonics(spectrum)) => spectrum.clone(),
+            Some(Edit::Cycle(cycle)) => spectrum_of(cycle),
             None => spectrum_of(&table.frames()[index]),
         };
         let painter = ui.painter().with_clip_rect(rect);
@@ -562,7 +630,142 @@ fn copy_of(table: Option<&Wavetable>) -> OwnTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
     use soundify_dsp::factory_library;
+    use soundify_model::ParamStore;
+
+    /// Oscillator A's open window without a screen.
+    struct Window {
+        ctx: Context,
+        editor: TableEditor,
+        params: ParamStore,
+        shared: SharedState,
+    }
+
+    impl Window {
+        /// With a table of silent frames.
+        fn with_frames(count: usize) -> Self {
+            let mut w = Self {
+                ctx: Context::default(),
+                editor: TableEditor::new(Oscillator::A),
+                params: ParamStore::default(),
+                shared: SharedState::default(),
+            };
+            w.load(count);
+            w.editor.open = true;
+            // The first pictures find the sizes.
+            w.picture(vec![]);
+            w.picture(vec![]);
+            w
+        }
+
+        /// What a DAW does when it loads a project.
+        fn load(&self, frames: usize) {
+            let table = OwnTable::new("loaded", &vec![vec![0.0; FRAME_LEN]; frames]);
+            self.shared.own_tables().set(0, Some(Arc::new(table)));
+        }
+
+        fn picture(&mut self, events: Vec<Event>) {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920.0, 668.0))),
+                events,
+                ..Default::default()
+            };
+            let library = factory_library();
+            let _ = self.ctx.clone().run(input, |ctx| {
+                self.editor.show(ctx, &self.params, &self.shared, &library);
+            });
+        }
+
+        /// Presses in the middle of the drawing, or releases there.
+        fn mouse(&mut self, pressed: bool) {
+            let pos = pos2(300.0, 230.0);
+            self.picture(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+            self.picture(vec![]);
+        }
+
+        fn draw(&mut self) {
+            self.mouse(true);
+            self.mouse(false);
+        }
+
+        fn position(&self, position: f32) {
+            let id = ParamId::osc(Oscillator::A, OscParam::Position);
+            self.params.set(id, position);
+        }
+
+        fn step(&mut self, back: bool) {
+            let library = factory_library();
+            let access = Access {
+                params: &self.params,
+                shared: &self.shared,
+                library: &library,
+            };
+            self.editor.step(&access, back);
+        }
+
+        /// Which frames are not silent.
+        fn drawn(&self) -> Vec<bool> {
+            let table = self.shared.own_tables().get(0).unwrap();
+            let drawn = |f: &Vec<f32>| f.iter().any(|s| *s != 0.0);
+            table.frames().iter().map(drawn).collect()
+        }
+    }
+
+    #[test]
+    fn a_drawing_lands_in_the_frame_it_began_on() {
+        let mut w = Window::with_frames(3);
+        w.position(0.0);
+        w.mouse(true);
+        assert_eq!(w.drawn(), [false; 3], "heard only after the release");
+        w.position(1.0);
+        w.mouse(false);
+        assert_eq!(w.drawn(), [true, false, false]);
+    }
+
+    #[test]
+    fn undo_and_redo_go_through_the_steps() {
+        let mut w = Window::with_frames(2);
+        w.position(0.0);
+        w.draw();
+        w.position(1.0);
+        w.draw();
+        assert_eq!(w.drawn(), [true, true]);
+        w.step(true);
+        assert_eq!(w.drawn(), [true, false]);
+        w.step(true);
+        w.step(true);
+        assert_eq!(w.drawn(), [false, false]);
+        w.step(false);
+        w.step(false);
+        w.step(false);
+        assert_eq!(w.drawn(), [true, true]);
+    }
+
+    #[test]
+    fn a_loaded_project_is_safe_from_edits_of_the_one_before() {
+        let mut w = Window::with_frames(1);
+        w.draw();
+        assert_eq!(w.drawn(), [true]);
+        w.load(2);
+        w.picture(vec![]);
+        w.step(true);
+        assert_eq!(w.drawn(), [false, false]);
+        // Loaded in the middle of a drag.
+        w.mouse(true);
+        assert!(w.editor.drag.is_some());
+        w.shared.own_tables().set(0, None);
+        w.picture(vec![]);
+        assert!(w.editor.drag.is_none());
+    }
 
     #[test]
     fn a_copy_of_a_built_in_table_looks_the_same() {

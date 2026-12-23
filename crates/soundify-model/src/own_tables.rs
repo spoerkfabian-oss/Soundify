@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use soundify_dsp::{OwnWavetables, Wavetable, OSCILLATOR_COUNT};
 use triple_buffer::{Input, Output, TripleBuffer};
 
-use crate::own_table::OwnTable;
+use crate::own_table::{LoadError, OwnTable};
 
 /// The own wavetables. Contains a lock, so the audio thread must not touch it; it reads
 /// from the end that [`OwnTables::connect`] returns.
@@ -20,6 +20,8 @@ pub struct OwnTables(Mutex<State>);
 struct State {
     tables: [Option<Arc<OwnTable>>; OSCILLATOR_COUNT],
     playable: OwnWavetables,
+    /// Saved tables that this version cannot read, as they were. Saving writes them again.
+    unreadable: [Option<(String, LoadError)>; OSCILLATOR_COUNT],
     /// Way to the audio thread, once there is one.
     audio: Option<Input<OwnWavetables>>,
     /// Every table that the audio thread may still hold.
@@ -52,6 +54,7 @@ impl OwnTables {
         let mut state = self.state();
         state.kept.extend(playable.clone());
         state.tables[which] = table;
+        state.unreadable[which] = None;
         state.playable[which] = playable;
         let newest = state.playable.clone();
         if let Some(audio) = &mut state.audio {
@@ -59,6 +62,34 @@ impl OwnTables {
         }
         // Only this list knows them any more: nobody can get at them again.
         state.kept.retain(|t| Arc::strong_count(t) > 1);
+    }
+
+    /// The table of oscillator `which` as text for a DAW project.
+    pub fn save(&self, which: usize) -> Option<String> {
+        if let Some((text, _)) = self.state().unreadable.get(which)? {
+            return Some(text.clone());
+        }
+        Some(self.get(which)?.to_text())
+    }
+
+    /// Takes over what [`OwnTables::save`] gave, or nothing. A text that cannot be read is
+    /// kept until the user makes a new table, so that saving does not destroy it.
+    pub fn load(&self, which: usize, text: Option<&str>) -> Result<(), LoadError> {
+        let table = text.map(OwnTable::from_text).transpose();
+        self.set(which, table.as_ref().ok().cloned().flatten().map(Arc::new));
+        let (Err(problem), Some(text)) = (table, text) else {
+            return Ok(());
+        };
+        if let Some(unreadable) = self.state().unreadable.get_mut(which) {
+            *unreadable = Some((text.to_owned(), problem));
+        }
+        Err(problem)
+    }
+
+    /// Why the saved table of oscillator `which` is missing, if it could not be read.
+    pub fn problem(&self, which: usize) -> Option<LoadError> {
+        let state = self.state();
+        state.unreadable.get(which)?.as_ref().map(|(_, e)| *e)
     }
 
     /// Opens the way to a new audio thread and closes the one before. The end already holds
@@ -93,6 +124,25 @@ mod tests {
         tables.set(0, None);
         assert!(audio.read()[0].is_none());
         tables.set(7, table());
+    }
+
+    #[test]
+    fn an_unreadable_table_is_saved_again_until_there_is_a_new_one() {
+        let tables = OwnTables::default();
+        tables.set(0, table());
+        let newer = r#"{"format":2,"more":[]}"#;
+        assert_eq!(tables.load(0, Some(newer)), Err(LoadError::TooNew));
+        assert!(tables.get(0).is_none());
+        assert_eq!(tables.problem(0), Some(LoadError::TooNew));
+        assert_eq!(tables.save(0).as_deref(), Some(newer));
+        tables.set(0, table());
+        assert_eq!(tables.problem(0), None);
+        let text = tables.save(0).unwrap();
+        assert_ne!(text, newer);
+        assert_eq!(tables.load(1, Some(&text)), Ok(()));
+        assert_eq!(tables.get(1), OwnTable::from_text(&text).ok().map(Arc::new));
+        assert_eq!(tables.load(1, None), Ok(()));
+        assert_eq!(tables.save(1), None);
     }
 
     #[test]
