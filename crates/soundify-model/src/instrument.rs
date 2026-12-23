@@ -42,8 +42,11 @@ impl Instrument {
     /// down when it closed are then released.
     pub fn begin_block(&mut self, patch: Patch, interface_open: bool) {
         self.engine.set_patch(patch);
+        if !interface_open {
+            // Forget them for good, or they would sound again when the window reopens.
+            self.shared.release_keys();
+        }
         let (held, tapped) = self.shared.take_keys();
-        let held = if interface_open { held } else { 0 };
         let pressed = tapped | held & !self.playing;
         // A key tapped and already released is let go in the next block, or it would end
         // before it sounded.
@@ -68,6 +71,11 @@ impl Instrument {
     /// Releases a note from MIDI.
     pub fn note_off(&mut self, note: u8) {
         self.engine.note_off(note);
+    }
+
+    /// Releases all notes, for example when a DAW asks for silence.
+    pub fn release_all(&mut self) {
+        self.engine.release_all();
     }
 
     /// Renders samples, overwriting both buffers.
@@ -144,6 +152,8 @@ mod tests {
             block(&mut i, false);
         }
         assert_eq!(shared.voices(), 0);
+        block(&mut i, true);
+        assert_eq!(shared.voices(), 0, "reopened without a key down");
     }
 
     #[test]

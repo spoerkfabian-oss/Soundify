@@ -1,5 +1,6 @@
 //! Offers the parameters of `soundify-model` to the DAW.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use nih_plug::prelude::*;
@@ -69,7 +70,11 @@ pub struct SynthParams {
     /// Never changes after creation: the DAW holds pointers to the entries.
     list: Box<[HostParam]>,
     pub window: Arc<EguiState>,
+    /// Place of the parameter whose knob is being dragged, or [`NONE`].
+    dragged: AtomicUsize,
 }
+
+const NONE: usize = usize::MAX;
 
 impl SynthParams {
     /// All parameters at their defaults.
@@ -77,7 +82,14 @@ impl SynthParams {
         Self {
             list: ParamId::all().map(|id| HostParam::new(id.spec())).collect(),
             window: EguiState::from_size(EDITOR_SIZE.x as u32, EDITOR_SIZE.y as u32),
+            dragged: AtomicUsize::new(NONE),
         }
+    }
+
+    /// The parameter whose knob movement has begun but not ended. Forgets it.
+    pub fn take_dragged(&self) -> Option<ParamPtr> {
+        let index = self.dragged.swap(NONE, Ordering::Relaxed);
+        self.list.get(index).map(HostParam::pointer)
     }
 
     /// The current settings for the engine. Real-time safe.
@@ -117,6 +129,7 @@ impl ParamAccess for HostParams<'_> {
 
     fn begin(&self, id: ParamId) {
         let pointer = self.params.list[id.index()].pointer();
+        self.params.dragged.store(id.index(), Ordering::Relaxed);
         unsafe { self.setter.raw_context.raw_begin_set_parameter(pointer) };
     }
 
@@ -131,6 +144,7 @@ impl ParamAccess for HostParams<'_> {
 
     fn end(&self, id: ParamId) {
         let pointer = self.params.list[id.index()].pointer();
+        self.params.dragged.store(NONE, Ordering::Relaxed);
         unsafe { self.setter.raw_context.raw_end_set_parameter(pointer) };
     }
 }

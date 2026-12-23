@@ -48,19 +48,21 @@ pub struct Keyboard {
     /// Notes started by computer keys, by key. They keep their note when the octave changes.
     down: [Option<u8>; COMPUTER_KEYS.len()],
     last: Keys,
+    computer_keys: bool,
 }
 
-impl Default for Keyboard {
-    fn default() -> Self {
+impl Keyboard {
+    /// `computer_keys`: whether letters on the computer keyboard play notes. Only useful in
+    /// a window that is told when it loses the focus; otherwise notes would hang.
+    pub fn new(computer_keys: bool) -> Self {
         Self {
             octave: START_OCTAVE,
             down: [None; COMPUTER_KEYS.len()],
             last: 0,
+            computer_keys,
         }
     }
-}
 
-impl Keyboard {
     /// Draws the piano. Returns the notes held now and those pressed since the last call.
     pub fn show(&mut self, ui: &mut Ui, size: Vec2) -> (Keys, Keys) {
         let (rect, response) = ui.allocate_exact_size(size, Sense::drag());
@@ -69,7 +71,9 @@ impl Keyboard {
             .then(|| ui.input(|i| i.pointer.interact_pos()))
             .flatten()
             .and_then(|p| note_at(rect, p));
-        self.read_computer_keys(ui);
+        if self.computer_keys {
+            self.read_computer_keys(ui);
+        }
         let held = self
             .down
             .iter()
@@ -83,10 +87,9 @@ impl Keyboard {
     }
 
     fn read_computer_keys(&mut self, ui: &Ui) {
-        // Letters typed into a text field or used with Ctrl are not notes. Without focus
-        // the release of a key is never reported.
-        let playable = !ui.ctx().wants_keyboard_input()
-            && ui.input(|i| i.focused && !i.modifiers.command && !i.modifiers.alt);
+        // Letters used with Ctrl are not notes. Without focus the release of a key is never
+        // reported. (Once there are text fields, a focused one must take the letters.)
+        let playable = ui.input(|i| i.focused && !i.modifiers.command && !i.modifiers.alt);
         if !playable {
             self.down = [None; COMPUTER_KEYS.len()];
             return;
@@ -124,7 +127,7 @@ impl Keyboard {
                 continue;
             };
             // The octave the computer keys play is marked.
-            let (text, color) = if octave == self.octave {
+            let (text, color) = if self.computer_keys && octave == self.octave {
                 (format!("C{} A", note / 12 - 1), theme::BACKGROUND)
             } else {
                 (format!("C{}", note / 12 - 1), theme::LINE)
@@ -223,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_note_keeps_its_pitch_when_the_octave_changes() {
-        let (mut k, ctx) = (Keyboard::default(), egui::Context::default());
+        let (mut k, ctx) = (Keyboard::new(true), egui::Context::default());
         let c3 = 1 << 48;
         assert_eq!(frame(&mut k, &ctx, vec![key(Key::A, true)]), (c3, c3));
         assert_eq!(
@@ -236,8 +239,21 @@ mod tests {
     }
 
     #[test]
+    fn a_focused_button_does_not_silence_the_keys() {
+        let (mut k, ctx) = (Keyboard::new(true), egui::Context::default());
+        ctx.memory_mut(|m| m.request_focus(egui::Id::new("some button")));
+        assert_ne!(frame(&mut k, &ctx, vec![key(Key::A, true)]).0, 0);
+    }
+
+    #[test]
+    fn computer_keys_can_be_switched_off() {
+        let (mut k, ctx) = (Keyboard::new(false), egui::Context::default());
+        assert_eq!(frame(&mut k, &ctx, vec![key(Key::A, true)]), (0, 0));
+    }
+
+    #[test]
     fn losing_the_focus_releases_the_keys() {
-        let (mut k, ctx) = (Keyboard::default(), egui::Context::default());
+        let (mut k, ctx) = (Keyboard::new(true), egui::Context::default());
         frame(&mut k, &ctx, vec![key(Key::A, true)]);
         let events = vec![egui::Event::WindowFocused(false)];
         let input = egui::RawInput {

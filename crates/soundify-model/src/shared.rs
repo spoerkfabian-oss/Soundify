@@ -62,6 +62,12 @@ impl SharedState {
         self.held.store(held);
     }
 
+    /// Interface: the window has closed, so no key is down any more.
+    pub fn release_keys(&self) {
+        self.tapped.take();
+        self.held.store(0);
+    }
+
     /// Audio thread: keys that are down, and keys pressed since the last call.
     pub(crate) fn take_keys(&self) -> (Keys, Keys) {
         let tapped = self.tapped.take();

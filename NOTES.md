@@ -20,7 +20,7 @@
 - **The repository is private.** Releases cannot be downloaded without signing in, so neither the install command nor the self-update works until the owner makes it public.
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
-- Computer keys in the *plugin* window depend on the DAW passing them on; not verified. The app is not affected.
+- Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
 - The plugin window has a fixed size of 920 x 668 pixels, which is small on high-resolution screens (phase 7).
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.

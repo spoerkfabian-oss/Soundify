@@ -40,14 +40,30 @@ const ENVELOPE: [ParamId; 4] = [
 ];
 
 /// What the screen remembers that is not part of the sound.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Editor {
     waves: [WaveView; 2],
     keyboard: Keyboard,
     meter: Meter,
+    hint: &'static str,
 }
 
 impl Editor {
+    /// `computer_keys`: whether letters on the computer keyboard play notes. Only for
+    /// windows that are told when they lose the focus; otherwise notes would hang.
+    pub fn new(computer_keys: bool) -> Self {
+        Self {
+            waves: Default::default(),
+            keyboard: Keyboard::new(computer_keys),
+            meter: Meter::default(),
+            hint: if computer_keys {
+                "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
+            } else {
+                "Play with MIDI notes from your DAW, or click the keys"
+            },
+        }
+    }
+
     /// Draws the whole screen and applies all input. `extra` adds items to the header.
     pub fn show(
         &mut self,
@@ -69,11 +85,9 @@ impl Editor {
         let (held, pressed) = self.keyboard.show(ui, size);
         shared.set_keys(held, pressed);
         ui.label(
-            RichText::new(
-                "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse",
-            )
-            .font(theme::small_font())
-            .color(theme::TEXT_DIM),
+            RichText::new(self.hint)
+                .font(theme::small_font())
+                .color(theme::TEXT_DIM),
         );
     }
 

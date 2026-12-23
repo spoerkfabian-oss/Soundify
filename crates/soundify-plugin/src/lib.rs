@@ -1,6 +1,7 @@
 //! Soundify as VST3 and CLAP plugin.
 
 mod params;
+mod window;
 
 use std::sync::Arc;
 
@@ -55,9 +56,9 @@ impl Plugin for Soundify {
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         let (params, shared) = (self.params.clone(), self.shared.clone());
         let library = factory_library();
-        create_egui_editor(
+        let editor = create_egui_editor(
             self.params.window.clone(),
-            Screen::default(),
+            Screen::new(false),
             |ctx, _| theme::apply(ctx),
             move |ctx, setter, screen| {
                 egui::CentralPanel::default().show(ctx, |ui| {
@@ -68,7 +69,12 @@ impl Plugin for Soundify {
                     screen.show(ui, &access, &shared, &library, |_| {});
                 });
             },
-        )
+        )?;
+        Some(Box::new(window::TidyEditor::new(
+            editor,
+            self.params.clone(),
+            self.shared.clone(),
+        )))
     }
 
     fn initialize(
@@ -106,7 +112,12 @@ impl Plugin for Soundify {
             match event {
                 NoteEvent::NoteOn { note, velocity, .. } => instrument.note_on(note, velocity),
                 NoteEvent::NoteOff { note, .. } | NoteEvent::Choke { note, .. } => {
-                    instrument.note_off(note);
+                    // CLAP's "all notes" (-1) arrives as 255.
+                    if note > 127 {
+                        instrument.release_all();
+                    } else {
+                        instrument.note_off(note);
+                    }
                 }
                 _ => {}
             }

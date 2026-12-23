@@ -21,7 +21,7 @@ Download `Soundify-linux-x86_64.tar.gz` from the [releases](https://github.com/s
 ## Use
 
 - **▶ Self-test** plays a phrase with the current sound.
-- Keys: A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
+- Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
 - Click a waveform to switch between 2D and 3D.
 
