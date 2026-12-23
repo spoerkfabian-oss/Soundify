@@ -30,6 +30,8 @@ pub struct Engine {
     voices: [Voice; MAX_VOICES],
     controls: [OscillatorControl; OSCILLATOR_COUNT],
     warped: [WarpedCycle; OSCILLATOR_COUNT],
+    /// The oscillator that may compute a new warped cycle in this block.
+    turn: usize,
     halfband: Halfband,
     sub: OscillatorControl,
     noise: NoiseControl,
@@ -50,6 +52,7 @@ impl Engine {
             voices: Default::default(),
             controls: Default::default(),
             warped: std::array::from_fn(|_| WarpedCycle::new()),
+            turn: 0,
             halfband: Halfband::new(),
             sub: Default::default(),
             noise: Default::default(),
@@ -176,8 +179,13 @@ impl Engine {
         };
         let settings = &self.patch.oscillators;
         let (library, rate) = (&self.library, self.sample_rate);
+        // The oscillators take turns with new warped cycles, so that never both fall into the
+        // same block.
+        self.turn = 1 - self.turn.min(1);
+        let turn = self.turn;
         let mut next = |i: usize| {
-            let warped = self.warped[i].advance(library, &settings[i], len, rate, silent);
+            let s = &settings[i];
+            let warped = self.warped[i].advance(library, s, len, rate, silent, i == turn);
             let source = Source::of(i, settings);
             self.controls[i].next_block(&settings[i], source, warped, coefficient)
         };

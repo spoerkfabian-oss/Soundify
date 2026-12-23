@@ -24,11 +24,29 @@ pub fn fm_depth(amount: f32) -> f32 {
 /// freed from harmonics until they stay below it. Low notes keep their buzz, high ones get
 /// smoother.
 const FASTEST_MODULATION: f32 = 0.25;
-/// Fastest phase change that is let through at all; more would alias even for a sine.
-const FASTEST_CARRIER: f32 = 0.9;
 /// Harmonics of the carrier may reach this many cycles per sample. Above 1 they fold back at
 /// the double rate, but land where the filter removes them.
 const HIGHEST_CARRIER: f32 = 1.4;
+
+/// FM makes tones above the fastest pitch it reaches, in steps of the modulator's pitch. This
+/// is how many steps are louder than about -60 dB. `root` is the cube root of the phase shift
+/// in radians (a fit to the Bessel functions that describe the levels of these tones).
+fn steps_above(root: f32) -> f32 {
+    2.5 * root + 0.5
+}
+
+/// Largest phase shift in radians whose tones stay within `steps` steps of the modulator's
+/// pitch.
+fn largest_shift(steps: f32) -> f32 {
+    // Solves x * x * x + steps_above(x) = steps with Newton's method. It starts above the
+    // solution and comes closer from there.
+    let room = (steps - steps_above(0.0)).max(0.0);
+    let mut x = room.cbrt();
+    for _ in 0..4 {
+        x -= (x * x * x + 2.5 * x - room) / (3.0 * x * x + 2.5);
+    }
+    x.max(0.0).powi(3)
+}
 
 /// What one oscillator plays during a block.
 #[derive(Debug, Clone, Copy)]
@@ -120,7 +138,14 @@ impl Fm {
 
         let level = modulator.level_for_speed(input.modulator_pitch, FASTEST_MODULATION);
         let fastest = modulator.steepness(level) * input.modulator_pitch;
-        let limit = FASTEST_CARRIER / fastest.max(FASTEST_CARRIER);
+        // Like every wave, a modulator above half the sample rate is silent; it fades out
+        // shortly before.
+        let audible = ((0.5 - input.modulator_pitch) * 10.0).clamp(0.0, 1.0);
+        // Even the fundamental of the carrier must not fold back.
+        let modulator_pitch = input.modulator_pitch.max(1.0e-9);
+        let steps = (HIGHEST_CARRIER - input.pitch * highest_ratio) / modulator_pitch;
+        let largest = largest_shift(steps) * modulator_pitch;
+        let limit = audible * (largest / fastest.max(1.0e-9)).min(1.0);
         let reader = Reader::new(modulator, &mut self.modulator_level, level);
         let frame = |ramp: Ramp, view: &crate::wavetable::TableView| {
             let from = view.frame_position(ramp.from);
@@ -140,8 +165,10 @@ impl Fm {
         }
 
         let depth = input.depth.from.max(input.depth.to) * limit;
-        let speed = input.pitch * highest_ratio + fastest * depth;
-        let level = carrier.level(speed * 0.5 / HIGHEST_CARRIER);
+        let speed = (input.pitch * highest_ratio + fastest * depth).max(1.0e-9);
+        let root = (HIGHEST_CARRIER / speed * fastest * depth / modulator_pitch).cbrt();
+        let above = steps_above(root) * modulator_pitch;
+        let level = carrier.level(speed * 0.5 / (HIGHEST_CARRIER - above).max(speed));
         let reader = Reader::new(carrier, &mut self.carrier_level, level);
         let (start, position_step) = frame(carrier_position, &reader.new);
         let mut mix = [[0.0; DOUBLE_BLOCK]; 2];

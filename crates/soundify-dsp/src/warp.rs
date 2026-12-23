@@ -145,6 +145,8 @@ pub struct WarpedCycle {
     newest: usize,
     /// Part of the blend from the older cycle that is still to come, 1 to 0.
     remaining: f32,
+    /// If the last block used a mode that reshapes.
+    in_use: bool,
 }
 
 impl std::fmt::Debug for WarpedCycle {
@@ -171,6 +173,7 @@ impl WarpedCycle {
             shape: None,
             newest: 0,
             remaining: 0.0,
+            in_use: false,
         }
     }
 
@@ -180,7 +183,8 @@ impl WarpedCycle {
     }
 
     /// Follows the settings during a block of `len` samples. With `jump` a new shape applies
-    /// at once. Returns the position in [`WarpedCycle::table`].
+    /// at once. A new cycle is much work: without `may_reshape` it waits for a later block,
+    /// unless nothing usable is there yet. Returns the position in [`WarpedCycle::table`].
     pub fn advance(
         &mut self,
         library: &[Wavetable],
@@ -188,6 +192,7 @@ impl WarpedCycle {
         len: usize,
         sample_rate: f32,
         jump: bool,
+        may_reshape: bool,
     ) -> Ramp {
         let wanted = Shape {
             mode: s.warp,
@@ -195,10 +200,17 @@ impl WarpedCycle {
             table: s.table,
             position: s.position,
         };
+        // Coming from another kind of mode, the old cycle has nothing to do with the sound.
+        let jump = jump || !self.in_use;
+        self.in_use = s.warp.reshapes_cycle();
         if jump {
             self.remaining = 0.0;
         }
-        if s.warp.reshapes_cycle() && self.remaining <= 0.0 && self.shape != Some(wanted) {
+        if self.in_use
+            && (jump || may_reshape)
+            && self.remaining <= 0.0
+            && self.shape != Some(wanted)
+        {
             self.newest = 1 - self.newest.min(1);
             self.remaining = if jump { 0.0 } else { 1.0 };
             self.shape = Some(wanted);
@@ -323,7 +335,7 @@ mod tests {
             s.warp = mode;
             s.warp_amount = 0.4;
             let mut warped = WarpedCycle::new();
-            let at = warped.advance(&library, &s, 32, 48_000.0, true);
+            let at = warped.advance(&library, &s, 32, 48_000.0, true, true);
             assert_eq!(at.from, at.to);
             let (mut heard, mut shown) = ([0.0; 512], [0.0; 512]);
             warped.table().draw_cycle(at.to, &mut heard);
@@ -346,12 +358,31 @@ mod tests {
         let mut s = OscillatorSettings::plain(0);
         s.warp = WarpMode::Pwm;
         let mut warped = WarpedCycle::new();
-        let mut last = warped.advance(&library, &s, 32, 48_000.0, true).to;
+        let mut last = warped.advance(&library, &s, 32, 48_000.0, true, true).to;
         for i in 0..200 {
             s.warp_amount = i as f32 / 200.0;
-            let ramp = warped.advance(&library, &s, 32, 48_000.0, false);
+            let ramp = warped.advance(&library, &s, 32, 48_000.0, false, true);
             assert!((ramp.from - last).abs() < 1.0e-5);
             last = ramp.to;
         }
+    }
+
+    #[test]
+    fn only_a_mode_that_was_off_starts_at_once() {
+        let library = factory_library();
+        let mut s = OscillatorSettings::plain(0);
+        let mut warped = WarpedCycle::new();
+        warped.advance(&library, &s, 32, 48_000.0, true, true);
+        s.warp = WarpMode::Pwm;
+        // Even when it is not its turn: the old cycle would be silence.
+        let first = warped.advance(&library, &s, 32, 48_000.0, false, false);
+        assert_eq!(first.from, first.to);
+        assert_eq!(first.to, warped.newest as f32);
+
+        s.warp_amount = 0.5;
+        let waiting = warped.advance(&library, &s, 32, 48_000.0, false, false);
+        assert_eq!(waiting, first);
+        let moving = warped.advance(&library, &s, 32, 48_000.0, false, true);
+        assert_ne!(moving.from, moving.to);
     }
 }

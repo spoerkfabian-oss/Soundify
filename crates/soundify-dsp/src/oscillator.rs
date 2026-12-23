@@ -169,7 +169,8 @@ impl OscillatorControl {
             .sum();
         let level = level / power.max(1.0e-6).sqrt();
         for (i, (ratio, gains)) in block.ratios.iter_mut().zip(&mut block.gains).enumerate() {
-            let place = place(i, count);
+            // Voices not in use stay at the edge: they may still fade out there.
+            let place = place(i, count).min(1.0);
             *ratio = ((cents + place * detune) / 1200.0).exp2();
             if i < count {
                 // A low voice and its high partner go to opposite sides; every other pair is
@@ -404,6 +405,15 @@ mod tests {
         assert!((cents[0] + 20.0).abs() < 0.01);
         assert!(cents[1].abs() < 0.01);
         assert!((cents[2] - 20.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn voices_not_in_use_stay_inside_the_detune() {
+        let b = block(OscillatorSettings {
+            unison: 2,
+            ..settings()
+        });
+        assert!(b.ratios.iter().all(|r| 1200.0 * r.log2() < 20.01));
     }
 
     #[test]

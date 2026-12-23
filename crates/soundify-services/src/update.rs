@@ -59,6 +59,9 @@ pub enum UpdateError {
     /// The password window was closed or the password was wrong.
     #[error("the password was not entered, so nothing was changed")]
     NoPermission,
+    /// Installed, but the new version did not start.
+    #[error("the update is installed, but Soundify could not start again")]
+    NotRestarted,
     /// The system's package manager failed.
     #[error(
         "the system could not install the package; close other software installers and try again"
@@ -263,8 +266,10 @@ pub fn install(setup: &Path) -> Result<(), UpdateError> {
         .arg(setup)
         .status()?;
     judge_install(status.code())?;
-    Command::new(LINUX_PROGRAM).spawn()?;
-    Ok(())
+    match Command::new(LINUX_PROGRAM).spawn() {
+        Ok(_) => Ok(()),
+        Err(_) => Err(UpdateError::NotRestarted),
+    }
 }
 
 /// What the exit code of `pkexec apt-get` means.

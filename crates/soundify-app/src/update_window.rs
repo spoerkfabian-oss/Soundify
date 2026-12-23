@@ -126,6 +126,9 @@ impl Updater {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     State::Idle
                 }
+                Err(UpdateError::NotRestarted) => State::Message(
+                    "The update is installed. Please close Soundify and start it again.".into(),
+                ),
                 Err(e) => State::Message(format!("The update did not work: {e}.")),
             }),
             _ => None,

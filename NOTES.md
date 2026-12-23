@@ -24,7 +24,8 @@
 | 2026-12-23 | FM uses the other oscillator's wave even if that one is off | a modulator often should not be heard itself |
 
 ## Open issues
-- FM with full unison is expensive: 16 notes with 16 unison voices take about 45 to 65 % of a core with FM on one oscillator and 75 to 90 % on both (without FM about 30 %, with FM and 5 unison voices about 35 %). SIMD in phase 7 should help.
+- FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.
+- Switching a table or warp mode fades over a fixed number of samples, not a fixed time. At 192 kHz that is short (0.17 ms); no click was measured at 44.1 and 48 kHz.
 - Musiton opens plugin windows only on Windows (`window::SUPPORTED` in its `musiton-plugin-host`). On Linux it shows sliders instead of Soundify's window. To be solved in Musiton.
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.

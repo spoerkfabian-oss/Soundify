@@ -164,6 +164,42 @@ fn no_warp_mode_has_audible_aliasing() {
 }
 
 #[test]
+fn an_fm_modulator_far_above_the_note_has_no_audible_aliasing() {
+    for (octave, semitones) in [(1, 0), (2, 0), (3, 0), (4, 0), (4, 12)] {
+        for note in [60, 72, 84, 93, 100, 102, 108, 114] {
+            let mut p = warped(7, 1.0);
+            // Sines, so that the loudest wrong tones are not hidden.
+            p.oscillators[0].position = 0.0;
+            p.oscillators[1].position = 0.0;
+            p.oscillators[1].octave = octave;
+            p.oscillators[1].semitones = semitones;
+            let db = worst_alias_db(p, note);
+            assert!(db < -60.0, "note {note}, +{octave}/{semitones}: {db:.1} dB");
+        }
+    }
+}
+
+#[test]
+fn fm_keeps_the_treble_with_few_and_wide_unison_voices() {
+    let treble = |mode: usize| {
+        let mut p = warped(mode, 0.0);
+        p.oscillators[0].unison = 2;
+        p.oscillators[0].detune_cents = 100.0;
+        let mut e = engine(p);
+        e.note_on(60, 1.0);
+        render(&mut e, 9_600);
+        let bins = spectrum(&render(&mut e, 1 << 14).0);
+        let bin = |hz: f32| (hz / RATE * (1 << 14) as f32) as usize;
+        bins[bin(13_500.0)..bin(18_000.0)]
+            .iter()
+            .map(|b| b * b)
+            .sum::<f32>()
+    };
+    let (plain, fm) = (treble(0), treble(7));
+    assert!((fm / plain - 1.0).abs() < 0.1, "{plain} {fm}");
+}
+
+#[test]
 fn notes_are_in_tune() {
     for note in [33, 57, 69, 93] {
         let mut e = engine(Patch {
