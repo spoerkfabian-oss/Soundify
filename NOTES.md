@@ -54,8 +54,14 @@
 | 2026-12-24 | Echo times that do not fit into 4 seconds are halved | they stay on the beat |
 | 2026-12-24 | The effects have their own page, sub, noise, envelopes and LFOs stay visible | modulation can be dragged onto effect knobs |
 | 2026-12-24 | The keys of effect parameters are written out in `EFFECT_KEYS`, apart from the names on screen | an effect can be renamed without losing saved sounds |
+| 2026-12-24 | Timesaver is part of every release of the app and on by default; **⚙** switches it off. Replaces the decision of 2026-12-23 | owner's wish, for finding bugs. While Timesaver is closed no slowdown of the sound was measurable, and the waiting thread takes about 0.2 % of a core |
+| 2026-12-24 | The plugin stays without Timesaver | owner agreed: every instance in a DAW would connect on its own |
+| 2026-12-24 | The audio thread no longer allocates its buffer for Timesaver itself | the client can prepare it now; replaces the exception of 2026-12-23 |
+| 2026-12-24 | Buffers for Timesaver take 0.5 MB per thread instead of 2 MB | enough for a second of sound; it is emptied every 10 ms |
+| 2026-12-24 | Settings of the app are in `settings.json` in the user's folder for settings (`%APPDATA%\soundify`, `~/.config/soundify`) | first setting that has to survive a restart |
 
 ## Open issues
+- Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.
 - The app does not remember assignments after closing (phase 6: presets and last sound).

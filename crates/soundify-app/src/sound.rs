@@ -46,9 +46,16 @@ impl Sound {
     pub fn keep_running(&mut self) {
         let broken = self.output.as_ref().map_or(true, AudioOutput::has_failed);
         if broken && self.last_try.elapsed() >= RETRY_AFTER {
-            self.output = open(&self.params, &self.shared);
-            self.last_try = Instant::now();
+            self.reopen();
         }
+    }
+
+    /// Opens the output again. The sound stops for a moment.
+    pub fn reopen(&mut self) {
+        // Closes the old one first: some devices can be open only once.
+        self.output = Err(AudioError::NoDevice);
+        self.output = open(&self.params, &self.shared);
+        self.last_try = Instant::now();
     }
 
     /// Sample rate, or what is wrong.

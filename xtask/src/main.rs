@@ -4,7 +4,7 @@
 use std::process::{Command, ExitCode};
 
 /// Every command must succeed before a commit.
-const CHECKS: [&[&str]; 5] = [
+const CHECKS: [&[&str]; 4] = [
     &["fmt", "--all", "--", "--check"],
     &[
         "clippy",
@@ -15,18 +15,9 @@ const CHECKS: [&[&str]; 5] = [
         "warnings",
     ],
     &["test", "--workspace"],
-    // The build that records for the Timesaver profiler.
-    &[
-        "clippy",
-        "-p",
-        "soundify-app",
-        "--features",
-        "profiling",
-        "--",
-        "-D",
-        "warnings",
-    ],
-    &["test", "-p", "soundify-profiling", "--features", "on"],
+    // Alone, the plugin has no measuring points for Timesaver; above, the app switches them on
+    // for the whole workspace.
+    &["clippy", "-p", "soundify-plugin", "--", "-D", "warnings"],
 ];
 
 fn main() -> ExitCode {

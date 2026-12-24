@@ -1,6 +1,6 @@
 [package]
 name = "soundify-profiling"
-description = "Measuring points for the Timesaver profiler. Empty unless switched on."
+description = "Measuring points for the Timesaver profiler. Part of the app, empty in the plugin."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,11 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Switched on by the feature `profiling` of soundify-app only.
+# Switched on by soundify-app only. The plugin is built without it.
 on = ["dep:trace-client"]
 
 [dependencies]
-trace-client = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "5ed051611611dab6dd1fc4ef372131b99f592ade", optional = true }
+trace-client = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "dda23d2e8819e92fb97a9c59f67a395a7c04d35c", optional = true }
 
 [dev-dependencies]
 assert_no_alloc.workspace = true

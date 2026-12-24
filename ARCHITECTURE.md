@@ -11,13 +11,13 @@ Dependencies point only upwards in this table.
 | Core | `soundify-dsp` | wavetables, oscillators, noise, filter, envelope, modulation, effects, voices, engine, self-test phrase |
 | Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, modulation matrix, state shared with the audio thread |
 | Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
-| Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates |
+| Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates, saved settings |
 | Services | `soundify-remote` | control of the running app by other programs on the same computer |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
 | App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
 | App | `soundify-cli` | the command line and the MCP server for AI assistants |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
-| Tools | `soundify-profiling` | measuring points for the Timesaver profiler; empty in normal builds |
+| Tools | `soundify-profiling` | measuring points for the Timesaver profiler; part of the app, empty in the plugin |
 | Tools | `xtask` | `cargo xtask check` and `cargo xtask bundle` |
 
 App and plugin differ only in where parameters live and who asks for samples. Both show `soundify_ui::Editor` and play `soundify_model::Instrument`.
@@ -48,6 +48,10 @@ Effect parameters have one table row each in `effect_params.rs`: key, range, tex
 - **Voices.** 16. A repeated note reuses its voice; otherwise a silent, then the quietest fading, then the oldest voice is taken over. It keeps phases and levels, so stealing does not click.
 - **Switching tables** fades out and in over two control blocks.
 - **Own wavetables.** Each oscillator can have one (`OwnTable`: up to 64 frames of 2048 samples); the parameter `own_table` chooses between it and the built-in one. Edits happen on a copy that is made playable outside the audio thread. The engine keeps the table before the newest one until every note has faded over.
+
+## Watching with Timesaver
+
+The app starts a live recording (`Monitor`): a background thread looks for Timesaver on `127.0.0.1:47800` once a second, and the measuring points store nothing until it answers. The window thread registers itself; for the sound, a `ThreadToken` with its buffer is made before the output opens and entered in every callback, so the audio thread never allocates. The token belongs to one recording, so switching Timesaver on again opens the sound output anew.
 
 ## Threads
 

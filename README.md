@@ -72,19 +72,14 @@ All steps, tests and the Linux packages needed: [CLAUDE.md](CLAUDE.md). How it w
 
 ## Find stutters with Timesaver
 
-This shows live how long audio blocks and window pictures take. In a folder with [Timesaver](https://github.com/spoerkfabian-oss/Timesaver), start its window and click **Live**:
+The app is ready for [Timesaver](https://github.com/spoerkfabian-oss/Timesaver), which shows live how long audio blocks and window pictures take:
 
-```bash
-cargo run --release -p trace-app
-```
+1. Start Soundify and Timesaver, in any order.
+2. Click **Live** in Timesaver. It shows one program at a time, so close others that it could watch.
 
-Then, in the folder of Soundify:
+Soundify looks for Timesaver on the same computer once a second and records only while it is open. Nothing leaves the computer. To switch this off, click **⚙** and **Let Timesaver watch**. The plugin does not contain it.
 
-```bash
-cargo run --release -p soundify-app --features profiling -- --profile live
-```
-
-`--profile my.trace` writes a file instead, which Timesaver opens later. Released versions cannot record.
+`soundify --profile my.trace` writes a file instead, which Timesaver opens later.
 
 ## Licence
 
