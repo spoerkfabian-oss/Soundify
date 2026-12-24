@@ -183,12 +183,17 @@ impl ModMatrix {
         state.publish();
     }
 
-    /// Adds an assignment unless the source already moves this knob. False if there is no
-    /// room.
+    /// Adds an assignment. If the source already moves this knob, that one is switched on.
+    /// False if there is no room.
     pub fn assign(&self, source: ModSource, target: ParamId) -> bool {
         let mut fits = true;
         self.edit(|all| {
-            if !all.iter().any(|a| a.source == source && a.target == target) {
+            let mut same = all
+                .iter_mut()
+                .filter(|a| a.source == source && a.target == target);
+            if let Some(a) = same.next() {
+                a.enabled = true;
+            } else {
                 fits = all.len() < MAX_ROUTES;
                 all.push(Assignment::new(source, target));
             }
@@ -376,6 +381,8 @@ mod tests {
         let m = ModMatrix::default();
         assert!(m.assign(ModSource::Note, CUTOFF) && m.assign(ModSource::Note, CUTOFF));
         assert_eq!(m.assignments().len(), 1, "not twice");
+        m.edit(|all| all[0].enabled = false);
+        assert!(m.assign(ModSource::Note, CUTOFF) && m.assignments()[0].enabled);
         m.assign(ModSource::Note, ParamId::SUB_ENABLED);
         assert_eq!(m.assignments().len(), 1);
         let targets = ParamId::all().filter(|t| t.part().is_some());

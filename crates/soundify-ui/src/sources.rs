@@ -2,8 +2,10 @@
 
 use egui::{pos2, vec2, Align2, Color32, DragAndDrop, DragValue, LayerId, Order, Pos2, Rect};
 use egui::{Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
-use soundify_dsp::ModSource;
-use soundify_model::{source_name, Assignment, ParamAccess, ParamId, SharedState};
+use soundify_dsp::{ModSource, WarpMode, MAX_ROUTES};
+use soundify_model::{
+    source_name, Assignment, OscParam, Oscillator, ParamAccess, ParamId, SharedState,
+};
 
 use crate::theme;
 
@@ -106,6 +108,14 @@ pub fn take_dropped(ui: &Ui, response: &Response, sound: &Sound, id: ParamId) {
     let rect = response.rect;
     ui.painter()
         .rect_stroke(rect, 6.0, stroke, StrokeKind::Inside);
+    let known = sound.assigned(id).any(|(_, a)| a.source == *source);
+    if over && !known && sound.assignments.len() >= MAX_ROUTES {
+        let text = format!("The matrix is full ({MAX_ROUTES}). Remove an assignment first.");
+        let layer = response.layer_id;
+        egui::show_tooltip_at_pointer(ui.ctx(), layer, response.id.with("full"), |ui| {
+            ui.label(RichText::new(text).color(theme::WARNING));
+        });
+    }
     if response.dnd_release_payload::<ModSource>().is_some() {
         sound.shared.matrix().assign(*source, id);
     }
@@ -160,6 +170,10 @@ pub fn assignment_menu(ui: &mut Ui, sound: &Sound, id: ParamId) {
             }
         });
     }
+    if follows_newest_note(sound.params, id) {
+        let text = "This knob is shared: all notes follow the newest one";
+        ui.label(RichText::new(text).color(theme::TEXT_DIM));
+    }
     ui.menu_button("Add source", |ui| {
         for source in ModSource::all() {
             if ui.button(source_name(source)).clicked() {
@@ -168,6 +182,17 @@ pub fn assignment_menu(ui: &mut Ui, sound: &Sound, id: ParamId) {
             }
         }
     });
+}
+
+/// Whether all notes share this knob. A computed warp makes one wave for all of them.
+fn follows_newest_note(params: &dyn ParamAccess, id: ParamId) -> bool {
+    let shared_wave = |osc: Oscillator| {
+        let warp = ParamId::osc(osc, OscParam::Warp);
+        let mode = WarpMode::from_index(warp.spec().curve.value(params.get(warp)) as usize);
+        let in_wave = [OscParam::Position, OscParam::WarpAmount].map(|p| ParamId::osc(osc, p));
+        in_wave.contains(&id) && !matches!(mode, WarpMode::Off | WarpMode::Fm)
+    };
+    id == ParamId::MASTER || shared_wave(Oscillator::A) || shared_wave(Oscillator::B)
 }
 
 /// Source, depth and direction of an assignment. Returns whether something changed.
@@ -225,4 +250,23 @@ pub fn remove(all: &mut Vec<Assignment>, place: usize) {
 pub fn label_rect(knob: Rect) -> Rect {
     let top = pos2(knob.left() + 2.0, knob.top() + 42.0);
     Rect::from_min_size(top, vec2(knob.width() - 4.0, 17.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soundify_model::ParamStore;
+
+    #[test]
+    fn a_computed_warp_makes_its_knobs_shared() {
+        let params = ParamStore::default();
+        let [position, warp] =
+            [OscParam::Position, OscParam::Warp].map(|p| ParamId::osc(Oscillator::A, p));
+        let other = ParamId::osc(Oscillator::B, OscParam::Position);
+        assert!(!follows_newest_note(&params, position));
+        params.change(warp, warp.spec().curve.position(1.0));
+        assert!(follows_newest_note(&params, position));
+        assert!(!follows_newest_note(&params, other));
+        assert!(follows_newest_note(&params, ParamId::MASTER));
+    }
 }

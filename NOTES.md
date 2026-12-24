@@ -43,7 +43,7 @@
 | 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
 | 2026-12-24 | Assignments and LFO shapes are saved beside the parameters, not as parameters | 32 rows as DAW parameters would be unreadable, and their ranges could never change |
 | 2026-12-24 | Modulation adds to the knob position, not to the real value | the same depth sounds equally strong at every cutoff and time |
-| 2026-12-24 | Master and the amount of Bend, Asym, PWM and Sync follow the newest note | they exist once for all notes; a cycle per note would be too expensive |
+| 2026-12-24 | Master, and with Bend, Asym, PWM or Sync also WARP amount and WT POS, follow the newest note; the menu of the knob says so | they exist once for all notes; a cycle per note would be too expensive |
 | 2026-12-24 | The vibrato of the mod wheel stays when the wheel is also assigned | saved songs would change otherwise |
 
 ## Open issues

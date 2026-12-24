@@ -117,9 +117,14 @@ fn worst_alias_db(patch: Patch, note: u8) -> f32 {
 fn worst_alias(patch: Patch, own: &Option<Arc<Wavetable>>, note: u8) -> f32 {
     let mut e = engine(patch);
     e.set_own_tables(&[own.clone(), None]);
+    worst_alias_of(&mut e, note, note)
+}
+
+/// The same for any engine: `note` is pressed, `sounding` is heard.
+fn worst_alias_of(e: &mut Engine, note: u8, sounding: u8) -> f32 {
     e.note_on(note, 1.0);
-    render(&mut e, 4_800);
-    let (l, _) = render(&mut e, 1 << 15);
+    render(e, 4_800);
+    let (l, _) = render(e, 1 << 15);
     let bins = spectrum(&l);
     let per_bin = RATE / l.len() as f32;
     let loudest = bins.iter().fold(0.0_f32, |p, b| p.max(*b));
@@ -128,10 +133,10 @@ fn worst_alias(patch: Patch, own: &Option<Arc<Wavetable>>, note: u8) -> f32 {
         .enumerate()
         .skip(8)
         .filter(|(i, _)| {
-            let harmonic = *i as f32 * per_bin / hz(note);
+            let harmonic = *i as f32 * per_bin / hz(sounding);
             // What folds back between 20 and 24 kHz is not heard.
             *i as f32 * per_bin < 20_000.0
-                && (harmonic - harmonic.round()).abs() * hz(note) > 6.0 * per_bin
+                && (harmonic - harmonic.round()).abs() * hz(sounding) > 6.0 * per_bin
         })
         .fold(0.0_f32, |p, (_, b)| p.max(*b));
     20.0 * (worst / loudest).log10()
@@ -141,6 +146,28 @@ fn worst_alias(patch: Patch, own: &Option<Arc<Wavetable>>, note: u8) -> f32 {
 fn no_note_of_a_saw_has_audible_aliasing() {
     for note in (21..=127).step_by(5) {
         let db = worst_alias_db(patch(), note);
+        assert!(db < -78.0, "note {note}: alias at {db:.1} dB");
+    }
+}
+
+#[test]
+fn a_note_raised_by_modulation_has_no_audible_aliasing() {
+    for note in (24..=96).step_by(9) {
+        let mut e = engine(patch());
+        let mut modulation = Modulation {
+            adjust: |p, _, position| p.oscillators[0].octave = (position * 3.0).round() as i32,
+            ..Modulation::default()
+        };
+        modulation.routes[0] = Some(Route {
+            source: ModSource::Velocity,
+            target: 0,
+            part: Part::Oscillator(0),
+            position: 0.0,
+            depth: 1.0,
+            bipolar: false,
+        });
+        e.set_modulation(modulation);
+        let db = worst_alias_of(&mut e, note, note + 36);
         assert!(db < -78.0, "note {note}: alias at {db:.1} dB");
     }
 }

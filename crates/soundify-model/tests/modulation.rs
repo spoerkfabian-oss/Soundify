@@ -119,6 +119,28 @@ fn an_envelope_opens_the_filter_and_starts_again_with_every_note() {
 }
 
 #[test]
+fn a_slow_envelope_starts_at_zero_after_silence() {
+    let mut s = Setup::new(&[assign(ModSource::Envelope(1), LEVEL, 1.0)]);
+    let [attack, _, sustain, release] = ParamId::envelope(1);
+    for (id, value) in [(LEVEL, 0.0), (attack, 0.6), (sustain, 1.0), (release, 0.7)] {
+        s.turn(id, value);
+    }
+    s.turn(ParamId::AMP_RELEASE, 0.0);
+    let mut starts = Vec::new();
+    for _ in 0..3 {
+        s.instrument.note_on(69, 1.0);
+        s.play(1);
+        starts.push(s.shared.modulated_position(LEVEL).unwrap());
+        s.play(200);
+        assert!(s.shared.modulated_position(LEVEL).unwrap() > 0.2);
+        s.instrument.note_off(69);
+        s.play(100);
+        assert_eq!(s.shared.voices(), 0);
+    }
+    assert!(starts.iter().all(|p| *p < 0.02), "{starts:?}");
+}
+
+#[test]
 fn modulation_without_depth_changes_nothing_at_all() {
     // Turns every part of a note over to its own controls.
     let targets: Vec<ParamId> = ParamId::all().filter(|t| t.part().is_some()).collect();

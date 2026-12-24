@@ -55,7 +55,11 @@ impl Voice {
     /// levels, which avoids a click.
     pub fn press(&mut self, note: u8, velocity: f32, sample_rate: f32, age: u64) {
         // A second press before the first was rendered must not cancel the fresh start.
-        self.fresh |= !self.envelope.is_active();
+        if !self.envelope.is_active() {
+            self.fresh = true;
+            // The other envelopes stood still in silence.
+            self.modulation = NoteModulation::default();
+        }
         self.note = note;
         self.velocity = velocity;
         self.sustained = false;

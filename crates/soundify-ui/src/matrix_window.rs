@@ -69,7 +69,12 @@ impl MatrixWindow {
                             return;
                         }
                         choose_target(ui, place, &mut new.target);
-                        if new != *a {
+                        // The same pair twice would only add up.
+                        let taken = new.target != a.target
+                            && sound
+                                .assigned(new.target)
+                                .any(|(_, other)| other.source == new.source);
+                        if new != *a && !taken {
                             matrix.edit(|all| replace(all, place, new));
                         }
                     });
