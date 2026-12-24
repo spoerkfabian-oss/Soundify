@@ -178,3 +178,43 @@ impl Session {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soundify_model::ParamAccess;
+    use soundify_remote::Server;
+
+    #[test]
+    fn a_whole_sound_moves_into_the_app() {
+        let folder = std::env::temp_dir().join(format!("soundify-move-{}", std::process::id()));
+        let file = folder.join("remote.json");
+        let mut session = Session::new(file.clone(), true);
+        let table = OwnTable::from_recording("Mine", &[0.0, 1.0, 0.0, -1.0], 4);
+        let matrix = json!({
+            "format": 1,
+            "assignments": [{"source": "lfo_1", "target": "master", "depth": 0.5, "bipolar": true, "on": true}],
+            "lfo_shapes": [[[0, 0, 0], [1, 1, 0]]],
+        });
+        for command in [
+            json!({"cmd": "set", "params": {"master": 0.25}}),
+            json!({"cmd": "set_table", "oscillator": 1, "table": table.to_text()}),
+            json!({"cmd": "set_modulation", "matrix": matrix.to_string(), "tempo": 90}),
+        ] {
+            session.change(command).unwrap();
+        }
+        let params = Arc::new(ParamStore::default());
+        let shared = Arc::new(SharedState::default());
+        let control = Control::new(params.clone(), shared.clone());
+        let server = Server::start(&file, control).unwrap();
+        assert!(session.move_into_app().unwrap());
+        assert_eq!(params.get(ParamId::MASTER), 0.25);
+        assert_eq!(shared.own_tables().get(1).unwrap().name(), "Mine");
+        assert_eq!(shared.matrix().assignments().len(), 1);
+        assert_eq!(shared.matrix().shape(0).points().len(), 2);
+        assert_eq!(shared.tempo(), 90.0);
+        assert!(!session.move_into_app().unwrap());
+        drop(server);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

@@ -776,6 +776,12 @@ mod tests {
         let kept = run(s, "get_sound", json!({})).unwrap()["modulation"].clone();
         assert_eq!(kept["lfo_shapes"]["lfo_2"][1], json!([0.5, 0.25, 0.5]));
         assert_eq!(kept["tempo"], 90.0);
+        // Shapes at their default are shown too, or giving them back would not restore them.
+        let ramp = json!({"lfo_shapes": {"lfo_1": [[0, 0], [1, 1]]}});
+        let before = run(s, "set_modulation", ramp).unwrap()["before"].clone();
+        let back = run(s, "set_modulation", before).unwrap();
+        assert_ne!(back["before"], kept);
+        assert_eq!(back["now"], kept);
         // An empty list removes the assignments and leaves the rest.
         run(s, "set_modulation", json!({"assignments": []})).unwrap();
         assert_eq!(run(s, "render", render.clone()).unwrap(), plain);

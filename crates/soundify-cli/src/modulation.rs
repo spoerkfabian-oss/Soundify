@@ -40,7 +40,6 @@ pub fn describe(sound: &Sound) -> Result<Value> {
         })
         .collect();
     let shapes: Map<_, _> = (0..LFO_COUNT)
-        .filter(|i| matrix.shape(*i) != LfoShape::default())
         .map(|i| {
             let shape = matrix.shape(i);
             let points = shape

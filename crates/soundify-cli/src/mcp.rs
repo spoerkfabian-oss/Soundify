@@ -18,7 +18,7 @@ const INSTRUCTIONS: &str = "Soundify is a wavetable synthesizer. If its app is o
     session (open_app takes it along). Start with get_sound and list_parameters. After a \
     change, use render to check the result: it returns loudness, partials and a picture. \
     play lets the person hear it. The app has no undo for parameters and does not save its \
-    sound: keep what get_sound returned, set_sound brings the parameters back. If an own wavetable is replaced, the answer names a file with the old one for load_wavetable.";
+    sound: keep what get_sound returned, set_sound brings the parameters back and set_modulation the modulation. If an own wavetable is replaced, the answer names a file with the old one for load_wavetable.";
 
 /// Answers messages until the other side closes the connection.
 pub fn serve(session: &mut Session) -> Result<()> {
