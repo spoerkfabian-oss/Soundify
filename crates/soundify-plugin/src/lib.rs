@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, egui};
-use soundify_dsp::factory_library;
+use soundify_dsp::{factory_library, Transport};
 use soundify_model::{Instrument, MidiMessage, SharedState};
 use soundify_ui::{theme, Editor as Screen};
 
@@ -108,7 +108,14 @@ impl Plugin for Soundify {
         let (Some(instrument), [left, right]) = (&mut self.instrument, buffer.as_slice()) else {
             return ProcessStatus::Error("not initialized for stereo");
         };
-        instrument.begin_block(self.params.patch(), self.params.window.is_open());
+        let transport = context.transport();
+        let transport = Transport {
+            tempo: transport.tempo.map_or(120.0, |tempo| tempo as f32),
+            beat: transport.pos_beats().filter(|_| transport.playing),
+        };
+        let params = &self.params;
+        let open = params.window.is_open();
+        instrument.begin_block(|id| params.position(id), Some(transport), open);
         let samples = left.len().min(right.len());
         let mut done = 0;
         while let Some(event) = context.next_event() {

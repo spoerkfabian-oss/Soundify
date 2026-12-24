@@ -5,9 +5,13 @@ pub use egui;
 
 mod editor;
 mod envelope_view;
+mod filter_panel;
 mod keyboard;
 mod knob;
+mod lfo_view;
+mod matrix_window;
 mod meter;
+mod sources;
 mod table_editor;
 pub mod theme;
 mod wave_view;

@@ -66,6 +66,13 @@ fn the_command_line_changes_the_sound_of_the_app() {
     ]);
     assert_eq!(app.shared.own_tables().get(1).unwrap().name(), "7");
 
+    app.answer(&[
+        "set_modulation",
+        "--assignments",
+        r#"[{"source": "lfo_1", "target": "master"}]"#,
+    ]);
+    assert_eq!(app.shared.matrix().assignments().len(), 1);
+
     // After the app has closed, a change is refused instead of getting lost.
     app.server = None;
     assert!(!app.file.exists());
@@ -82,8 +89,7 @@ fn notes_sound_in_the_app_and_stop() {
         let start = Instant::now();
         while (app.shared.voices() > 0) != voices {
             assert!(start.elapsed() < Duration::from_secs(10));
-            let patch = soundify_model::patch(|id| app.params.get(id));
-            instrument.begin_block(patch, true);
+            instrument.begin_block(|id| app.params.get(id), None, true);
             instrument.process(&mut [0.0; 256], &mut [0.0; 256]);
             std::thread::sleep(Duration::from_millis(1));
         }

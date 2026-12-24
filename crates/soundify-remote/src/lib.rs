@@ -10,6 +10,6 @@ mod endpoint;
 mod player;
 mod server;
 
-pub use control::{Control, Note, LONGEST_PHRASE, MOST_NOTES};
+pub use control::{Control, Note, LONGEST_PHRASE, MOST_NOTES, TEMPO_RANGE};
 pub use endpoint::{default_file, send, Endpoint, RemoteError};
 pub use server::Server;

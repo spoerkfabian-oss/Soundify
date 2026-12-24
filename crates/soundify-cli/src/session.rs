@@ -6,16 +6,20 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
-use soundify_model::{OwnTable, ParamId, ParamStore, SharedState};
+use soundify_model::{ModMatrix, OwnTable, ParamId, ParamStore, SharedState};
 use soundify_remote::{default_file, send, Control, RemoteError};
 
-/// Knob positions and own wavetables of a sound at one moment.
+/// Knob positions, own wavetables and modulation of a sound at one moment.
 #[derive(Debug, Clone)]
 pub struct Sound {
     /// In the order of [`ParamId::all`].
     pub positions: Vec<f32>,
     /// As text, by oscillator.
     pub tables: [Option<String>; 2],
+    /// The modulation matrix as text; nothing if it is empty.
+    pub matrix: Option<String>,
+    /// Quarter notes per minute.
+    pub tempo: f32,
 }
 
 impl Sound {
@@ -28,6 +32,13 @@ impl Sound {
     pub fn table(&self, which: usize) -> Result<Option<OwnTable>> {
         let text = self.tables[which].as_deref();
         Ok(text.map(OwnTable::from_text).transpose()?)
+    }
+
+    /// The modulation matrix, as a copy that changes nothing in the app.
+    pub fn matrix(&self) -> Result<ModMatrix> {
+        let matrix = ModMatrix::default();
+        matrix.load(self.matrix.as_deref())?;
+        Ok(matrix)
     }
 }
 
@@ -90,6 +101,10 @@ impl Session {
         Sound {
             positions: ParamId::all().map(position).collect(),
             tables: [0, 1].map(|i| answer["tables"][i].as_str().map(str::to_owned)),
+            matrix: answer["matrix"].as_str().map(str::to_owned),
+            tempo: answer["tempo"]
+                .as_f64()
+                .map_or_else(|| SharedState::default().tempo(), |t| t as f32),
         }
     }
 
@@ -154,6 +169,9 @@ impl Session {
             }
         }
         self.in_app(json!({"cmd": "set", "params": answer["params"]}))?;
+        self.in_app(
+            json!({"cmd": "set_modulation", "matrix": answer["matrix"], "tempo": answer["tempo"]}),
+        )?;
         // From now on the app has the sound; without it, a new one begins.
         self.own = start_sound();
         self.waits.set(false);

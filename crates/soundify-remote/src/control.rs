@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value};
 use soundify_model::{
-    OscParam, Oscillator, OwnTable, ParamAccess, ParamId, ParamStore, SharedState,
+    ModMatrix, OscParam, Oscillator, OwnTable, ParamAccess, ParamId, ParamStore, SharedState,
 };
 
 use crate::player::Player;
@@ -13,6 +13,9 @@ use crate::player::Player;
 pub const LONGEST_PHRASE: f32 = 120.0;
 /// Most notes in a phrase.
 pub const MOST_NOTES: usize = 4096;
+
+/// Quarter notes per minute that the app takes.
+pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 20.0..=400.0;
 
 /// A note of a phrase.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,12 +69,14 @@ impl Control {
 
     /// Runs one command: `{"cmd": "get"}` (with `"tables": true` also the own wavetables),
     /// `set` with `params` (knob positions by key), `set_table` with `oscillator` and
-    /// `table`, `play` with `notes`, `stop`. A command that fails has changed nothing.
+    /// `table`, `set_modulation` with `matrix` (as [`ModMatrix::save`] gives it) or `tempo`
+    /// or both, `play` with `notes`, `stop`. A command that fails has changed nothing.
     pub fn run(&self, command: &Value) -> Result<Value, String> {
         match command["cmd"].as_str() {
             Some("get") => Ok(self.get(command["tables"] == true)),
             Some("set") => self.set(command["params"].as_object()),
             Some("set_table") => self.set_table(command),
+            Some("set_modulation") => self.set_modulation(command),
             Some("play") => self.play(command["notes"].as_array()),
             Some("stop") => {
                 self.replace_player(None);
@@ -87,8 +92,13 @@ impl Control {
             .collect();
         let tables = self.shared.own_tables();
         let names = [0, 1].map(|i| tables.get(i).map(|t| t.name().to_owned()));
-        let mut answer =
-            json!({"params": params, "table_names": names, "voices": self.shared.voices()});
+        let mut answer = json!({
+            "params": params,
+            "table_names": names,
+            "voices": self.shared.voices(),
+            "matrix": self.shared.matrix().save(),
+            "tempo": self.shared.tempo(),
+        });
         if with_tables {
             answer["tables"] = json!([0, 1].map(|i| tables.get(i).map(|t| t.to_text())));
         }
@@ -130,6 +140,30 @@ impl Control {
         Ok(json!({}))
     }
 
+    fn set_modulation(&self, command: &Value) -> Result<Value, String> {
+        let tempo = match command.get("tempo") {
+            None => None,
+            Some(tempo) => {
+                let tempo = tempo.as_f64().filter(|t| TEMPO_RANGE.contains(t));
+                Some(tempo.ok_or("the tempo must be 20 to 400")? as f32)
+            }
+        };
+        if let Some(matrix) = command.get("matrix") {
+            let text = matrix.as_str();
+            if text.is_none() && !matrix.is_null() {
+                return Err("the matrix must be a text".into());
+            }
+            // A matrix that cannot be read would replace the one there.
+            let load = |matrix: &ModMatrix| matrix.load(text).map_err(|e| e.to_string());
+            load(&ModMatrix::default())?;
+            load(self.shared.matrix())?;
+        }
+        if let Some(tempo) = tempo {
+            self.shared.set_tempo(tempo);
+        }
+        Ok(json!({}))
+    }
+
     fn play(&self, notes: Option<&Vec<Value>>) -> Result<Value, String> {
         let notes = notes
             .filter(|n| n.len() <= MOST_NOTES)
@@ -144,5 +178,32 @@ impl Control {
 
     fn replace_player(&self, player: Option<Player>) {
         *self.player.lock().unwrap_or_else(PoisonError::into_inner) = player;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soundify_dsp::ModSource;
+
+    #[test]
+    fn a_wrong_modulation_changes_nothing() {
+        let shared = Arc::new(SharedState::default());
+        let control = Control::new(Arc::default(), shared.clone());
+        shared.matrix().assign(ModSource::Velocity, ParamId::MASTER);
+        let kept = shared.matrix().save();
+        for wrong in [
+            json!({"cmd": "set_modulation", "tempo": 90, "matrix": "{"}),
+            json!({"cmd": "set_modulation", "tempo": 90, "matrix": 1}),
+            json!({"cmd": "set_modulation", "tempo": 0, "matrix": null}),
+        ] {
+            assert!(control.run(&wrong).is_err(), "{wrong}");
+            assert_eq!(shared.matrix().save(), kept);
+            assert_eq!(shared.tempo(), SharedState::default().tempo());
+        }
+        let empty = json!({"cmd": "set_modulation", "tempo": 90, "matrix": null});
+        control.run(&empty).unwrap();
+        assert!(shared.matrix().assignments().is_empty());
+        assert_eq!(shared.tempo(), 90.0);
     }
 }

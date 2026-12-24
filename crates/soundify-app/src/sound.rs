@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use soundify_model::{patch, Instrument, ParamAccess, ParamStore, SharedState};
+use soundify_model::{Instrument, ParamAccess, ParamStore, SharedState};
 use soundify_services::audio::{AudioError, AudioOutput, Render};
 
 /// Pause between attempts to open the sound output again.
@@ -18,7 +18,7 @@ struct Player {
 impl Render for Player {
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.instrument
-            .begin_block(patch(|id| self.params.get(id)), true);
+            .begin_block(|id| self.params.get(id), None, true);
         self.instrument.process(left, right);
     }
 }

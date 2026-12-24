@@ -1,7 +1,10 @@
 //! Exchange between the interface and the audio thread, apart from parameters.
 
+use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
 use crate::own_tables::OwnTables;
+use crate::params::ParamId;
+use soundify_dsp::{Transport, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// A set of MIDI notes: bit `n` stands for note `n`.
@@ -55,12 +58,76 @@ pub struct SharedState {
     voices: AtomicU32,
     own_tables: OwnTables,
     midi: MidiState,
+    matrix: ModMatrix,
+    /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
+    tempo: AtomicU32,
+    modulated: Modulated,
+}
+
+/// Where the modulation of the newest note stands, as `f32` bits. NaN if there is none.
+#[derive(Debug)]
+struct Modulated {
+    positions: [AtomicU32; ParamId::COUNT],
+    lfo_phases: [AtomicU32; LFO_COUNT],
+}
+
+impl Default for Modulated {
+    fn default() -> Self {
+        Self {
+            positions: [const { AtomicU32::new(f32::NAN.to_bits()) }; ParamId::COUNT],
+            lfo_phases: [const { AtomicU32::new(f32::NAN.to_bits()) }; LFO_COUNT],
+        }
+    }
 }
 
 impl SharedState {
     /// The own wavetables. Not for the audio thread.
     pub fn own_tables(&self) -> &OwnTables {
         &self.own_tables
+    }
+
+    /// The modulation matrix. Not for the audio thread.
+    pub fn matrix(&self) -> &ModMatrix {
+        &self.matrix
+    }
+
+    /// Quarter notes per minute, unless a DAW gives the tempo.
+    pub fn tempo(&self) -> f32 {
+        match f32::from_bits(self.tempo.load(Ordering::Relaxed)) {
+            0.0 => Transport::default().tempo,
+            tempo => tempo,
+        }
+    }
+
+    /// Changes the tempo.
+    pub fn set_tempo(&self, tempo: f32) {
+        self.tempo.store(tempo.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Interface: where modulation holds a knob in the newest note, if one sounds.
+    pub fn modulated_position(&self, id: ParamId) -> Option<f32> {
+        let bits = self.modulated.positions[id.index()].load(Ordering::Relaxed);
+        Some(f32::from_bits(bits)).filter(|p| p.is_finite())
+    }
+
+    /// Interface: time in the shape of an LFO in the newest note, if one sounds.
+    pub fn lfo_phase(&self, lfo: usize) -> Option<f32> {
+        let bits = self.modulated.lfo_phases.get(lfo)?.load(Ordering::Relaxed);
+        Some(f32::from_bits(bits)).filter(|p| p.is_finite())
+    }
+
+    /// Audio thread: reports where modulation holds a knob.
+    pub(crate) fn report_position(&self, id: ParamId, position: Option<f32>) {
+        let bits = position.unwrap_or(f32::NAN).to_bits();
+        self.modulated.positions[id.index()].store(bits, Ordering::Relaxed);
+    }
+
+    /// Audio thread: reports where the LFOs stand.
+    pub(crate) fn report_lfos(&self, phases: Option<[f32; LFO_COUNT]>) {
+        let phases = phases.unwrap_or([f32::NAN; LFO_COUNT]);
+        for (to, phase) in self.modulated.lfo_phases.iter().zip(phases) {
+            to.store(phase.to_bits(), Ordering::Relaxed);
+        }
     }
 
     /// What MIDI keyboards do.

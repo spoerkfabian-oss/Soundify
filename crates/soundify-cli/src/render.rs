@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use soundify_model::{patch, Instrument, SharedState};
+use soundify_model::{Instrument, SharedState};
 use soundify_remote::Note;
 
 use crate::session::Sound;
@@ -30,10 +30,12 @@ pub fn render(sound: &Sound, notes: &[Note], seconds: f32) -> Result<Stereo> {
         let table = sound.table(which)?.map(Arc::new);
         shared.own_tables().set(which, table);
     }
+    shared.matrix().load(sound.matrix.as_deref())?;
+    shared.set_tempo(sound.tempo);
     let mut instrument = Instrument::new(RATE as f32, shared);
-    let settings = patch(|id| sound.position(id));
+    let position = |id| sound.position(id);
     for _ in 0..WARM_UP {
-        instrument.begin_block(settings, false);
+        instrument.begin_block(position, None, false);
         instrument.process(&mut [0.0; BLOCK], &mut [0.0; BLOCK]);
     }
     let block = |time: f32| (time * RATE as f32 / BLOCK as f32).round() as usize;
@@ -54,7 +56,7 @@ pub fn render(sound: &Sound, notes: &[Note], seconds: f32) -> Result<Stereo> {
     let mut right = left.clone();
     let pairs = left.chunks_mut(BLOCK).zip(right.chunks_mut(BLOCK));
     for (i, (left, right)) in pairs.enumerate() {
-        instrument.begin_block(settings, false);
+        instrument.begin_block(position, None, false);
         while let Some((_, down, note)) = events.next_if(|e| e.0 <= i) {
             if down == 1 {
                 instrument.note_on(note.key, note.velocity);

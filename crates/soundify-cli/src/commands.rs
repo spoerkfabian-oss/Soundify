@@ -10,7 +10,7 @@ use soundify_model::{Curve, Format, OscParam, Oscillator, OwnTable, ParamId, Par
 use soundify_remote::Note;
 
 use crate::session::{Session, Sound};
-use crate::{analysis, phrase, picture, render, wavetable};
+use crate::{analysis, modulation, phrase, picture, render, wavetable};
 
 /// Longest rendering in seconds.
 const LONGEST_RENDER: f64 = 60.0;
@@ -102,15 +102,16 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "list_parameters",
-        description: "Lists all parameters with range, default and possible values.",
+        description: "Lists all parameters with range, default and possible values, and whether \
+            set_modulation can move them.",
         read_only: true,
         arguments: &[optional("search", "string", "Only parameters with this text in key, name or group")],
         action: list_parameters,
     },
     Command {
         name: "get_sound",
-        description: "Shows the current sound: every parameter that is not at its default. The \
-            parameters can be given to set_sound later.",
+        description: "Shows the current sound: every parameter that is not at its default, and the \
+            modulation. The parameters can be given to set_sound later, the modulation to set_modulation.",
         read_only: true,
         arguments: &[optional("all", "boolean", "Also show parameters at their default")],
         action: get_sound,
@@ -126,10 +127,24 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "set_sound",
         description: "Sets a whole sound: the given parameters, and all others to their default. \
-            Own wavetables stay loaded and play where osc_a_own_table or osc_b_own_table is On.",
+            Own wavetables stay loaded and play where osc_a_own_table or osc_b_own_table is On. The \
+            modulation stays too.",
         read_only: false,
         arguments: &[needed("parameters", "object", VALUES)],
         action: set_sound,
+    },
+    Command {
+        name: "set_modulation",
+        description: "Sets what moves the knobs: envelopes, LFOs, velocity and more. What is not \
+            given stays as it is. Returns the modulation before and now. Speed, mode and times of \
+            the sources are parameters (search list_parameters for lfo, env or macro).",
+        read_only: false,
+        arguments: &[
+            optional("assignments", "array", modulation::ASSIGNMENTS),
+            optional("lfo_shapes", "object", modulation::SHAPES),
+            optional("tempo", "number", "Quarter notes per minute for synced LFOs, 20 to 400"),
+        ],
+        action: set_modulation,
     },
     Command {
         name: "make_wavetable",
@@ -339,13 +354,13 @@ fn list_parameters(_: &mut Session, arguments: &Value) -> Result<Done> {
         .unwrap_or_default()
         .to_lowercase();
     let list: Vec<Value> = ParamId::all()
-        .map(ParamId::spec)
-        .filter(|s| {
+        .map(|id| (id, id.spec()))
+        .filter(|(_, s)| {
             [&s.key, &s.name, s.group]
                 .iter()
                 .any(|t| t.to_lowercase().contains(&search))
         })
-        .map(|spec| {
+        .map(|(id, spec)| {
             let mut entry = json!({
                 "key": spec.key,
                 "name": spec.name,
@@ -354,6 +369,9 @@ fn list_parameters(_: &mut Session, arguments: &Value) -> Result<Done> {
             match choices(spec) {
                 Some(names) => entry["choices"] = json!(names),
                 None => entry["range"] = json!([spec.text(0.0), spec.text(1.0)]),
+            }
+            if id.part().is_some() {
+                entry["can_be_modulated"] = json!(true);
             }
             entry
         })
@@ -381,6 +399,7 @@ fn get_sound(session: &mut Session, arguments: &Value) -> Result<Done> {
     let mut answer = json!({
         "in": if session.app_is_open() { "the open app" } else { "this session" },
         "parameters": parameters,
+        "modulation": modulation::describe(&sound)?,
     });
     for (which, name) in ["own_wavetable_a", "own_wavetable_b"].iter().enumerate() {
         if let Some(table) = sound.table(which)? {
@@ -444,6 +463,7 @@ fn has_right_unit(format: Format, text: &str) -> bool {
         Format::Semitones => &["", "st"],
         Format::Octaves => &["", "oct"],
         Format::Seconds => &["ms", "s"],
+        Format::Hertz => &["", "hz", "khz"],
         Format::Count => &[""],
         Format::Switch | Format::Choice(_) => return true,
     };
@@ -503,6 +523,15 @@ fn hints(sound: &Sound, values: &[(ParamId, f32)]) -> Vec<String> {
         })
         .map(|(_, prefix)| format!("{prefix}enabled is Off, so its settings are silent"))
         .collect()
+}
+
+fn set_modulation(session: &mut Session, arguments: &Value) -> Result<Done> {
+    let before = session.sound()?;
+    let mut command = modulation::read(&before, arguments)?;
+    command["cmd"] = json!("set_modulation");
+    let place = session.change(command)?;
+    let now = modulation::describe(&session.sound()?)?;
+    Ok(json!({"in": place, "before": modulation::describe(&before)?, "now": now}).into())
 }
 
 // --- Wavetables ---
@@ -727,6 +756,57 @@ mod tests {
         let louder = json!({"notes": ["A4"], "parameters": {"osc_a_level": "-inf dB"}});
         assert_eq!(run(s, "render", louder).unwrap()["silent"], true);
         assert_eq!(run(s, "render", json!({"notes": ["A4"]})).unwrap(), heard);
+    }
+
+    #[test]
+    fn modulation_is_set_shown_and_rendered() {
+        let s = &mut session();
+        let render = json!({"notes": ["A4"]});
+        let plain = run(s, "render", render.clone()).unwrap();
+        // Velocity pulls the level all the way down.
+        let given = json!({
+            "assignments": [{"source": "velocity", "target": "osc_a_level", "depth": -1}],
+            "lfo_shapes": {"lfo_2": [[0, 1], [0.5, 0.25, 0.5], [1, 1]]},
+            "tempo": 90,
+        });
+        run(s, "set_modulation", given).unwrap();
+        let quiet = run(s, "render", render.clone()).unwrap();
+        assert_ne!(quiet, plain);
+
+        let kept = run(s, "get_sound", json!({})).unwrap()["modulation"].clone();
+        assert_eq!(kept["lfo_shapes"]["lfo_2"][1], json!([0.5, 0.25, 0.5]));
+        assert_eq!(kept["tempo"], 90.0);
+        // An empty list removes the assignments and leaves the rest.
+        run(s, "set_modulation", json!({"assignments": []})).unwrap();
+        assert_eq!(run(s, "render", render.clone()).unwrap(), plain);
+        let now = run(s, "get_sound", json!({})).unwrap()["modulation"].clone();
+        assert_eq!(now["lfo_shapes"], kept["lfo_shapes"]);
+        // What was shown can be given back.
+        run(s, "set_modulation", kept.clone()).unwrap();
+        assert_eq!(run(s, "get_sound", json!({})).unwrap()["modulation"], kept);
+        assert_eq!(run(s, "render", render).unwrap(), quiet);
+
+        for (wrong, hint) in [
+            (json!({}), "give"),
+            (
+                json!({"assignments": [{"source": "lfo_9", "target": "master"}]}),
+                "lfo_1",
+            ),
+            (
+                json!({"assignments": [{"source": "lfo_1", "target": "osc_a_enabled"}]}),
+                "modulated",
+            ),
+            (
+                json!({"assignments": [{"source": "lfo_1", "target": "master", "depth": 25}]}),
+                "-1 to 1",
+            ),
+            (json!({"lfo_shapes": {"lfo_1": [[0, 1]]}}), "2 to"),
+            (json!({"tempo": 1000}), "400"),
+        ] {
+            let problem = run(s, "set_modulation", wrong).unwrap_err();
+            assert!(format!("{problem:#}").contains(hint), "{problem:#}");
+        }
+        assert_eq!(run(s, "get_sound", json!({})).unwrap()["modulation"], kept);
     }
 
     #[test]

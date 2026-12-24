@@ -14,5 +14,8 @@ serde_json.workspace = true
 soundify-model.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+soundify-dsp.workspace = true
+
 [lints]
 workspace = true

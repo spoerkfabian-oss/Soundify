@@ -5,9 +5,12 @@ use std::f32::consts::TAU;
 use egui::{pos2, vec2, Align2, Color32, Pos2, Response, Sense, Shape, Stroke, Ui};
 use soundify_model::{ParamAccess, ParamId, ParamSpec};
 
+use crate::sources::{assignment_menu, paint_movement, take_dropped, Sound};
 use crate::theme;
 
-const SIZE: egui::Vec2 = vec2(62.0, 74.0);
+/// Width of a knob with its texts.
+pub const KNOB_WIDTH: f32 = 62.0;
+const SIZE: egui::Vec2 = vec2(KNOB_WIDTH, 74.0);
 const RADIUS: f32 = 18.0;
 /// Mouse travel in points from one end to the other.
 const DRAG_POINTS: f32 = 180.0;
@@ -21,11 +24,60 @@ const SWEEP: f32 = TAU * 0.75;
 
 /// Draws the knob of a parameter and applies mouse input: drag up or down (Shift: finer),
 /// mouse wheel, double click for the default.
-pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32) -> Response {
+///
+/// Modulation sources can be dropped on it; the right mouse button shows its assignments.
+pub fn knob(ui: &mut Ui, sound: &Sound, id: ParamId, accent: Color32) -> Response {
+    let params = sound.params;
     let spec = id.spec();
     let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click_and_drag());
-    let position = params.get(id);
+    let movement = -response.drag_delta().y / DRAG_POINTS;
+    respond(ui, &response, params, id, movement);
 
+    let active = response.hovered() || response.dragged();
+    let shown = params.get(id);
+    paint(
+        ui,
+        rect.center_top() + vec2(0.0, RADIUS + 5.0),
+        spec,
+        shown,
+        accent,
+        active,
+    );
+    let center = rect.center_top() + vec2(0.0, RADIUS + 5.0);
+    paint_movement(ui, sound, id, shown, |p, further| {
+        center + direction(p) * (RADIUS + further)
+    });
+    take_dropped(ui, &response, sound, id);
+    if id.part().is_some() {
+        response.context_menu(|ui| assignment_menu(ui, sound, id));
+    }
+    let text = |y: f32, text: &str, color: Color32| {
+        let at = pos2(rect.center().x, rect.top() + y);
+        ui.painter()
+            .text(at, Align2::CENTER_CENTER, text, theme::small_font(), color);
+    };
+    text(51.0, spec.label, theme::TEXT_DIM);
+    text(
+        65.0,
+        &spec.text(shown),
+        if active { accent } else { theme::TEXT },
+    );
+    response.on_hover_text(format!(
+        "{}\nDrag up/down, Shift = fine, double-click = default{}",
+        spec.name,
+        if id.part().is_some() {
+            "\nRight-click = modulation"
+        } else {
+            ""
+        }
+    ))
+}
+
+/// Applies mouse input to a parameter: dragging (`movement` is the part of the whole range,
+/// Shift makes it finer), mouse wheel, double click for the default.
+pub fn respond(ui: &Ui, response: &Response, params: &dyn ParamAccess, id: ParamId, movement: f32) {
+    let spec = id.spec();
+    let position = params.get(id);
     // Stepped parameters need the exact dragged position, or slow drags would never reach
     // the next step.
     let drag_id = response.id.with("drag");
@@ -36,7 +88,7 @@ pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32)
     if response.dragged() {
         let fine = ui.input(|i| i.modifiers.shift);
         let before = ui.data(|d| d.get_temp(drag_id)).unwrap_or(position);
-        let after = dragged(before, response.drag_delta().y, fine);
+        let after = dragged(before, movement, fine);
         if after != before {
             ui.data_mut(|d| d.insert_temp(drag_id, after));
             params.set(id, snapped(spec, after));
@@ -54,32 +106,6 @@ pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32)
             params.change(id, wheeled(spec, position, notches));
         }
     }
-
-    let active = response.hovered() || response.dragged();
-    let shown = params.get(id);
-    paint(
-        ui,
-        rect.center_top() + vec2(0.0, RADIUS + 5.0),
-        spec,
-        shown,
-        accent,
-        active,
-    );
-    let text = |y: f32, text: &str, color: Color32| {
-        let at = pos2(rect.center().x, rect.top() + y);
-        ui.painter()
-            .text(at, Align2::CENTER_CENTER, text, theme::small_font(), color);
-    };
-    text(51.0, spec.label, theme::TEXT_DIM);
-    text(
-        65.0,
-        &spec.text(shown),
-        if active { accent } else { theme::TEXT },
-    );
-    response.on_hover_text(format!(
-        "{}\nDrag up/down, Shift = fine, double-click = default",
-        spec.name
-    ))
 }
 
 /// Wheel movement in notches; takes it, so nothing behind the knob scrolls.
@@ -100,10 +126,10 @@ fn wheel_notches(ui: &Ui) -> f32 {
     })
 }
 
-/// Knob position after dragging by `delta_y` points (down is positive).
-fn dragged(position: f32, delta_y: f32, fine: bool) -> f32 {
+/// Knob position after dragging by a part of the range.
+fn dragged(position: f32, movement: f32, fine: bool) -> f32 {
     let speed = if fine { FINE } else { 1.0 };
-    (position - delta_y * speed / DRAG_POINTS).clamp(0.0, 1.0)
+    (position + movement * speed).clamp(0.0, 1.0)
 }
 
 /// The nearest position the parameter can have.
@@ -133,9 +159,13 @@ fn ring_origin(spec: &ParamSpec) -> f32 {
     }
 }
 
+/// From the centre towards the place of a knob position on the ring.
+fn direction(position: f32) -> egui::Vec2 {
+    egui::Vec2::angled(START_ANGLE + SWEEP * position)
+}
+
 fn paint(ui: &Ui, center: Pos2, spec: &ParamSpec, position: f32, accent: Color32, active: bool) {
     let painter = ui.painter();
-    let direction = |p: f32| egui::Vec2::angled(START_ANGLE + SWEEP * p);
     let arc = |from: f32, to: f32, color: Color32| {
         const POINTS: usize = 40;
         let points = (0..=POINTS)
@@ -180,10 +210,10 @@ mod tests {
 
     #[test]
     fn dragging_up_raises_the_value_and_stops_at_the_ends() {
-        assert!((dragged(0.5, -18.0, false) - 0.6).abs() < 1.0e-6);
-        assert!((dragged(0.5, -18.0, true) - 0.51).abs() < 1.0e-6);
-        assert_eq!(dragged(0.9, -500.0, false), 1.0);
-        assert_eq!(dragged(0.1, 500.0, false), 0.0);
+        assert!((dragged(0.5, 0.1, false) - 0.6).abs() < 1.0e-6);
+        assert!((dragged(0.5, 0.1, true) - 0.51).abs() < 1.0e-6);
+        assert_eq!(dragged(0.9, 3.0, false), 1.0);
+        assert_eq!(dragged(0.1, -3.0, false), 0.0);
     }
 
     #[test]

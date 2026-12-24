@@ -4,6 +4,7 @@
 mod analysis;
 mod commands;
 mod mcp;
+mod modulation;
 mod phrase;
 mod picture;
 mod render;
