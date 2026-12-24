@@ -5,6 +5,7 @@ use soundify_dsp::{filter_gain, FilterSettings, FILTER_SOURCES, FILTER_TYPES};
 use soundify_model::{patch, ParamAccess, ParamId};
 
 use crate::knob::{knob, respond};
+use crate::sources::Sound;
 use crate::theme;
 
 const KNOBS: [ParamId; 4] = [
@@ -46,20 +47,21 @@ pub fn choose_type(ui: &mut Ui, params: &dyn ParamAccess) {
 }
 
 /// Curve, knobs and buttons.
-pub fn filter_panel(ui: &mut Ui, params: &dyn ParamAccess, height: f32, accent: Color32) {
+pub fn filter_panel(ui: &mut Ui, sound: &Sound, height: f32, accent: Color32) {
     let size = vec2(ui.available_width(), height);
-    curve(ui, params, size, accent);
+    let params = sound.params;
+    curve(ui, sound, size, accent);
     let (first, second) = KNOBS.split_at(3);
     ui.columns(first.len(), |columns| {
         for (column, id) in columns.iter_mut().zip(first) {
-            column.vertical_centered(|ui| knob(ui, params, *id, accent));
+            column.vertical_centered(|ui| knob(ui, sound, *id, accent));
         }
     });
     ui.horizontal(|ui| {
         // Below the first knob of the row above.
         ui.add_space(5.0);
         for id in second {
-            knob(ui, params, *id, accent);
+            knob(ui, sound, *id, accent);
         }
         ui.add_space(8.0);
         ui.vertical(|ui| {
@@ -102,9 +104,9 @@ fn source_button(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, color: Colo
 }
 
 /// Draws the curve; dragging sideways moves the cutoff.
-fn curve(ui: &mut Ui, params: &dyn ParamAccess, size: Vec2, accent: Color32) {
+fn curve(ui: &mut Ui, sound: &Sound, size: Vec2, accent: Color32) {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let cutoff = ParamId::FILTER_CUTOFF;
+    let (params, cutoff) = (sound.params, ParamId::FILTER_CUTOFF);
     let movement = response.drag_delta().x / rect.width();
     respond(ui, &response, params, cutoff, movement);
     let settings = patch(|id| params.get(id)).filter;
@@ -119,6 +121,21 @@ fn curve(ui: &mut Ui, params: &dyn ParamAccess, size: Vec2, accent: Color32) {
         painter.text(at, Align2::LEFT_BOTTOM, name, font, theme::TEXT_DIM);
     }
     painter.hline(rect.x_range(), y_of(rect, 0.0), line);
+    // Where the newest note has the filter now.
+    let knobs = [
+        cutoff,
+        ParamId::FILTER_RESONANCE,
+        ParamId::FILTER_KEY_TRACKING,
+    ];
+    let moved = |id: ParamId| {
+        let now = sound.shared.modulated_position(id);
+        now.filter(|_| sound.assigned(id).any(|(_, a)| a.enabled))
+    };
+    if knobs.iter().any(|id| moved(*id).is_some()) {
+        let now = patch(|id| moved(id).unwrap_or_else(|| params.get(id))).filter;
+        let line = Stroke::new(1.5_f32, theme::faded(theme::TEXT, 0.6));
+        painter.add(Shape::line(shape(&now, rect), line));
+    }
     let points = shape(&settings, rect);
     painter.add(Shape::line(points, Stroke::new(2.0_f32, accent)));
     response

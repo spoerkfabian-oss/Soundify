@@ -3,14 +3,20 @@
 use egui::{vec2, Color32, Frame, Margin, RichText, Ui, Vec2};
 use std::sync::Arc;
 
-use soundify_dsp::{Tables, Wavetable};
+use soundify_dsp::{
+    EnvelopeSettings, LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT,
+    LFO_SHAPES, MACRO_COUNT,
+};
 use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
 use crate::envelope_view::envelope_view;
 use crate::filter_panel::{choose_type, filter_panel};
 use crate::keyboard::Keyboard;
-use crate::knob::knob;
+use crate::knob::{knob, KNOB_WIDTH};
+use crate::lfo_view::LfoView;
+use crate::matrix_window::MatrixWindow;
 use crate::meter::Meter;
+use crate::sources::{chip_at, label_rect, source_chip, Sound};
 use crate::table_editor::TableEditor;
 use crate::theme;
 use crate::wave_view::WaveView;
@@ -21,7 +27,10 @@ pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
 /// Width of the filter section; the oscillators share the rest.
 const FILTER_WIDTH: f32 = 252.0;
 const WAVE_HEIGHT: f32 = 128.0;
-const ENVELOPE_VIEW: Vec2 = vec2(205.0, 70.0);
+const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
+const ENVELOPES_WIDTH: f32 = 396.0;
+const LFO_HEIGHT: f32 = 70.0;
+const METER: Vec2 = vec2(110.0, 10.0);
 const KEYBOARD_HEIGHT: f32 = 72.0;
 const KNOB_ROWS: [&[OscParam]; 2] = [
     &[
@@ -43,12 +52,6 @@ const KNOB_ROWS: [&[OscParam]; 2] = [
 ];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
 const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
-const ENVELOPE: [ParamId; 4] = [
-    ParamId::AMP_ATTACK,
-    ParamId::AMP_DECAY,
-    ParamId::AMP_SUSTAIN,
-    ParamId::AMP_RELEASE,
-];
 
 /// What the screen remembers that is not part of the sound.
 #[derive(Debug)]
@@ -59,6 +62,11 @@ pub struct Editor {
     keyboard: Keyboard,
     meter: Meter,
     hint: &'static str,
+    /// The envelope and the LFO that are shown.
+    envelope: usize,
+    lfo: usize,
+    lfo_view: LfoView,
+    matrix: MatrixWindow,
 }
 
 impl Editor {
@@ -72,6 +80,10 @@ impl Editor {
             waves: Default::default(),
             keyboard: Keyboard::new(computer_keys),
             meter: Meter::default(),
+            envelope: 0,
+            lfo: 0,
+            lfo_view: LfoView::default(),
+            matrix: MatrixWindow::default(),
             hint: if computer_keys {
                 "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
             } else {
@@ -89,7 +101,14 @@ impl Editor {
         extra: impl FnOnce(&mut Ui),
     ) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        self.header(ui, params, shared, extra);
+        let assignments = shared.matrix().assignments();
+        let sound = &Sound {
+            params,
+            shared,
+            assignments: &assignments,
+        };
+        self.header(ui, sound, extra);
+        self.matrix.show(ui.ctx(), sound);
         // The DAW can change them too, when it loads a project.
         if self.tables.set_own(&shared.own_tables().playable()) {
             self.waves.iter_mut().for_each(WaveView::refresh);
@@ -103,25 +122,30 @@ impl Editor {
             let top_down = egui::Layout::top_down(egui::Align::Min);
             for (wave, editor) in self.waves.iter_mut().zip(&mut self.table_editors) {
                 ui.allocate_ui_with_layout(vec2(width, 0.0), top_down, |ui| {
-                    oscillator(ui, wave, editor, params, shared, &self.tables);
+                    oscillator(ui, wave, editor, sound, &self.tables);
                 });
             }
             ui.allocate_ui_with_layout(vec2(FILTER_WIDTH, 0.0), top_down, |ui| {
-                filter(ui, params);
+                filter(ui, sound);
             });
         });
         ui.horizontal_top(|ui| {
             small_source(
                 ui,
-                params,
+                sound,
                 "SUB",
                 theme::ACCENT_SUB,
                 ParamId::SUB_ENABLED,
                 &SUB,
             );
             let accent = theme::ACCENT_NOISE;
-            small_source(ui, params, "NOISE", accent, ParamId::NOISE_ENABLED, &NOISE);
-            envelope(ui, params);
+            small_source(ui, sound, "NOISE", accent, ParamId::NOISE_ENABLED, &NOISE);
+            let top_down = egui::Layout::top_down(egui::Align::Min);
+            ui.allocate_ui_with_layout(vec2(ENVELOPES_WIDTH, 0.0), top_down, |ui| {
+                self.envelopes(ui, sound);
+            });
+            let rest = vec2(ui.available_width(), 0.0);
+            ui.allocate_ui_with_layout(rest, top_down, |ui| self.lfos(ui, sound));
         });
         let size = vec2(ui.available_width(), KEYBOARD_HEIGHT);
         let (held, pressed) = self.keyboard.show(ui, size);
@@ -133,13 +157,8 @@ impl Editor {
         );
     }
 
-    fn header(
-        &mut self,
-        ui: &mut Ui,
-        params: &dyn ParamAccess,
-        shared: &SharedState,
-        extra: impl FnOnce(&mut Ui),
-    ) {
+    fn header(&mut self, ui: &mut Ui, sound: &Sound, extra: impl FnOnce(&mut Ui)) {
+        let shared = sound.shared;
         ui.horizontal(|ui| {
             ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
             ui.add_space(12.0);
@@ -156,20 +175,130 @@ impl Editor {
             }
             extra(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                knob(ui, params, ParamId::MASTER, theme::ACCENT_MAIN);
-                knob(ui, params, ParamId::BEND_RANGE, theme::ACCENT_MAIN);
+                knob(ui, sound, ParamId::MASTER, theme::ACCENT_MAIN);
+                knob(ui, sound, ParamId::BEND_RANGE, theme::ACCENT_MAIN);
                 let layout = egui::Layout::top_down(egui::Align::Min);
-                ui.allocate_ui_with_layout(vec2(140.0, 74.0), layout, |ui| {
+                ui.allocate_ui_with_layout(vec2(METER.x, 74.0), layout, |ui| {
                     ui.add_space(20.0);
-                    self.meter.show(ui, vec2(140.0, 10.0), shared.take_peak());
+                    self.meter.show(ui, METER, shared.take_peak());
                     ui.label(
                         RichText::new(format!("Voices: {}", shared.voices()))
                             .font(theme::small_font())
                             .color(theme::TEXT_DIM),
                     );
                 });
+                for i in (0..MACRO_COUNT).rev() {
+                    let id = ParamId::macro_knob(i);
+                    let rect = knob(ui, sound, id, theme::ACCENT_MACRO).rect;
+                    let (rect, source) = (label_rect(rect), ModSource::Macro(i));
+                    chip_at(ui, rect, source, id.spec().label, false);
+                }
+                ui.allocate_ui_with_layout(vec2(46.0, 74.0), layout, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for (source, name) in [
+                        (ModSource::Velocity, "VELO"),
+                        (ModSource::Note, "NOTE"),
+                        (ModSource::Wheel, "WHEEL"),
+                    ] {
+                        source_chip(ui, source, name, false);
+                    }
+                });
             });
         });
+    }
+
+    /// One of the envelopes. Their names are the sources to drag onto knobs.
+    fn envelopes(&mut self, ui: &mut Ui, sound: &Sound) {
+        section(ui, |ui| {
+            ui.horizontal(|ui| {
+                let sources = (0..=EXTRA_ENVELOPES).map(ModSource::Envelope);
+                choose(ui, "ENV", sources, &mut self.envelope);
+                if self.envelope == 0 {
+                    ui.label(
+                        RichText::new("Volume")
+                            .font(theme::small_font())
+                            .color(theme::TEXT_DIM),
+                    );
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.matrix.button(ui, sound);
+                });
+            });
+            ui.horizontal(|ui| {
+                let knobs = ParamId::envelope(self.envelope);
+                let [attack, decay, sustain, release] =
+                    knobs.map(|id| id.spec().curve.value(sound.params.get(id)));
+                let settings = EnvelopeSettings {
+                    attack,
+                    decay,
+                    sustain,
+                    release,
+                };
+                envelope_view(ui, ENVELOPE_VIEW, &settings, theme::ACCENT_ENV);
+                for id in knobs {
+                    knob(ui, sound, id, theme::ACCENT_ENV);
+                }
+            });
+        });
+    }
+
+    /// One of the LFOs.
+    fn lfos(&mut self, ui: &mut Ui, sound: &Sound) {
+        let (params, matrix) = (sound.params, sound.shared.matrix());
+        section(ui, |ui| {
+            ui.horizontal(|ui| {
+                let sources = (0..LFO_COUNT).map(ModSource::Lfo);
+                choose(ui, "LFO", sources, &mut self.lfo);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let sync = ParamId::lfo(self.lfo).sync;
+                    let on = params.get(sync) >= 0.5;
+                    let text = RichText::new("SYNC").font(theme::small_font());
+                    let button = ui.selectable_label(on, text);
+                    let hint = "Follow the tempo, or run freely in Hz";
+                    if button.on_hover_text(hint).clicked() {
+                        params.change(sync, if on { 0.0 } else { 1.0 });
+                    }
+                    let menu = RichText::new("Shape").font(theme::small_font());
+                    ui.menu_button(menu, |ui| {
+                        for (i, name) in LFO_SHAPES.iter().enumerate() {
+                            if ui.button(*name).clicked() {
+                                matrix.set_shape(self.lfo, LfoShape::ready_made(i));
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                });
+            });
+            ui.horizontal(|ui| {
+                let ids = ParamId::lfo(self.lfo);
+                let synced = params.get(ids.sync) >= 0.5;
+                let rate = if synced { ids.sync_rate } else { ids.rate };
+                let (shape, phase) = (matrix.shape(self.lfo), sound.shared.lfo_phase(self.lfo));
+                let gap = ui.spacing().item_spacing.x;
+                // The first picture of a window can be narrower than it.
+                let width = ui.available_width() - 2.0 * (KNOB_WIDTH + gap);
+                let size = vec2(width.max(20.0), LFO_HEIGHT);
+                let accent = theme::ACCENT_LFO;
+                if let Some(new) = self.lfo_view.show(ui, size, &shape, phase, accent) {
+                    matrix.set_shape(self.lfo, new);
+                }
+                knob(ui, sound, rate, accent);
+                knob(ui, sound, ids.mode, accent);
+            });
+        });
+    }
+}
+
+/// Names of sources of the same kind: a click shows one, dragging assigns it.
+fn choose(ui: &mut Ui, kind: &str, sources: impl Iterator<Item = ModSource>, chosen: &mut usize) {
+    for (i, source) in sources.enumerate() {
+        let name = match i {
+            0 => format!("{kind} 1"),
+            i => (i + 1).to_string(),
+        };
+        if source_chip(ui, source, &name, i == *chosen).clicked() {
+            *chosen = i;
+        }
     }
 }
 
@@ -201,10 +330,10 @@ fn oscillator(
     ui: &mut Ui,
     wave: &mut WaveView,
     editor: &mut TableEditor,
-    params: &dyn ParamAccess,
-    shared: &SharedState,
+    sound: &Sound,
     tables: &Tables,
 ) {
+    let (params, shared) = (sound.params, sound.shared);
     let which = editor.oscillator();
     let id = |p| ParamId::osc(which, p);
     let (name, accent) = match which {
@@ -227,14 +356,15 @@ fn oscillator(
         for row in KNOB_ROWS {
             ui.columns(row.len(), |columns| {
                 for (column, param) in columns.iter_mut().zip(row) {
-                    column.vertical_centered(|ui| knob(ui, params, id(*param), accent));
+                    column.vertical_centered(|ui| knob(ui, sound, id(*param), accent));
                 }
             });
         }
     });
 }
 
-fn filter(ui: &mut Ui, params: &dyn ParamAccess) {
+fn filter(ui: &mut Ui, sound: &Sound) {
+    let params = sound.params;
     let on = params.get(ParamId::FILTER_ENABLED) >= 0.5;
     let accent = if on {
         theme::ACCENT_FILTER
@@ -249,7 +379,7 @@ fn filter(ui: &mut Ui, params: &dyn ParamAccess) {
                 choose_type(ui, params);
             });
         });
-        filter_panel(ui, params, WAVE_HEIGHT, accent);
+        filter_panel(ui, sound, WAVE_HEIGHT, accent);
     });
 }
 
@@ -265,12 +395,13 @@ fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
 /// A sound source that needs only a switch and a few knobs.
 fn small_source(
     ui: &mut Ui,
-    params: &dyn ParamAccess,
+    sound: &Sound,
     name: &str,
     accent: Color32,
     enabled: ParamId,
     knobs: &[ParamId],
 ) {
+    let params = sound.params;
     let on = params.get(enabled) >= 0.5;
     let accent = if on { accent } else { theme::TEXT_DIM };
     panel().show(ui, |ui| {
@@ -281,28 +412,42 @@ fn small_source(
             });
             ui.horizontal(|ui| {
                 for id in knobs {
-                    knob(ui, params, *id, accent);
+                    knob(ui, sound, *id, accent);
                 }
             });
         });
     });
 }
 
-fn envelope(ui: &mut Ui, params: &dyn ParamAccess) {
-    section(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                // As high as the titles with a switch next to them.
-                ui.set_min_height(ui.spacing().interact_size.y);
-                title(ui, "AMP ENVELOPE", theme::ACCENT_ENV);
-            });
-            ui.horizontal(|ui| {
-                let settings = patch(|id| params.get(id)).amp_envelope;
-                envelope_view(ui, ENVELOPE_VIEW, &settings, theme::ACCENT_ENV);
-                for id in ENVELOPE {
-                    knob(ui, params, id, theme::ACCENT_ENV);
-                }
-            });
-        });
-    });
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, Pos2, RawInput, Rect};
+    use soundify_dsp::factory_library;
+    use soundify_model::ParamStore;
+
+    #[test]
+    fn the_screen_can_be_drawn_in_any_size() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        for source in ModSource::all() {
+            shared.matrix().assign(source, ParamId::FILTER_CUTOFF);
+        }
+        let mut editor = Editor::new(true, factory_library());
+        editor.matrix = MatrixWindow::opened();
+        for size in [vec2(1.0, 1.0), vec2(300.0, 200.0), EDITOR_SIZE] {
+            let ctx = Context::default();
+            for lfo in 0..LFO_COUNT {
+                editor.lfo = lfo;
+                editor.envelope = lfo % 3;
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..RawInput::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default()
+                        .show(ctx, |ui| editor.show(ui, &params, &shared, |_| {}));
+                });
+            }
+        }
+    }
 }

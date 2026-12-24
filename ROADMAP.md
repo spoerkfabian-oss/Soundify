@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 has begun.**
+Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 is built**; an imported WAV still has to be played in the plugin by the owner. Phases 3 and 4 are built.
 
 Each phase ends with something that can be heard or clicked, and with `cargo xtask check` green.
 
@@ -30,11 +30,11 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [x] **Accepted when**: measured curves match the calculated ones and fast cutoff sweeps at full resonance stay stable
 
 ## Phase 4 — Modulation
-- [ ] ENV 1–3 and LFO 1–4 with drawable curves, BPM sync, modes Free, Trigger, Envelope
-- [ ] Drag an ENV or LFO onto a knob; ring shows depth, a moving dot the current value
-- [ ] Matrix tab: change, invert, bypass, remove
-- [ ] Velocity, note, mod wheel as further sources. *Design:* a fixed table of 32 assignments (source, `ParamId`, depth), added to knob positions per voice and control block
-- [ ] **Accepted when**: 32 active assignments add less than a quarter to the CPU load
+- [x] ENV 1–3 and LFO 1–4 with drawable curves, BPM sync, modes Free, Trigger, Envelope
+- [x] Drag an ENV or LFO onto a knob; ring shows depth, a moving dot the current value
+- [x] Matrix window: change, invert, bypass, remove
+- [x] Velocity, note, mod wheel and four macros as further sources. *Design:* a fixed table of 32 assignments (source, `ParamId`, depth), added to knob positions per voice and control block
+- [x] **Accepted when**: 32 active assignments add less than a quarter to the CPU load
 
 ## Phase 5 — Effects
 - [ ] Rack with changeable order: Hyper/Dimension, Distortion, Flanger/Phaser, Delay, Reverb, EQ, Compressor with multiband mode

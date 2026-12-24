@@ -5,9 +5,12 @@ use std::f32::consts::TAU;
 use egui::{pos2, vec2, Align2, Color32, Pos2, Response, Sense, Shape, Stroke, Ui};
 use soundify_model::{ParamAccess, ParamId, ParamSpec};
 
+use crate::sources::{assignment_menu, paint_movement, take_dropped, Sound};
 use crate::theme;
 
-const SIZE: egui::Vec2 = vec2(62.0, 74.0);
+/// Width of a knob with its texts.
+pub const KNOB_WIDTH: f32 = 62.0;
+const SIZE: egui::Vec2 = vec2(KNOB_WIDTH, 74.0);
 const RADIUS: f32 = 18.0;
 /// Mouse travel in points from one end to the other.
 const DRAG_POINTS: f32 = 180.0;
@@ -21,7 +24,10 @@ const SWEEP: f32 = TAU * 0.75;
 
 /// Draws the knob of a parameter and applies mouse input: drag up or down (Shift: finer),
 /// mouse wheel, double click for the default.
-pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32) -> Response {
+///
+/// Modulation sources can be dropped on it; the right mouse button shows its assignments.
+pub fn knob(ui: &mut Ui, sound: &Sound, id: ParamId, accent: Color32) -> Response {
+    let params = sound.params;
     let spec = id.spec();
     let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click_and_drag());
     let movement = -response.drag_delta().y / DRAG_POINTS;
@@ -37,6 +43,14 @@ pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32)
         accent,
         active,
     );
+    let center = rect.center_top() + vec2(0.0, RADIUS + 5.0);
+    paint_movement(ui, sound, id, shown, |p, further| {
+        center + direction(p) * (RADIUS + further)
+    });
+    take_dropped(ui, &response, sound, id);
+    if id.part().is_some() {
+        response.context_menu(|ui| assignment_menu(ui, sound, id));
+    }
     let text = |y: f32, text: &str, color: Color32| {
         let at = pos2(rect.center().x, rect.top() + y);
         ui.painter()
@@ -49,8 +63,13 @@ pub fn knob(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, accent: Color32)
         if active { accent } else { theme::TEXT },
     );
     response.on_hover_text(format!(
-        "{}\nDrag up/down, Shift = fine, double-click = default",
-        spec.name
+        "{}\nDrag up/down, Shift = fine, double-click = default{}",
+        spec.name,
+        if id.part().is_some() {
+            "\nRight-click = modulation"
+        } else {
+            ""
+        }
     ))
 }
 
@@ -140,9 +159,13 @@ fn ring_origin(spec: &ParamSpec) -> f32 {
     }
 }
 
+/// From the centre towards the place of a knob position on the ring.
+fn direction(position: f32) -> egui::Vec2 {
+    egui::Vec2::angled(START_ANGLE + SWEEP * position)
+}
+
 fn paint(ui: &Ui, center: Pos2, spec: &ParamSpec, position: f32, accent: Color32, active: bool) {
     let painter = ui.painter();
-    let direction = |p: f32| egui::Vec2::angled(START_ANGLE + SWEEP * p);
     let arc = |from: f32, to: f32, color: Color32| {
         const POINTS: usize = 40;
         let points = (0..=POINTS)

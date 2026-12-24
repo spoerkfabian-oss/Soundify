@@ -41,8 +41,14 @@
 | 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | owner decided: a song sounds the same on every computer and after the WAV was moved; the rounding noise is 98 dB down |
 | 2026-12-23 | At most 64 frames; longer files are thinned out evenly | 256 frames would take over 30 MB per oscillator; frames are blended anyway |
 | 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
+| 2026-12-24 | Assignments and LFO shapes are saved beside the parameters, not as parameters | 32 rows as DAW parameters would be unreadable, and their ranges could never change |
+| 2026-12-24 | Modulation adds to the knob position, not to the real value | the same depth sounds equally strong at every cutoff and time |
+| 2026-12-24 | Master and the amount of Bend, Asym, PWM and Sync follow the newest note | they exist once for all notes; a cycle per note would be too expensive |
+| 2026-12-24 | The vibrato of the mod wheel stays when the wheel is also assigned | saved songs would change otherwise |
 
 ## Open issues
+- The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.
+- The app does not remember assignments after closing (phase 6: presets and last sound).
 - An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
 - The window for choosing files has no owner window. If a DAW puts it behind its own window, it has to be brought to the front by hand. Not tested on Windows yet.
 - FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.
@@ -51,7 +57,7 @@
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
 - Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
-- The plugin window has a fixed size of 920 x 668 pixels, which is small on high-resolution screens (phase 7).
+- The plugin window has a fixed size of 1180 x 668 pixels, which is small on high-resolution screens (phase 7).
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
 - If a DAW sends blocks of only a few samples, a moving pitch changes the mip level there without a blend, and a stolen low voice reads its old level for up to 32 samples. Whether that can be heard is not known.
@@ -62,5 +68,6 @@
 - To be checked in Musiton: a held note must stay steady right after a project was loaded. A host that sends the values of hidden MIDI parameters nobody touched (0.5) would cause a permanent vibrato.
 
 ## Phase log
+- **Phase 4 (2026-12-24).** Built. Checked: tests, dragging, menus and displays on a virtual screen, load. With everything on at 16 unison, 32 assignments raise the load from 25 % to 28 % of a core. Not checked: tempo and song position in a real DAW.
 - **Phase 2 (in progress).** Sub oscillator, noise, warp modes, own wavetables (import, drawing) and MIDI (keyboards, pitch bend, mod wheel, pedal) are built. MIDI was not tried with a real keyboard. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
 - **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.
