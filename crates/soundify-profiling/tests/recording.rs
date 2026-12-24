@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
-use soundify_model::{patch, Instrument, SharedState};
+use soundify_model::{Instrument, SharedState};
 use soundify_profiling::{frame_mark, register_thread, zone, Recording};
 
 /// Ends the program at an allocation inside `assert_no_alloc`.
@@ -21,7 +21,7 @@ fn the_engine_is_recorded_without_allocations() {
         for note in 0..100 {
             register_thread("Audio");
             zone!("Block");
-            instrument.begin_block(patch(|id| id.spec().default), true);
+            instrument.begin_block(|id| id.spec().default, None, true);
             instrument.note_on(note, 1.0);
             instrument.process(&mut left, &mut right);
             frame_mark!("Blocks");

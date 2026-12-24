@@ -8,8 +8,8 @@ Dependencies point only upwards in this table.
 
 | Layer | Crate | Holds |
 |---|---|---|
-| Core | `soundify-dsp` | wavetables, oscillators, noise, envelope, voices, engine, self-test phrase |
-| Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, state shared with the audio thread |
+| Core | `soundify-dsp` | wavetables, oscillators, noise, filter, envelope, modulation, voices, engine, self-test phrase |
+| Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, modulation matrix, state shared with the audio thread |
 | Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
 | Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
@@ -37,6 +37,8 @@ interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin
 - **Unison.** Up to 16 copies per oscillator, spread evenly from -detune to +detune. Partners go to opposite sides; the power sum is constant, so the knobs do not change the loudness.
 - **Warp.** Bend, Asym, PWM and Sync turn one cycle into another one. That cycle is computed once per oscillator, freed from harmonics that would alias like any wavetable, and shared by all notes; so it is as clean as an unwarped table and costs nothing per note. While a knob moves, a new cycle is made at most every 5 ms and blended in; the oscillators take turns. FM depends on the pitch of both oscillators, so it runs per note at the double sample rate: the wave of the other oscillator (also if that one is off, without its unison) shifts the phase, both tables are picked by their fastest phase change, the depth is limited for high modulators so that no side tone folds back, a modulator above half the sample rate is silent, and a halfband filter returns to the normal rate. Measured, false tones below 20 kHz are at least 60 dB down for FM (59 dB at 44.1 kHz), at least 65 dB for PWM and Sync, 72 dB for the others.
 - **Sub and noise.** The sub oscillator is a wavetable oscillator with one voice that reads the four shapes from the first built-in table. Every note has its own noise, different on both sides, so chords do not add up to one loud noise; pink noise is filtered white noise of the same loudness.
+- **Filter.** Every note has its own, between the sources and the volume envelope. Buttons decide which sources go through it; with the filter off, nothing changes and nothing is computed. It runs at the double sample rate: a recursive halfband filter, which delays by only about one sample, doubles the rate, then come the drive (`x · √(1+s²) / √(1+s²x²)`, which keeps full scale where it is) and two state-variable stages with trapezoidal integration; a second one returns to the normal rate. Together they delay by under 0.1 ms, so sound and envelope stay together. The type is only a mix of the stages' outputs, so types, slopes and all knobs glide without clicks. The display draws `filter_gain`, the formula of the same stages; the measured curves agree within 0.3 dB. False tones of a fully driven saw are 70 dB down at C3, 58 dB at C5, 46 dB at C7.
+- **Modulation.** Sources are three envelopes (the first also shapes the volume), four LFOs, velocity, note, mod wheel and four macros. Up to 32 assignments add to knob positions, once per control block and for every note on its own. A part of a note (oscillator, sub, noise, filter, volume) that is modulated gets its own controls (`OwnControls`) until the note ends; all others share one set, so they cost nothing more. What exists only once follows the newest note: master volume, and for the computed warps their amount and the wavetable position. An LFO is a shape of up to 24 points with bendable lines. Free LFOs run on for all notes and follow the song position, Trigger starts with every note, Envelope runs once.
 - **Phases** are `u32`, one full range per cycle: exact wrap-around, no drift.
 - **Voices.** 16. A repeated note reuses its voice; otherwise a silent, then the quietest fading, then the oldest voice is taken over. It keeps phases and levels, so stealing does not click.
 - **Switching tables** fades out and in over two control blocks.
@@ -53,6 +55,10 @@ The plugin saves them as the fields `osc_a_own_table_data` and `osc_b_own_table_
 The window for choosing files runs on its own thread. The plugin therefore stays in memory once it was loaded (`stay_loaded.rs`), or that thread could lose its code when the DAW removes the plugin.
 
 WAV files are cut into frames by the length noted in the file (`clm ` chunk), otherwise into 2048 samples if the length is a multiple of it, otherwise files up to 8192 samples are one cycle. Of more than 64 frames, evenly spread ones are kept.
+
+## Modulation in projects
+
+The matrix and the LFO shapes are no parameters: `ModMatrix` keeps them and hands them to the audio thread like own wavetables. The plugin saves them as the field `modulation_data`: JSON with format number, sources and knobs by name. Entries that this version does not know are kept and saved again. Speeds, modes, envelopes and macros are normal parameters that a DAW can automate. The newest note reports its LFO phases and modulated knob positions back through atomics for the display. The tempo comes from the DAW, in the app from the BPM field.
 
 ## App and updates
 

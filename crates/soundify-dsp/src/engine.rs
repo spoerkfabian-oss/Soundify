@@ -2,17 +2,16 @@
 
 use std::sync::Arc;
 
-use crate::envelope::EnvelopeRates;
-use crate::fm::Ramp;
+use crate::controls::{ControlInput, Controls};
 use crate::halfband::Halfband;
-use crate::noise::NoiseControl;
-use crate::oscillator::{OscillatorControl, Source, Waves};
+use crate::modulation::{BlockTime, FreeLfos, Modulation, ModulationState, Transport};
+use crate::oscillator::Waves;
 use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::pitch::PitchControl;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::tables::{OwnWavetables, Tables};
-use crate::voice::{Voice, VoiceBlock};
+use crate::voice::Voice;
 use crate::warp::WarpedCycle;
 use crate::wavetable::Wavetable;
 use crate::CONTROL_BLOCK;
@@ -32,13 +31,16 @@ pub struct Engine {
     sample_rate: f32,
     patch: Patch,
     voices: [Voice; MAX_VOICES],
-    controls: [OscillatorControl; OSCILLATOR_COUNT],
+    controls: Controls,
+    modulation: Modulation,
+    free_lfos: FreeLfos,
+    tempo: f32,
+    /// Where the modulation of the newest note stands.
+    modulation_state: Option<ModulationState>,
     warped: [WarpedCycle; OSCILLATOR_COUNT],
     /// The oscillator that may compute a new warped cycle in this block.
     turn: usize,
     halfband: Halfband,
-    sub: OscillatorControl,
-    noise: NoiseControl,
     pitch: PitchControl,
     /// Pitch bend from -1 to 1.
     bend: f32,
@@ -63,11 +65,13 @@ impl Engine {
             patch,
             voices: Default::default(),
             controls: Default::default(),
+            modulation: Default::default(),
+            free_lfos: Default::default(),
+            tempo: Transport::default().tempo,
+            modulation_state: None,
             warped: std::array::from_fn(|_| WarpedCycle::new()),
             turn: 0,
             halfband: Halfband::new(),
-            sub: Default::default(),
-            noise: Default::default(),
             pitch: Default::default(),
             bend: 0.0,
             wheel: 0.0,
@@ -83,6 +87,27 @@ impl Engine {
     /// Changes the sound. Playing notes follow without clicks.
     pub fn set_patch(&mut self, patch: Patch) {
         self.patch = patch;
+    }
+
+    /// Changes the envelopes, LFOs and assignments. Playing notes follow without clicks.
+    pub fn set_modulation(&mut self, modulation: Modulation) {
+        self.modulation = modulation;
+    }
+
+    /// Tells the tempo and the place in the song, for LFOs that follow them. Nonsense is
+    /// ignored.
+    pub fn set_transport(&mut self, transport: Transport) {
+        if transport.tempo.is_finite() {
+            self.tempo = transport.tempo.clamp(1.0, 1_000.0);
+        }
+        if let Some(beat) = transport.beat {
+            self.free_lfos.follow_song(&self.modulation, beat);
+        }
+    }
+
+    /// Where the modulation of the newest note stands, if one is modulated.
+    pub fn modulation_state(&self) -> Option<&ModulationState> {
+        self.modulation_state.as_ref()
     }
 
     /// Exchanges the own tables of all oscillators; playing notes follow without clicks.
@@ -238,10 +263,17 @@ impl Engine {
         let len = left.len().min(right.len()).min(CONTROL_BLOCK);
         // At the end of this block every sounding note plays the newest tables.
         self.tables_settled = true;
+        let time = BlockTime {
+            len,
+            sample_rate: self.sample_rate,
+            tempo: self.tempo,
+        };
         // Nothing sounds: new settings can apply at once, without a glide.
         if self.voices.iter().all(|v| !v.is_active()) {
             // No warp has to be computed, and the next note starts with the settings of then.
             self.last_master = self.master.snap(self.patch.master_gain * HEADROOM);
+            self.free_lfos.advance(&self.modulation, &time);
+            self.modulation_state = None;
             return;
         }
         let silent = self.voices.iter().all(|v| !v.is_active() || v.is_fresh());
@@ -250,39 +282,56 @@ impl Engine {
         } else {
             block_coefficient(len, self.sample_rate)
         };
-        let settings = &self.patch.oscillators;
+        // Every note gets its own settings if it is modulated.
+        let (modulation, free, wheel) = (&self.modulation, &self.free_lfos, self.wheel);
+        let mut patches: [Option<Patch>; MAX_VOICES] = [None; MAX_VOICES];
+        let mut lead = (0, self.patch);
+        self.modulation_state = None;
+        for (voice, slot) in self.voices.iter_mut().zip(&mut patches) {
+            if !voice.is_active() {
+                continue;
+            }
+            let mut patch = self.patch;
+            let state = voice.modulate(modulation, free, wheel, &time, &mut patch);
+            *slot = state.is_some().then_some(patch);
+            if voice.age() >= lead.0 {
+                lead = (voice.age(), patch);
+                self.modulation_state = state;
+            }
+        }
+        self.free_lfos.advance(&self.modulation, &time);
+        // What all notes share can only follow one of them: the newest.
+        let (_, lead) = lead;
+
+        let settings = &lead.oscillators;
         let (tables, rate) = (&self.tables, self.sample_rate);
         // The oscillators take turns with new warped cycles, so that never both fall into the
         // same block.
         self.turn = 1 - self.turn.min(1);
         let turn = self.turn;
-        let mut next = |i: usize| {
-            soundify_profiling::zone!("Oscillator settings and warp");
+        let warped: &mut [WarpedCycle; OSCILLATOR_COUNT] = &mut self.warped;
+        let warped = std::array::from_fn(|i| {
+            soundify_profiling::zone!("Warp");
             let s = &settings[i];
             let wave = tables.choose(i, s);
-            let warped = self.warped[i].advance(tables, wave, s, len, rate, silent, i == turn);
-            let source = Source::of(i, settings, tables);
-            self.controls[i].next_block(&settings[i], source, warped, coefficient)
-        };
-        let block = VoiceBlock {
-            oscillators: [next(0), next(1)],
-            sub: self.sub.next_block(
-                &self.patch.sub.as_oscillator(),
-                Source::table(0),
-                Ramp::default(),
-                coefficient,
-            ),
-            noise: self.noise.next_block(&self.patch.noise, coefficient),
+            warped[i].advance(tables, wave, s, len, rate, silent, i == turn)
+        });
+        let input = ControlInput {
+            tables,
+            sample_rate: rate,
+            coefficient,
+            warped,
             pitch_factor: self.pitch.next_block(
                 self.bend * self.patch.bend_range * 100.0,
                 self.wheel,
                 len,
-                self.sample_rate,
+                rate,
                 coefficient,
             ),
-            envelope: EnvelopeRates::new(&self.patch.amp_envelope, self.sample_rate),
         };
-        let target = self.patch.master_gain * HEADROOM;
+        let before = self.controls;
+        let block = self.controls.next_block(&self.patch, &input);
+        let target = lead.master_gain * HEADROOM;
         let master = if silent {
             self.last_master = target;
             self.master.snap(target)
@@ -307,8 +356,16 @@ impl Engine {
             halfband: &self.halfband,
         };
         soundify_profiling::zone!("Voices");
-        for voice in &mut self.voices {
-            voice.render(&block, &waves, &mut random, len, &mut mix);
+        for (voice, patch) in self.voices.iter_mut().zip(&patches) {
+            let own;
+            let block = match patch {
+                Some(patch) => {
+                    own = voice.own_block(&block, &before, &self.modulation, patch, &input);
+                    &own
+                }
+                None => &block,
+            };
+            voice.render(block, &waves, &mut random, len, &mut mix);
         }
         let [mix_left, mix_right] = &mix;
         for (((l, r), ml), mr) in left.iter_mut().zip(right).zip(mix_left).zip(mix_right) {

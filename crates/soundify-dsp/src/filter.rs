@@ -1,0 +1,322 @@
+//! The filter of every note, with a drive in front of it.
+//!
+//! It runs at the double sample rate, which keeps the drive clean and the curve exact up to
+//! the highest tones. Each stage is a state-variable filter without a delay in its feedback
+//! (trapezoidal integration), so it stays stable however fast its settings move.
+
+use std::f32::consts::{FRAC_1_SQRT_2, PI};
+
+use crate::halfband::{Decimator, Halfband, Interpolator, DOUBLE_BLOCK};
+use crate::oscillator::StereoBlock;
+use crate::patch::{FilterSettings, FILTER_SOURCES};
+use crate::smoothing::Smoother;
+use crate::CONTROL_BLOCK;
+
+/// Names of the filter types; the number is the slope in dB per octave. The order is part of
+/// saved sounds: never reorder.
+pub const FILTER_TYPES: [&str; 8] = [
+    "Low 12", "Low 24", "High 12", "High 24", "Band 12", "Band 24", "Notch 12", "Notch 24",
+];
+
+const STAGES: usize = 2;
+/// Quality of the stages of a flat 24 dB filter (Butterworth).
+const FLAT_24: [f32; STAGES] = [0.541_196, 1.306_563];
+/// Quality at full resonance: one stage, the second of two, both of two.
+const SHARPEST: [f32; 3] = [12.0, 16.0, 6.0];
+/// Strength of the drive at its maximum.
+const MAX_DRIVE: f32 = 5.0;
+/// The natural cutoff belongs to this pitch when the filter follows the keys: middle C.
+const CENTRE_HZ: f32 = 261.626;
+/// Limits of the cutoff in Hz; the upper one also is a share of the sample rate.
+const LOWEST_HZ: f32 = 10.0;
+const HIGHEST: (f32, f32) = (20_000.0, 0.45);
+/// Below this the filter counts as silent.
+const SILENCE: f32 = 1.0e-6;
+
+/// What one stage does: its damping and how much of its input, band and low outputs is heard.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Stage {
+    damping: f32,
+    input: f32,
+    /// In units of the damping.
+    band: f32,
+    low: f32,
+}
+
+impl Stage {
+    /// Passes everything unchanged.
+    const OPEN: Self = Self::new([1.0, 0.0, 0.0], 1.0);
+
+    const fn new([input, band, low]: [f32; 3], quality: f32) -> Self {
+        Self {
+            damping: 1.0 / quality,
+            input,
+            band,
+            low,
+        }
+    }
+
+    fn combine(self, other: Self, f: impl Fn(f32, f32) -> f32) -> Self {
+        Self {
+            damping: f(self.damping, other.damping),
+            input: f(self.input, other.input),
+            band: f(self.band, other.band),
+            low: f(self.low, other.low),
+        }
+    }
+}
+
+/// The stages for a type and a resonance from 0 to 1.
+fn stages(kind: usize, resonance: f32) -> [Stage; STAGES] {
+    let mix = match kind / 2 {
+        0 => [0.0, 0.0, 1.0],
+        1 => [1.0, -1.0, -1.0],
+        2 => [0.0, 1.0, 0.0],
+        _ => [1.0, -1.0, 0.0],
+    };
+    let quality = |flat: f32, sharpest: f32| flat * (sharpest / flat).powf(resonance);
+    let two_stages = kind % 2 == 1;
+    if !two_stages {
+        [
+            Stage::new(mix, quality(FRAC_1_SQRT_2, SHARPEST[0])),
+            Stage::OPEN,
+        ]
+    } else if kind / 2 < 2 {
+        [
+            Stage::new(mix, FLAT_24[0]),
+            Stage::new(mix, quality(FLAT_24[1], SHARPEST[1])),
+        ]
+    } else {
+        [Stage::new(mix, quality(FRAC_1_SQRT_2, SHARPEST[2])); STAGES]
+    }
+}
+
+/// Cutoff as the filter needs it.
+fn warped(hz: f32, sample_rate: f32) -> f32 {
+    let highest = HIGHEST.0.min(HIGHEST.1 * sample_rate).max(LOWEST_HZ);
+    (PI * hz.clamp(LOWEST_HZ, highest) / (2.0 * sample_rate)).tan()
+}
+
+/// How much louder the filter makes a tone of `hz` (linear), for middle C and without the
+/// drive.
+pub fn filter_gain(settings: &FilterSettings, hz: f32, sample_rate: f32) -> f32 {
+    let g = warped(settings.cutoff_hz, sample_rate);
+    let w = (PI * hz / (2.0 * sample_rate)).tan() / g;
+    stages(settings.kind, settings.resonance)
+        .iter()
+        .map(|s| {
+            // (input (1 - w² + jkw) + band jkw + low) / (1 - w² + jkw)
+            let (real, imaginary) = (1.0 - w * w, s.damping * w);
+            let top = (s.input * real + s.low).hypot((s.input + s.band) * imaginary);
+            top / real.hypot(imaginary)
+        })
+        .product()
+}
+
+/// What the filter does during one control block. Shared by all notes.
+#[derive(Debug, Clone, Copy)]
+pub struct FilterBlock {
+    /// In Hz, for middle C.
+    cutoff: f32,
+    key_tracking: f32,
+    sample_rate: f32,
+    /// At the start and the end of the block.
+    stages: [[Stage; STAGES]; 2],
+    drive: [f32; 2],
+    /// Share of every source that goes through the filter, at the start and the end.
+    routes: [[f32; 2]; FILTER_SOURCES],
+}
+
+/// Follows the filter settings without steps.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FilterControl {
+    /// Octaves above 1 Hz.
+    cutoff: Smoother,
+    key_tracking: Smoother,
+    stages: [Stage; STAGES],
+    drive: f32,
+    routes: [f32; FILTER_SOURCES],
+}
+
+impl FilterControl {
+    /// Prepares the next block. `coefficient` is how far to move towards the settings
+    /// (1 = jump).
+    pub fn next_block(
+        &mut self,
+        s: &FilterSettings,
+        sample_rate: f32,
+        coefficient: f32,
+    ) -> FilterBlock {
+        let jump = coefficient >= 1.0;
+        let next = |from: f32, to: f32| {
+            let near = (to - from).abs() < SILENCE;
+            if jump || near {
+                to
+            } else {
+                from + (to - from) * coefficient
+            }
+        };
+        let targets = stages(s.kind, s.resonance);
+        let ends = std::array::from_fn(|i| self.stages[i].combine(targets[i], next));
+        let starts = if jump { ends } else { self.stages };
+        let drive = next(self.drive, s.drive * MAX_DRIVE);
+        let block = FilterBlock {
+            cutoff: self
+                .cutoff
+                .follow(s.cutoff_hz.max(1.0).log2(), coefficient)
+                .exp2(),
+            key_tracking: self.key_tracking.follow(s.key_tracking, coefficient),
+            sample_rate,
+            stages: [starts, ends],
+            drive: [if jump { drive } else { self.drive }, drive],
+            routes: std::array::from_fn(|i| {
+                let target = f32::from(u8::from(s.enabled && s.sources[i]));
+                let end = next(self.routes[i], target);
+                let start = if jump { end } else { self.routes[i] };
+                self.routes[i] = end;
+                [start, end]
+            }),
+        };
+        self.stages = ends;
+        self.drive = drive;
+        block
+    }
+}
+
+impl FilterBlock {
+    /// Lets `render` add a source to the filter's input `wet`, to `dry`, or to both while
+    /// its button was just clicked.
+    pub fn route(
+        &self,
+        source: usize,
+        len: usize,
+        dry: &mut StereoBlock,
+        wet: &mut StereoBlock,
+        render: impl FnOnce(&mut StereoBlock),
+    ) {
+        match self.routes.get(source) {
+            None | Some([0.0, 0.0]) => render(dry),
+            Some([1.0, 1.0]) => render(wet),
+            Some([start, end]) => {
+                let mut sound = [[0.0; CONTROL_BLOCK]; 2];
+                render(&mut sound);
+                let step = (end - start) / len.max(1) as f32;
+                for ((dry, wet), sound) in dry.iter_mut().zip(wet).zip(&sound) {
+                    let mut share = *start;
+                    for ((d, w), s) in dry.iter_mut().zip(wet).zip(sound).take(len) {
+                        *d += s * (1.0 - share);
+                        *w += s * share;
+                        share += step;
+                    }
+                }
+            }
+        }
+    }
+
+    fn is_used(&self) -> bool {
+        self.routes.iter().any(|r| *r != [0.0, 0.0])
+    }
+}
+
+/// The filter of one note.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Filter {
+    /// Contains sound, at least from before.
+    ringing: bool,
+    /// Cutoff at the end of the last block, if there was one.
+    cutoff: Option<f32>,
+    /// Two integrators per stage and side.
+    states: [[[f32; 2]; 2]; STAGES],
+    interpolator: Interpolator,
+    decimator: Decimator,
+}
+
+impl Filter {
+    /// Filters `wet` and adds the result to `out`. `pitch` is the note's in cycles per
+    /// sample.
+    pub fn render(
+        &mut self,
+        block: &FilterBlock,
+        halfband: &Halfband,
+        pitch: f32,
+        wet: &StereoBlock,
+        len: usize,
+        out: &mut StereoBlock,
+    ) {
+        let used = block.is_used();
+        if !used && !self.ringing {
+            return;
+        }
+        let octaves = (pitch * block.sample_rate / CENTRE_HZ).max(1.0e-6).log2();
+        let hz = block.cutoff * (octaves * block.key_tracking).exp2();
+        let cutoff = warped(hz, block.sample_rate);
+        let mut g = self.cutoff.replace(cutoff).unwrap_or(cutoff);
+
+        let mut sound = [[0.0; DOUBLE_BLOCK]; 2];
+        self.interpolator.run(halfband, wet, len, &mut sound);
+        let per_sample = 1.0 / (2 * len).max(1) as f32;
+        let g_step = (cutoff - g) * per_sample;
+        drive(&mut sound, block.drive, 2 * len);
+        let [starts, ends] = &block.stages;
+        let [left, right] = &mut sound;
+        let mut stages = *starts;
+        let steps: [Stage; STAGES] = std::array::from_fn(|i| {
+            ends[i].combine(starts[i], |to, from| (to - from) * per_sample)
+        });
+        for (l, r) in left.iter_mut().zip(right).take(2 * len) {
+            let mut x = [*l, *r];
+            for ((stage, step), states) in stages.iter_mut().zip(&steps).zip(&mut self.states) {
+                let k = stage.damping;
+                let a1 = 1.0 / (1.0 + g * (g + k));
+                let a2 = g * a1;
+                let a3 = g * a2;
+                for (x, [s1, s2]) in x.iter_mut().zip(states) {
+                    let v3 = *x - *s2;
+                    let band = a1 * *s1 + a2 * v3;
+                    let low = *s2 + a2 * *s1 + a3 * v3;
+                    *s1 = 2.0 * band - *s1;
+                    *s2 = 2.0 * low - *s2;
+                    *x = stage.input * *x + stage.band * k * band + stage.low * low;
+                }
+                *stage = stage.combine(*step, |value, step| value + step);
+            }
+            [*l, *r] = x;
+            g += g_step;
+        }
+        self.decimator.add(halfband, &sound, len, out);
+
+        // Tiny numbers would be slow to compute with.
+        for state in self.states.iter_mut().flatten().flatten() {
+            if state.abs() < 1.0e-15 {
+                *state = 0.0;
+            }
+        }
+        self.ringing = true;
+        if !used {
+            let loud = |s: &f32| s.abs() > SILENCE;
+            let rests = self.states.iter().flatten().flatten().any(loud)
+                || self.interpolator.rings()
+                || self.decimator.rings();
+            if !rests {
+                *self = Self::default();
+            }
+        }
+    }
+}
+
+/// Makes quiet parts louder and rounds loud ones; full scale stays where it is. Without
+/// strength nothing changes.
+fn drive(sound: &mut [[f32; DOUBLE_BLOCK]; 2], [start, end]: [f32; 2], len: usize) {
+    if start == 0.0 && end == 0.0 {
+        return;
+    }
+    let step = (end - start) / len.max(1) as f32;
+    for side in sound {
+        let mut strength = start;
+        for s in side.iter_mut().take(len) {
+            let square = strength * strength;
+            *s *= ((1.0 + square) / (1.0 + square * *s * *s)).sqrt();
+            strength += step;
+        }
+    }
+}

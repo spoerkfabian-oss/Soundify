@@ -1,14 +1,17 @@
 //! Renders the self-test phrase without window or sound device, and measures the speed:
 //! `cargo run --release -p soundify-services --example render -- out.wav`
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use soundify_dsp::{
-    factory_library, Engine, Patch, WarpMode, MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS,
+    factory_library, Engine, ModSource, Patch, WarpMode, MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS,
 };
-use soundify_model::patch;
+use soundify_model::{patch, Instrument, OscParam, Oscillator, ParamId, SharedState};
 
 const RATE: u32 = 48_000;
+const UNISON_A: ParamId = ParamId::osc(Oscillator::A, OscParam::Unison);
+const UNISON_B: ParamId = ParamId::osc(Oscillator::B, OscParam::Unison);
 
 fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).unwrap_or("self-test.wav".into());
@@ -41,18 +44,52 @@ fn main() -> anyhow::Result<()> {
         let load = start.elapsed().as_secs_f32() / seconds * 100.0;
         println!("{name}: {load:.0} % of one core");
     };
+    patch.filter.drive = 0.5;
     println!("{MAX_VOICES} voices, 2 oscillators x {MAX_UNISON} unison, sub and noise");
     measure("no warp", patch);
+    patch.filter.enabled = true;
+    measure("no warp, filter", patch);
     patch.oscillators[0].warp = WarpMode::Fm;
     patch.oscillators[0].warp_amount = 0.5;
-    measure("A with FM", patch);
+    measure("A with FM, filter", patch);
     patch.oscillators[1].warp = WarpMode::Fm;
     patch.oscillators[1].warp_amount = 0.5;
-    measure("both with FM", patch);
+    measure("both with FM, filter", patch);
     for oscillator in &mut patch.oscillators {
         oscillator.unison = 5;
     }
-    measure("both with FM, 5 unison", patch);
+    measure("both with FM, filter, 5 unison", patch);
+
+    // The same with every assignment in use, all moving.
+    let mut modulated = |assigned: bool| {
+        let shared = Arc::new(SharedState::default());
+        if assigned {
+            let targets = ParamId::all().filter(|t| t.part().is_some());
+            for (target, source) in targets.zip(ModSource::all().cycle()) {
+                shared.matrix().assign(source, target);
+            }
+        }
+        let mut instrument = Instrument::new(RATE as f32, shared);
+        for i in 0..MAX_VOICES {
+            instrument.note_on(36 + 3 * i as u8, 1.0);
+        }
+        let full = |id: ParamId| match id {
+            UNISON_A | UNISON_B => 1.0,
+            _ if id.spec().key.ends_with("_enabled") => 1.0,
+            _ => id.spec().default,
+        };
+        let start = Instant::now();
+        for (l, r) in left.chunks_mut(256).zip(right.chunks_mut(256)) {
+            instrument.begin_block(full, None, true);
+            instrument.process(l, r);
+        }
+        start.elapsed().as_secs_f32() / seconds * 100.0
+    };
+    println!(
+        "everything on, 16 unison: {:.0} %, with 32 assignments {:.0} %",
+        modulated(false),
+        modulated(true)
+    );
 
     // The cost of a moving warp knob: a new cycle every few milliseconds.
     patch.oscillators[1].warp = WarpMode::Sync;

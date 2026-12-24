@@ -47,6 +47,7 @@ impl eframe::App for App {
         let status = self.sound.status();
         let midi = &mut self.midi;
         let updater = &mut self.updater;
+        let shared = &self.shared;
         egui::CentralPanel::default().show(ctx, |ui| {
             let extra = |ui: &mut egui::Ui| {
                 if ui
@@ -63,6 +64,19 @@ impl eframe::App for App {
                         .on_hover_text(problem),
                 };
                 midi.show(ui);
+                let mut tempo = shared.tempo();
+                let field = egui::DragValue::new(&mut tempo)
+                    .range(20.0..=400.0)
+                    .speed(0.2)
+                    .fixed_decimals(0)
+                    .suffix(" BPM");
+                if ui
+                    .add(field)
+                    .on_hover_text("Tempo for LFOs with SYNC. Drag sideways, or click to type")
+                    .changed()
+                {
+                    shared.set_tempo(tempo);
+                }
             };
             soundify_profiling::zone!("Editor");
             self.editor.show(ui, &*self.params, &self.shared, extra);

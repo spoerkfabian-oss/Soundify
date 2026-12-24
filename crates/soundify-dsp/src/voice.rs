@@ -1,9 +1,14 @@
 //! One playing note.
 
+use crate::controls::{ControlInput, Controls, OwnControls};
 use crate::envelope::{Envelope, EnvelopeRates};
+use crate::filter::{Filter, FilterBlock};
+use crate::modulation::{
+    BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation,
+};
 use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
-use crate::patch::OSCILLATOR_COUNT;
+use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
@@ -15,6 +20,8 @@ pub struct VoiceBlock {
     pub sub: OscillatorBlock,
     /// Noise source.
     pub noise: NoiseBlock,
+    /// Filter.
+    pub filter: FilterBlock,
     /// Factor for the pitch of all notes: pitch bend and vibrato.
     pub pitch_factor: f32,
     /// Rates of the volume envelope.
@@ -38,6 +45,9 @@ pub struct Voice {
     oscillators: [Oscillator; OSCILLATOR_COUNT],
     sub: Oscillator,
     noise: Noise,
+    filter: Filter,
+    modulation: NoteModulation,
+    controls: OwnControls,
 }
 
 impl Voice {
@@ -45,13 +55,18 @@ impl Voice {
     /// levels, which avoids a click.
     pub fn press(&mut self, note: u8, velocity: f32, sample_rate: f32, age: u64) {
         // A second press before the first was rendered must not cancel the fresh start.
-        self.fresh |= !self.envelope.is_active();
+        if !self.envelope.is_active() {
+            self.fresh = true;
+            // The other envelopes stood still in silence.
+            self.modulation = NoteModulation::default();
+        }
         self.note = note;
         self.velocity = velocity;
         self.sustained = false;
         self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
         self.age = age;
         self.envelope.press();
+        self.modulation.press();
     }
 
     /// The key goes up while the pedal is down: the note stays until the pedal comes up.
@@ -68,6 +83,7 @@ impl Voice {
     pub fn release(&mut self) {
         self.sustained = false;
         self.envelope.release();
+        self.modulation.release();
     }
 
     /// True until the note has faded out.
@@ -88,6 +104,57 @@ impl Voice {
     /// True while the slot plays `note`, held or fading out.
     pub fn plays(&self, note: u8) -> bool {
         self.is_active() && self.note == note
+    }
+
+    /// Notes started before this one.
+    pub fn age(&self) -> u64 {
+        self.age
+    }
+
+    /// Changes `patch` to what the modulation makes of it at the start of a block. Returns
+    /// where the modulation stands, or nothing if this note is not modulated.
+    pub fn modulate(
+        &mut self,
+        modulation: &Modulation,
+        free: &FreeLfos,
+        wheel: f32,
+        time: &BlockTime,
+        patch: &mut Patch,
+    ) -> Option<ModulationState> {
+        if self.fresh {
+            self.controls = OwnControls::default();
+        }
+        if !modulation.is_used() && !self.controls.is_used() {
+            return None;
+        }
+        let input = NoteInput {
+            amp: self.envelope.level(),
+            velocity: self.velocity,
+            note: self.note,
+            wheel,
+        };
+        Some(
+            self.modulation
+                .advance(modulation, free, &input, time, patch),
+        )
+    }
+
+    /// What this note does during a block if it is modulated. `before` are the controls of
+    /// all notes at the start of the block.
+    pub fn own_block(
+        &mut self,
+        shared: &VoiceBlock,
+        before: &Controls,
+        modulation: &Modulation,
+        patch: &Patch,
+        input: &ControlInput,
+    ) -> VoiceBlock {
+        let mut input = *input;
+        if self.fresh {
+            input.coefficient = 1.0;
+        }
+        self.controls.take(before, |part| modulation.moves(part));
+        self.controls.next_block(shared, patch, &input)
     }
 
     /// Sorts slots by how little their loss is heard: silent, fading out (quietest first),
@@ -117,31 +184,41 @@ impl Voice {
         }
         let pitch = self.pitch * block.pitch_factor;
         let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
+        let mut wet = raw;
+        if self.fresh {
+            self.filter = Filter::default();
+        }
+        let velocity = self.velocity;
         // Every oscillator can be modulated by the other one.
         let others = block.oscillators.iter().rev();
         let blocks = block.oscillators.iter().zip(others);
+        let mut source = 0;
         for (oscillator, (osc_block, other)) in self.oscillators.iter_mut().zip(blocks) {
             if self.fresh {
                 oscillator.start(osc_block, pitch, self.velocity, &mut *random);
             }
-            oscillator.render(osc_block, other, waves, pitch, self.velocity, len, &mut raw);
+            block.filter.route(source, len, &mut raw, &mut wet, |out| {
+                oscillator.render(osc_block, other, waves, pitch, velocity, len, out);
+            });
+            source += 1;
         }
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
             self.sub.start(&block.sub, pitch, self.velocity, || 0);
             self.noise.start(&block.noise, self.velocity, self.age);
         }
-        self.sub.render(
-            &block.sub,
-            &block.sub,
-            waves,
-            pitch,
-            self.velocity,
-            len,
-            &mut raw,
-        );
-        self.noise
-            .render(&block.noise, self.velocity, len, &mut raw);
+        let sub = &mut self.sub;
+        block.filter.route(source, len, &mut raw, &mut wet, |out| {
+            sub.render(&block.sub, &block.sub, waves, pitch, velocity, len, out);
+        });
+        let noise = &mut self.noise;
+        block
+            .filter
+            .route(source + 1, len, &mut raw, &mut wet, |out| {
+                noise.render(&block.noise, velocity, len, out);
+            });
+        let (filter, halfband) = (&mut self.filter, waves.halfband);
+        filter.render(&block.filter, halfband, pitch, &wet, len, &mut raw);
         self.fresh = false;
         let [raw_left, raw_right] = &raw;
         let [left, right] = out;

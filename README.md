@@ -2,7 +2,7 @@
 
 A wavetable synthesizer for Windows 10/11 and Linux: a desktop app that updates itself, and a VST3/CLAP plugin.
 
-Now: two wavetable oscillators with up to 16 unison voices and warp modes (Bend, Asym, PWM, Sync, FM), sub oscillator, noise, 16 notes, four built-in wavetables with 2D/3D display, own wavetables (import WAV files, draw, set harmonics), amp envelope, on-screen piano. Coming: filter, modulation, effects, presets — see [ROADMAP.md](ROADMAP.md).
+Now: two wavetable oscillators with up to 16 unison voices and warp modes (Bend, Asym, PWM, Sync, FM), sub oscillator, noise, 16 notes, four built-in wavetables with 2D/3D display, own wavetables (import WAV files, draw, set harmonics), filter (low, high, band, notch) with drive, three envelopes, four LFOs with shapes you draw, four macros, on-screen piano. Coming: effects, presets — see [ROADMAP.md](ROADMAP.md).
 
 ## Install on Windows
 
@@ -33,6 +33,8 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
+- Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Right-click the knob to change or remove it; **Matrix** lists everything.
+- LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
 - Click a waveform to switch between 2D and 3D.
 
 ## Build

@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 has begun.**
+Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 is built**; an imported WAV still has to be played in the plugin by the owner. Phases 3 and 4 are built.
 
 Each phase ends with something that can be heard or clicked, and with `cargo xtask check` green.
 
@@ -19,23 +19,22 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [x] Warp modes Bend +/-, Asym +/-, PWM, Sync, FM from the other oscillator, shown in the waveform display
 - [x] Sub oscillator: sine, triangle, saw, square
 - [x] Noise oscillator: white, pink
-- [ ] Noise from samples, for attacks and textures
 - [x] Import of single-cycle WAVs and of files with several cycles; simple wavetable editor (draw, harmonics)
 - [x] MIDI input in the app; pitch bend, mod wheel, sustain pedal
 - [ ] **Accepted when**: aliasing tests cover every warp mode and an imported WAV plays in app and plugin
 
 ## Phase 3 — Filter
-- [ ] Lowpass, highpass, bandpass, notch with 12 and 24 dB/oct, cutoff, resonance, drive, keytracking. *Design:* zero-delay state-variable filter per voice, two in a row for 24 dB; drive with 2x oversampling
-- [ ] Routing buttons A, B, Sub, Noise
-- [ ] Filter curve display
-- [ ] **Accepted when**: measured curves match the calculated ones and fast cutoff sweeps at full resonance stay stable
+- [x] Lowpass, highpass, bandpass, notch with 12 and 24 dB/oct, cutoff, resonance, drive, keytracking. *Design:* zero-delay state-variable filter per voice, two in a row for 24 dB; everything at the double sample rate
+- [x] Routing buttons A, B, Sub, Noise
+- [x] Filter curve display
+- [x] **Accepted when**: measured curves match the calculated ones and fast cutoff sweeps at full resonance stay stable
 
 ## Phase 4 — Modulation
-- [ ] ENV 1–3 and LFO 1–4 with drawable curves, BPM sync, modes Free, Trigger, Envelope
-- [ ] Drag an ENV or LFO onto a knob; ring shows depth, a moving dot the current value
-- [ ] Matrix tab: change, invert, bypass, remove
-- [ ] Velocity, note, mod wheel as further sources. *Design:* a fixed table of 32 assignments (source, `ParamId`, depth), added to knob positions per voice and control block
-- [ ] **Accepted when**: 32 active assignments add less than a quarter to the CPU load
+- [x] ENV 1–3 and LFO 1–4 with drawable curves, BPM sync, modes Free, Trigger, Envelope
+- [x] Drag an ENV or LFO onto a knob; ring shows depth, a moving dot the current value
+- [x] Matrix window: change, invert, bypass, remove
+- [x] Velocity, note, mod wheel and four macros as further sources. *Design:* a fixed table of 32 assignments (source, `ParamId`, depth), added to knob positions per voice and control block
+- [x] **Accepted when**: 32 active assignments add less than a quarter to the CPU load
 
 ## Phase 5 — Effects
 - [ ] Rack with changeable order: Hyper/Dimension, Distortion, Flanger/Phaser, Delay, Reverb, EQ, Compressor with multiband mode

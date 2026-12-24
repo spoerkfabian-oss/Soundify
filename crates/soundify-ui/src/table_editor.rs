@@ -685,7 +685,7 @@ mod tests {
 
         fn picture(&mut self, events: Vec<Event>) {
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920.0, 668.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, crate::EDITOR_SIZE)),
                 events,
                 ..Default::default()
             };
@@ -768,7 +768,7 @@ mod tests {
             let mut events = vec![Event::PointerMoved(pos)];
             events.extend(button);
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920.0, 668.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, crate::EDITOR_SIZE)),
                 events,
                 ..Default::default()
             };

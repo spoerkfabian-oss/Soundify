@@ -3,11 +3,12 @@
 
 use std::sync::Arc;
 
-use soundify_dsp::{factory_library, Engine, OwnWavetables, Patch};
+use soundify_dsp::{factory_library, Engine, Modulation, OwnWavetables, Transport};
 use triple_buffer::Output;
 
+use crate::matrix::Assigned;
 use crate::midi::{MidiFollower, MidiMessage};
-use crate::params::patch;
+use crate::params::{adjust, patch, set_sources, ParamId};
 use crate::shared::{Keys, SharedState};
 
 /// Velocity of notes played on screen or with the computer keyboard.
@@ -20,6 +21,8 @@ pub struct Instrument {
     engine: Engine,
     shared: Arc<SharedState>,
     own_tables: Output<OwnWavetables>,
+    matrix: Output<Assigned>,
+    modulation: Modulation,
     /// The engine does not have the newest own tables yet.
     own_tables_wait: bool,
     /// On-screen keys that sound at the moment.
@@ -40,6 +43,11 @@ impl Instrument {
             engine: Engine::new(factory_library(), sample_rate, patch),
             own_tables: shared.own_tables().connect(),
             own_tables_wait: true,
+            matrix: shared.matrix().connect(),
+            modulation: Modulation {
+                adjust,
+                ..Modulation::default()
+            },
             keyboards: MidiFollower::new(shared.midi()),
             shared,
             playing: 0,
@@ -47,11 +55,28 @@ impl Instrument {
     }
 
     /// Call before the notes and samples of a block: applies the settings and the input
-    /// from the interface. `interface_open` is false when no window exists; keys that were
+    /// from the interface. `position` returns knob positions, `transport` comes from the DAW
+    /// if there is one. `interface_open` is false when no window exists; keys that were
     /// down when it closed are then released.
-    pub fn begin_block(&mut self, patch: Patch, interface_open: bool) {
+    pub fn begin_block(
+        &mut self,
+        position: impl Fn(ParamId) -> f32,
+        transport: Option<Transport>,
+        interface_open: bool,
+    ) {
         soundify_profiling::zone!("Apply input");
-        self.engine.set_patch(patch);
+        self.engine.set_patch(patch(&position));
+        let assigned = self.matrix.read();
+        self.modulation.routes = assigned.routes(&position);
+        set_sources(&mut self.modulation, &position);
+        for (lfo, shape) in self.modulation.lfos.iter_mut().zip(&assigned.shapes) {
+            lfo.shape = *shape;
+        }
+        self.engine.set_modulation(self.modulation);
+        self.engine.set_transport(transport.unwrap_or(Transport {
+            tempo: self.shared.tempo(),
+            beat: None,
+        }));
         self.own_tables_wait |= self.own_tables.update();
         if self.own_tables_wait {
             let newest = self.own_tables.output_buffer();
@@ -122,6 +147,15 @@ impl Instrument {
     /// Renders samples, overwriting both buffers.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.engine.process(left, right);
+        let state = self.engine.modulation_state();
+        self.shared.report_lfos(state.map(|s| s.lfo_phases));
+        let assigned = self.matrix.output_buffer();
+        for (i, assignment) in assigned.active.iter().enumerate() {
+            if let Some(a) = assignment {
+                let position = state.and_then(|s| s.positions.get(i).copied());
+                self.shared.report_position(a.target, position);
+            }
+        }
         soundify_profiling::counter!("Voices", self.engine.active_voices() as f64);
         let peak = left
             .iter()
@@ -150,7 +184,7 @@ mod tests {
 
     fn block(i: &mut Instrument, open: bool) -> f32 {
         let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
-        i.begin_block(patch(|id| id.spec().default), open);
+        i.begin_block(|id| id.spec().default, None, open);
         i.process(&mut l, &mut r);
         l.iter().fold(0.0, |p, s| p.max(s.abs()))
     }
@@ -189,7 +223,7 @@ mod tests {
             };
             let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
             for _ in 0..4 {
-                i.begin_block(patch(own), false);
+                i.begin_block(own, None, false);
                 i.process(&mut l, &mut r);
             }
             l.iter().fold(0.0_f32, |p, s| p.max(s.abs()))

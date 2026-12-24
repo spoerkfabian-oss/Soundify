@@ -60,6 +60,15 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             kind: 0,
             level: 1.0,
         },
+        filter: FilterSettings {
+            enabled: true,
+            kind: 0,
+            cutoff_hz: 1_000.0,
+            resonance: 0.0,
+            drive: 0.0,
+            key_tracking: 0.0,
+            sources: [true; 4],
+        },
         amp_envelope: EnvelopeSettings {
             attack: 0.01,
             decay: 0.1,
@@ -99,6 +108,15 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         engine.set_own_tables(&[choose(i), choose(i / 2)]);
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
+        patch.filter = FilterSettings {
+            enabled: i % 50 < 35,
+            kind: i / 5 % FILTER_TYPES.len(),
+            cutoff_hz: 20.0 * (i % 60) as f32 * 5.0,
+            resonance: (i % 11) as f32 / 10.0,
+            drive: (i % 4) as f32 / 3.0,
+            key_tracking: (i % 3) as f32 / 2.0,
+            sources: std::array::from_fn(|s| i / 6 % 5 != s),
+        };
         engine.set_pitch_bend((i as f32 * 0.1).sin());
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);
