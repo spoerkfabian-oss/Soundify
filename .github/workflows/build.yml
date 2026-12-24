@@ -61,6 +61,8 @@ jobs:
           $common = "$env:LOCALAPPDATA\Programs\Common"
           $app = Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter soundify.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $app) { throw 'soundify.exe was not installed' }
+          & "$($app.DirectoryName)\soundify-cli.exe" render --seconds 0.1
+          if ($LASTEXITCODE -ne 0) { throw 'soundify-cli does not work' }
           # The updater recognizes an installed copy by this file.
           if (-not (Test-Path "$($app.DirectoryName)\uninstall.exe")) { throw 'uninstall.exe is missing' }
           if ((Get-Content "$($app.DirectoryName)\build.txt") -ne $env:SOUNDIFY_BUILD) { throw 'build.txt is wrong' }
@@ -118,15 +120,16 @@ jobs:
       - name: The package installs app and plugins, and removes them again
         run: |
           sudo apt-get install -y ./target/packages/Soundify-amd64.deb
-          for f in /usr/bin/soundify /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /var/lib/dpkg/info/soundify.list; do
+          for f in /usr/bin/soundify /usr/bin/soundify-cli /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /var/lib/dpkg/info/soundify.list; do
             test -f "$f" || { echo "$f was not installed"; exit 1; }
           done
+          soundify-cli render --seconds 0.1
           sudo apt-get remove -y soundify
           test ! -e /usr/lib/clap/Soundify.clap
       - name: Archive for other systems
         run: |
           mkdir -p target/packages/Soundify
-          cp -r target/release/soundify target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE README.md target/packages/Soundify/
+          cp -r target/release/soundify target/release/soundify-cli target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE README.md target/packages/Soundify/
           # Other programs, such as the owner's hub, read the build number from this file.
           printf '%s\n' "$SOUNDIFY_BUILD" > target/packages/Soundify/build.txt
           tar -C target/packages -czf target/packages/Soundify-linux-x86_64.tar.gz Soundify

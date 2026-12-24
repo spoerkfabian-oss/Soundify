@@ -55,7 +55,7 @@ impl Assignment {
 }
 
 /// Name of a source in saved sounds. Never change one.
-fn key(source: ModSource) -> String {
+pub fn source_key(source: ModSource) -> String {
     match source {
         ModSource::Envelope(i) => format!("env_{}", i + 1),
         ModSource::Lfo(i) => format!("lfo_{}", i + 1),
@@ -227,7 +227,7 @@ impl ModMatrix {
         }
         let known = state.assignments.iter().map(|a| {
             json!({
-                "source": key(a.source),
+                "source": source_key(a.source),
                 "target": a.target.spec().key,
                 "depth": a.depth,
                 "bipolar": a.bipolar,
@@ -311,7 +311,7 @@ fn assignment(value: &Value) -> Option<Assignment> {
     let target = value["target"].as_str()?;
     let depth = value["depth"].as_f64()? as f32;
     Some(Assignment {
-        source: ModSource::all().find(|s| key(*s) == source)?,
+        source: ModSource::all().find(|s| source_key(*s) == source)?,
         target: ParamId::all().find(|t| t.part().is_some() && t.spec().key == target)?,
         depth: depth.clamp(-1.0, 1.0),
         bipolar: value["bipolar"].as_bool()?,
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn names_in_saved_sounds_stay() {
-        let keys: Vec<_> = ModSource::all().map(key).collect();
+        let keys: Vec<_> = ModSource::all().map(source_key).collect();
         let all = "env_1 env_2 env_3 lfo_1 lfo_2 lfo_3 lfo_4 velocity note mod_wheel \
                    macro_1 macro_2 macro_3 macro_4";
         assert_eq!(keys.join(" "), all);

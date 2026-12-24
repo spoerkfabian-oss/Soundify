@@ -41,6 +41,8 @@
 | 2026-12-23 | Own wavetables are stored inside the DAW project, in 16 bit | owner decided: a song sounds the same on every computer and after the WAV was moved; the rounding noise is 98 dB down |
 | 2026-12-23 | At most 64 frames; longer files are thinned out evenly | 256 frames would take over 30 MB per oscillator; frames are blended anyway |
 | 2026-12-23 | Drawing is heard when the mouse button is released | every exchange fades for a moment; while drawing that would crackle |
+| 2026-12-23 | `soundify-cli` controls the app over a port of this computer with a token; on by default, off with `--no-remote` | Works at once after installing. Only programs of the same user can read the token, and those could change the user's files anyway |
+| 2026-12-23 | The noises from samples built on one branch are left out | The project's note says the owner prefers other features; they stay in commit 7f4b9e7 |
 | 2026-12-24 | Assignments and LFO shapes are saved beside the parameters, not as parameters | 32 rows as DAW parameters would be unreadable, and their ranges could never change |
 | 2026-12-24 | Modulation adds to the knob position, not to the real value | the same depth sounds equally strong at every cutoff and time |
 | 2026-12-24 | Master, and with Bend, Asym, PWM or Sync also WARP amount and WT POS, follow the newest note; the menu of the knob says so | they exist once for all notes; a cycle per note would be too expensive |
@@ -66,6 +68,7 @@
 - A Windows setup that is cancelled because Soundify runs has already written the new `build.txt`; the next complete setup corrects it.
 - Screen, computer keys, MIDI keyboards and the DAW share one voice per note: releasing a note on one of them ends it for all.
 - To be checked in Musiton: a held note must stay steady right after a project was loaded. A host that sends the values of hidden MIDI parameters nobody touched (0.5) would cause a permanent vibrato.
+- `soundify-cli` controls the app only, not the plugin in a DAW. The app's sound cannot be undone; `soundify-cli` returns the values before every change and keeps replaced own wavetables as files. With several windows open it controls the newest.
 
 ## Phase log
 - **Phase 4 (2026-12-24).** Built. Checked: tests, dragging, menus and displays on a virtual screen, load. With everything on at 16 unison, 32 assignments raise the load from 25 % to 28 % of a core. Not checked: tempo and song position in a real DAW.

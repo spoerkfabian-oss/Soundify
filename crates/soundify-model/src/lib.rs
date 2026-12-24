@@ -12,7 +12,7 @@ mod store;
 mod value;
 
 pub use instrument::Instrument;
-pub use matrix::{source_name, Assignment, ModMatrix};
+pub use matrix::{source_key, source_name, Assignment, ModMatrix};
 pub use midi::{MidiMessage, MidiSource};
 pub use own_table::{draw_line, set_harmonic, smooth, LoadError, OwnTable, FRAME_LEN, MAX_FRAMES};
 pub use own_tables::OwnTables;
