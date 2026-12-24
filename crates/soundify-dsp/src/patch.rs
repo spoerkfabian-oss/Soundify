@@ -1,5 +1,6 @@
 //! The settings of a sound, as plain values the engine reads.
 
+use crate::effects::EffectSettings;
 use crate::envelope::EnvelopeSettings;
 use crate::warp::WarpMode;
 
@@ -146,6 +147,8 @@ pub struct Patch {
     pub filter: FilterSettings,
     /// The envelope that shapes the volume of every note.
     pub amp_envelope: EnvelopeSettings,
+    /// The effects that all notes go through together.
+    pub effects: EffectSettings,
     /// Linear output gain.
     pub master_gain: f32,
     /// How far pitch bend goes, in semitones.

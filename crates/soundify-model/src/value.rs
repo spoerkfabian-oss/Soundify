@@ -84,6 +84,8 @@ pub enum Format {
     Octaves,
     /// Milliseconds below one second.
     Seconds,
+    /// "4.0 : 1", of a compressor.
+    Ratio,
     /// A plain whole number.
     Count,
     /// "On" or "Off".
@@ -116,10 +118,13 @@ impl Format {
             Format::Octaves => format!("{:+} oct", value as i32),
             Format::Seconds if value < 0.9995 => format!("{:.0} ms", value * 1000.0),
             Format::Seconds => format!("{value:.2} s"),
+            Format::Ratio => format!("{value:.1} : 1"),
             Format::Count => format!("{value:.0}"),
             Format::Switch => if value >= 0.5 { "On" } else { "Off" }.into(),
+            // Places that are kept for later names do the same as the last one.
             Format::Choice(names) => names
                 .get(value.max(0.0) as usize)
+                .or(names.last())
                 .copied()
                 .unwrap_or("?")
                 .into(),
@@ -180,7 +185,8 @@ mod tests {
             (Format::Semitones, 7.0, "+7 st"),
             (Format::Cents, -0.01, "0.0 ct"),
             (CHOICE, 1.0, "Saw to Square"),
-            (CHOICE, 99.0, "?"),
+            (CHOICE, 99.0, "Saw to Square"),
+            (Format::Ratio, 4.0, "4.0 : 1"),
         ] {
             assert_eq!(format.text(value), text);
         }

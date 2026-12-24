@@ -18,24 +18,18 @@ macro_rules! counter {
     ($name:expr, $value:expr) => {};
 }
 
-/// A recording, which cannot be started in this build.
+/// A thread that is not recorded.
 #[derive(Debug)]
-pub struct Recording;
+pub struct ThreadToken;
 
-impl Recording {
-    /// Always fails and says which build can record.
-    pub fn start(_target: &str) -> Result<Self, String> {
-        Err("this build cannot record; use: \
-             cargo run --release -p soundify-app --features profiling -- --profile live"
-            .to_owned())
-    }
-
+impl ThreadToken {
     /// Does nothing.
-    pub fn finish(self) -> Result<(), String> {
-        Ok(())
-    }
+    #[inline]
+    pub fn enter(&mut self) -> impl Sized + '_ {}
 }
 
 /// Does nothing.
 #[inline]
-pub fn register_thread(_name: &str) {}
+pub fn prepare_thread(_name: &str) -> ThreadToken {
+    ThreadToken
+}

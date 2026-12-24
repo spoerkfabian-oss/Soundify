@@ -37,9 +37,9 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [x] **Accepted when**: 32 active assignments add less than a quarter to the CPU load
 
 ## Phase 5 — Effects
-- [ ] Rack with changeable order: Hyper/Dimension, Distortion, Flanger/Phaser, Delay, Reverb, EQ, Compressor with multiband mode
-- [ ] Effect parameters can be modulated
-- [ ] **Accepted when**: reordering while playing does not click
+- [x] Rack with changeable order: Hyper/Dimension, Distortion, Flanger/Phaser, Delay, Reverb, EQ, Compressor with multiband mode
+- [x] Effect parameters can be modulated
+- [x] **Accepted when**: reordering while playing does not click
 
 ## Phase 6 — Presets
 - [ ] JSON presets (parameters by key, tables, modulation, curves) with a version number

@@ -1,6 +1,7 @@
 //! What a sound consists of and every way to change it: the parameters, their ranges and
 //! names, and the state that the interface and the audio thread share.
 
+mod effect_params;
 mod instrument;
 mod matrix;
 mod midi;

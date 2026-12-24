@@ -89,18 +89,18 @@ where
     let channels = usize::from(config.channels);
     let (mut left, mut right) = (vec![0.0; MAX_FRAMES], vec![0.0; MAX_FRAMES]);
     let failed = failed.clone();
+    // The system starts the thread for the sound, so its place in recordings is made here.
+    let mut recorded = soundify_profiling::prepare_thread("Audio");
     device.build_output_stream(
         config,
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            // The system starts this thread, so it can only introduce itself. Does nothing in
-            // normal builds.
-            soundify_profiling::register_thread("Audio");
             // In debug builds any allocation in here ends the program.
             assert_no_alloc(|| {
+                let _recorded = recorded.enter();
                 soundify_profiling::zone!("Audio block");
                 fill(data, channels, &mut source, &mut left, &mut right);
+                soundify_profiling::frame_mark!("Audio block");
             });
-            soundify_profiling::frame_mark!("Audio block");
         },
         move |error: cpal::Error| match error.kind() {
             // Short dropouts; the stream goes on.

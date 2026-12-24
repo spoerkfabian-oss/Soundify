@@ -60,6 +60,12 @@ fn main() -> anyhow::Result<()> {
     }
     measure("both with FM, filter, 5 unison", patch);
 
+    let effects = patch.effects.enabled;
+    patch.effects.enabled = effects.map(|_| true);
+    patch.effects.compressor.multiband = true;
+    measure("the same with all effects", patch);
+    patch.effects.enabled = effects;
+
     // The same with every assignment in use, all moving.
     let mut modulated = |assigned: bool| {
         let shared = Arc::new(SharedState::default());

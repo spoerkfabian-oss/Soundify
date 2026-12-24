@@ -5,6 +5,7 @@
 //! real-time rules in `CLAUDE.md`.
 
 mod controls;
+mod effects;
 mod engine;
 mod envelope;
 mod factory;
@@ -23,6 +24,12 @@ mod voice;
 mod warp;
 mod wavetable;
 
+pub use effects::{
+    effect_order, BandSettings, ChorusSettings, CompressorSettings, DelaySettings,
+    DistortionSettings, EffectSettings, EqualizerSettings, FlangerSettings, HyperSettings,
+    PhaserSettings, ReverbSettings, Speed, BAND_TYPES, DELAY_MODES, DISTORTION_TYPES, EFFECTS,
+    EFFECT_NAMES, MAX_COPIES,
+};
 pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
 pub use factory::{factory_library, FACTORY_NAMES};

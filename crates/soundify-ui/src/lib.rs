@@ -4,6 +4,7 @@
 pub use egui;
 
 mod editor;
+mod effects_panel;
 mod envelope_view;
 mod filter_panel;
 mod keyboard;

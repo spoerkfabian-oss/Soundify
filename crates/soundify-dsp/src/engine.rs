@@ -3,9 +3,12 @@
 use std::sync::Arc;
 
 use crate::controls::{ControlInput, Controls};
+use crate::effects::Rack;
 use crate::halfband::Halfband;
-use crate::modulation::{BlockTime, FreeLfos, Modulation, ModulationState, Transport};
-use crate::oscillator::Waves;
+use crate::modulation::{
+    BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation, Part, Transport,
+};
+use crate::oscillator::{StereoBlock, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::pitch::PitchControl;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
@@ -37,6 +40,9 @@ pub struct Engine {
     tempo: f32,
     /// Where the modulation of the newest note stands.
     modulation_state: Option<ModulationState>,
+    /// The modulation of the newest note. It moves the effects on while they fade away.
+    last_note: Option<(NoteModulation, NoteInput)>,
+    effects: Rack,
     warped: [WarpedCycle; OSCILLATOR_COUNT],
     /// The oscillator that may compute a new warped cycle in this block.
     turn: usize,
@@ -69,6 +75,8 @@ impl Engine {
             free_lfos: Default::default(),
             tempo: Transport::default().tempo,
             modulation_state: None,
+            last_note: None,
+            effects: Rack::new(sample_rate),
             warped: std::array::from_fn(|_| WarpedCycle::new()),
             turn: 0,
             halfband: Halfband::new(),
@@ -196,6 +204,8 @@ impl Engine {
         self.wheel = 0.0;
         self.self_test = None;
         self.voices = Default::default();
+        self.last_note = None;
+        self.effects.clear();
     }
 
     /// Plays the self-test phrase from the start.
@@ -268,12 +278,17 @@ impl Engine {
             sample_rate: self.sample_rate,
             tempo: self.tempo,
         };
-        // Nothing sounds: new settings can apply at once, without a glide.
         if self.voices.iter().all(|v| !v.is_active()) {
             // No warp has to be computed, and the next note starts with the settings of then.
-            self.last_master = self.master.snap(self.patch.master_gain * HEADROOM);
-            self.free_lfos.advance(&self.modulation, &time);
             self.modulation_state = None;
+            if self.effects.rings() {
+                let patch = self.resting_patch(&time);
+                self.finish(&patch, [[0.0; CONTROL_BLOCK]; 2], left, right);
+            } else {
+                // New settings can apply at once, without a glide.
+                self.last_master = self.master.snap(self.patch.master_gain);
+            }
+            self.free_lfos.advance(&self.modulation, &time);
             return;
         }
         let silent = self.voices.iter().all(|v| !v.is_active() || v.is_fresh());
@@ -296,6 +311,7 @@ impl Engine {
             *slot = state.is_some().then_some(patch);
             if voice.age() >= lead.0 {
                 lead = (voice.age(), patch);
+                self.last_note = Some(voice.modulation(wheel));
                 self.modulation_state = state;
             }
         }
@@ -331,16 +347,6 @@ impl Engine {
         };
         let before = self.controls;
         let block = self.controls.next_block(&self.patch, &input);
-        let target = lead.master_gain * HEADROOM;
-        let master = if silent {
-            self.last_master = target;
-            self.master.snap(target)
-        } else {
-            self.master.advance(target, coefficient)
-        };
-        let mut gain = std::mem::replace(&mut self.last_master, master);
-        let gain_step = (master - gain) / len.max(1) as f32;
-
         let mut mix = [[0.0; CONTROL_BLOCK]; 2];
         let state = &mut self.random_state;
         let mut random = || {
@@ -367,11 +373,50 @@ impl Engine {
             };
             voice.render(block, &waves, &mut random, len, &mut mix);
         }
+        mix.iter_mut().flatten().for_each(|s| *s *= HEADROOM);
+        if silent && !self.effects.rings() {
+            self.last_master = self.master.snap(lead.master_gain);
+        }
+        self.finish(&lead, mix, left, right);
+    }
+
+    /// The settings while only the effects still sound: the modulation of the last note
+    /// goes on, or its effects would change when it ends.
+    fn resting_patch(&mut self, time: &BlockTime) -> Patch {
+        let mut patch = self.patch;
+        let Some((note, input)) = &mut self.last_note else {
+            return patch;
+        };
+        let moves = |part| self.modulation.moves(part);
+        if moves(Part::Effects) || moves(Part::Master) {
+            input.amp = 0.0;
+            input.wheel = self.wheel;
+            note.advance(&self.modulation, &self.free_lfos, input, time, &mut patch);
+        }
+        patch
+    }
+
+    /// Sends the notes of a block through the effects and the output volume.
+    fn finish(&mut self, patch: &Patch, mut mix: StereoBlock, left: &mut [f32], right: &mut [f32]) {
+        soundify_profiling::zone!("Effects");
+        let len = left.len().min(right.len()).min(CONTROL_BLOCK);
+        let coefficient = block_coefficient(len, self.sample_rate);
+        self.effects.process(
+            &patch.effects,
+            &mut mix,
+            len,
+            self.sample_rate,
+            self.tempo,
+            coefficient,
+        );
+        let master = self.master.advance(patch.master_gain, coefficient);
+        let mut gain = std::mem::replace(&mut self.last_master, master);
+        let step = (master - gain) / len.max(1) as f32;
         let [mix_left, mix_right] = &mix;
         for (((l, r), ml), mr) in left.iter_mut().zip(right).zip(mix_left).zip(mix_right) {
             *l = ml * gain;
             *r = mr * gain;
-            gain += gain_step;
+            gain += step;
         }
     }
 }

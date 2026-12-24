@@ -9,6 +9,7 @@ use soundify_dsp::{
 };
 use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
+use crate::effects_panel::EffectsPanel;
 use crate::envelope_view::envelope_view;
 use crate::filter_panel::{choose_type, filter_panel};
 use crate::keyboard::Keyboard;
@@ -26,6 +27,8 @@ pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
 
 /// Width of the filter section; the oscillators share the rest.
 const FILTER_WIDTH: f32 = 252.0;
+/// Height of what the tabs exchange.
+const TAB_HEIGHT: f32 = 338.0;
 const WAVE_HEIGHT: f32 = 128.0;
 const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
 const ENVELOPES_WIDTH: f32 = 396.0;
@@ -53,6 +56,14 @@ const KNOB_ROWS: [&[OscParam]; 2] = [
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
 const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
 
+/// What the large area in the middle shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Tab {
+    #[default]
+    Oscillators,
+    Effects,
+}
+
 /// What the screen remembers that is not part of the sound.
 #[derive(Debug)]
 pub struct Editor {
@@ -67,6 +78,8 @@ pub struct Editor {
     lfo: usize,
     lfo_view: LfoView,
     matrix: MatrixWindow,
+    tab: Tab,
+    effects: EffectsPanel,
 }
 
 impl Editor {
@@ -84,6 +97,8 @@ impl Editor {
             lfo: 0,
             lfo_view: LfoView::default(),
             matrix: MatrixWindow::default(),
+            tab: Tab::default(),
+            effects: EffectsPanel::default(),
             hint: if computer_keys {
                 "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
             } else {
@@ -116,19 +131,10 @@ impl Editor {
         for editor in &mut self.table_editors {
             editor.show(ui.ctx(), params, shared, self.tables.library());
         }
-        ui.horizontal_top(|ui| {
-            let gap = ui.spacing().item_spacing.x;
-            let width = (ui.available_width() - FILTER_WIDTH) / 2.0 - gap;
-            let top_down = egui::Layout::top_down(egui::Align::Min);
-            for (wave, editor) in self.waves.iter_mut().zip(&mut self.table_editors) {
-                ui.allocate_ui_with_layout(vec2(width, 0.0), top_down, |ui| {
-                    oscillator(ui, wave, editor, sound, &self.tables);
-                });
-            }
-            ui.allocate_ui_with_layout(vec2(FILTER_WIDTH, 0.0), top_down, |ui| {
-                filter(ui, sound);
-            });
-        });
+        match self.tab {
+            Tab::Oscillators => self.oscillators(ui, sound),
+            Tab::Effects => self.effects.show(ui, sound, TAB_HEIGHT),
+        }
         ui.horizontal_top(|ui| {
             small_source(
                 ui,
@@ -157,10 +163,46 @@ impl Editor {
         );
     }
 
+    /// Chooses what the large area in the middle shows.
+    fn tabs(&mut self, ui: &mut Ui) {
+        for (tab, name, hint) in [
+            (Tab::Oscillators, "OSC", "Oscillators and filter"),
+            (Tab::Effects, "FX", "Effects"),
+        ] {
+            let text = RichText::new(name).font(theme::title_font());
+            let button = egui::Button::new(text)
+                .selected(self.tab == tab)
+                .min_size(vec2(48.0, 28.0));
+            if ui.add(button).on_hover_text(hint).clicked() {
+                self.tab = tab;
+            }
+        }
+    }
+
+    fn oscillators(&mut self, ui: &mut Ui, sound: &Sound) {
+        ui.horizontal_top(|ui| {
+            let gap = ui.spacing().item_spacing.x;
+            let width = (ui.available_width() - FILTER_WIDTH) / 2.0 - gap;
+            let top_down = egui::Layout::top_down(egui::Align::Min);
+            for (wave, editor) in self.waves.iter_mut().zip(&mut self.table_editors) {
+                ui.allocate_ui_with_layout(vec2(width, 0.0), top_down, |ui| {
+                    oscillator(ui, wave, editor, sound, &self.tables);
+                });
+            }
+            ui.allocate_ui_with_layout(vec2(FILTER_WIDTH, 0.0), top_down, |ui| {
+                filter(ui, sound);
+            });
+        });
+    }
+
     fn header(&mut self, ui: &mut Ui, sound: &Sound, extra: impl FnOnce(&mut Ui)) {
         let shared = sound.shared;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
+            let layout = egui::Layout::top_down(egui::Align::Min);
+            ui.allocate_ui_with_layout(vec2(112.0, 74.0), layout, |ui| {
+                ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
+                ui.horizontal(|ui| self.tabs(ui));
+            });
             ui.add_space(12.0);
             let running = shared.self_test_is_running();
             let text = if running { "⏹ Stop" } else { "▶ Self-test" };
@@ -310,14 +352,14 @@ fn panel() -> Frame {
 }
 
 /// A panel over the whole available width.
-fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+pub(crate) fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     panel().show(ui, |ui| {
         ui.set_width(ui.available_width());
         content(ui);
     });
 }
 
-fn title(ui: &mut Ui, text: &str, color: Color32) {
+pub(crate) fn title(ui: &mut Ui, text: &str, color: Color32) {
     ui.label(
         RichText::new(text)
             .font(theme::title_font())

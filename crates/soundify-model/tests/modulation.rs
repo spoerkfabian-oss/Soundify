@@ -231,3 +231,27 @@ fn an_lfo_in_envelope_mode_runs_once() {
     assert!(peak(&out[..9_600]) > 0.1);
     assert_eq!(peak(&out[26_000..]), 0.0);
 }
+
+#[test]
+fn an_effect_stays_modulated_until_it_has_faded_away() {
+    let find = |key: &str| ParamId::all().find(|id| id.spec().key == key).unwrap();
+    let mix = find("fx_reverb_mix");
+    // Everything the reverb adds comes from the assignment.
+    let tail = |source: ModSource| {
+        let mut s = Setup::new(&[assign(source, mix, 1.0)]);
+        s.turn(find("fx_reverb_enabled"), 1.0);
+        s.turn(mix, 0.0);
+        s.turn(ParamId::macro_knob(0), 1.0);
+        s.turn(ParamId::AMP_RELEASE, 0.0);
+        s.instrument.note_on(69, 1.0);
+        s.play(100);
+        s.instrument.note_off(69);
+        s.play(20);
+        peak(&s.play(40))
+    };
+    let (velocity, macro_knob) = (tail(ModSource::Velocity), tail(ModSource::Macro(0)));
+    assert!(velocity > 0.005, "{velocity}");
+    assert!((macro_knob / velocity - 1.0).abs() < 0.05, "{macro_knob}");
+    // The volume envelope is over, and so is what it moves.
+    assert!(tail(ModSource::Envelope(0)) < 1.0e-4);
+}

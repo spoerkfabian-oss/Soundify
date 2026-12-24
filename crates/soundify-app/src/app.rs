@@ -9,11 +9,13 @@ use soundify_remote::{Control, Server};
 use soundify_ui::{theme, Editor};
 
 use crate::midi_button::MidiButton;
+use crate::monitor::Monitor;
 use crate::sound::Sound;
 use crate::update_window::{build_name, Updater};
 
 /// Everything the window needs.
 pub struct App {
+    monitor: Monitor,
     params: Arc<ParamStore>,
     shared: Arc<SharedState>,
     sound: Sound,
@@ -28,11 +30,13 @@ impl App {
     /// Starts the sound and looks for updates.
     pub fn new(ctx: &egui::Context) -> Self {
         theme::apply(ctx);
+        let monitor = Monitor::start();
         let params = Arc::new(ParamStore::default());
         let shared = Arc::new(SharedState::default());
         let mut updater = Updater::default();
         updater.check_at_start(ctx);
         Self {
+            monitor,
             midi: MidiButton::new(shared.clone()),
             sound: Sound::new(params.clone(), shared.clone()),
             // After the sound: notes played before it is ready would stay silent.
@@ -69,6 +73,8 @@ impl eframe::App for App {
         let status = self.sound.status();
         let midi = &mut self.midi;
         let updater = &mut self.updater;
+        let monitor = &mut self.monitor;
+        let mut reopen = false;
         let shared = &self.shared;
         egui::CentralPanel::default().show(ctx, |ui| {
             let extra = |ui: &mut egui::Ui| {
@@ -99,13 +105,21 @@ impl eframe::App for App {
                 {
                     shared.set_tempo(tempo);
                 }
+                reopen = monitor.show(ui);
             };
             soundify_profiling::zone!("Editor");
             self.editor.show(ui, &*self.params, &self.shared, extra);
         });
+        if reopen {
+            self.sound.reopen();
+        }
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.
         ctx.request_repaint();
         soundify_profiling::frame_mark!("Frame");
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.monitor.finish();
     }
 }

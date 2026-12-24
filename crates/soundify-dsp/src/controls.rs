@@ -88,7 +88,7 @@ impl Controls {
             Part::Amp => {
                 block.envelope = EnvelopeRates::new(&patch.amp_envelope, input.sample_rate);
             }
-            Part::Master => {}
+            Part::Master | Part::Effects => {}
         }
     }
 }
@@ -147,7 +147,7 @@ impl OwnControls {
                 Part::Sub => own.sub = shared.sub,
                 Part::Noise => own.noise = shared.noise,
                 Part::Filter => own.filter = shared.filter,
-                Part::Amp | Part::Master => {}
+                Part::Amp | Part::Master | Part::Effects => {}
             }
         }
     }

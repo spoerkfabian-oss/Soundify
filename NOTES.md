@@ -47,8 +47,22 @@
 | 2026-12-24 | Modulation adds to the knob position, not to the real value | the same depth sounds equally strong at every cutoff and time |
 | 2026-12-24 | Master, and with Bend, Asym, PWM or Sync also WARP amount and WT POS, follow the newest note; the menu of the knob says so | they exist once for all notes; a cycle per note would be too expensive |
 | 2026-12-24 | The vibrato of the mod wheel stays when the wheel is also assigned | saved songs would change otherwise |
+| 2026-12-24 | All effects are off at the start | old projects sound the same |
+| 2026-12-24 | Every effect exists once; the order is saved as nine parameters | DAWs can save and automate them; a second instance of an effect would get new parameters |
+| 2026-12-24 | Types of effects have places for 16 names | names can be added without changing a released range |
+| 2026-12-24 | Folding distortion ends at 30 dB of drive, the others at 40 dB | above that its false tones become audible |
+| 2026-12-24 | Echo times that do not fit into 4 seconds are halved | they stay on the beat |
+| 2026-12-24 | The effects have their own page, sub, noise, envelopes and LFOs stay visible | modulation can be dragged onto effect knobs |
+| 2026-12-24 | The keys of effect parameters are written out in `EFFECT_KEYS`, apart from the names on screen | an effect can be renamed without losing saved sounds |
+| 2026-12-24 | Timesaver is part of every release of the app and on by default; **⚙** switches it off. Replaces the decision of 2026-12-23 | owner's wish, for finding bugs. While Timesaver is closed no slowdown of the sound was measurable, and the waiting thread takes about 0.2 % of a core |
+| 2026-12-24 | The plugin stays without Timesaver | owner agreed: every instance in a DAW would connect on its own |
+| 2026-12-24 | The audio thread no longer allocates its buffer for Timesaver itself | the client can prepare it now; replaces the exception of 2026-12-23 |
+| 2026-12-24 | Buffers for Timesaver take 0.5 MB per thread instead of 2 MB | enough for a second of sound; it is emptied every 10 ms |
+| 2026-12-24 | Settings of the app are in `settings.json` in the user's folder for settings (`%APPDATA%\soundify`, `~/.config/soundify`) | first setting that has to survive a restart |
 
 ## Open issues
+- Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
+- Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.
 - The app does not remember assignments after closing (phase 6: presets and last sound).
 - An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
@@ -71,6 +85,7 @@
 - `soundify-cli` controls the app only, not the plugin in a DAW. The app's sound cannot be undone; `soundify-cli` returns the values before every change and keeps replaced own wavetables as files. With several windows open it controls the newest.
 
 ## Phase log
+- **Phase 5 (2026-12-24).** Built. Checked: measurements of every effect (loudness, echo times, decay time, compression, false tones, clicks), mouse operation on a virtual screen, both formats in Musiton's plugin host, load: all effects together add about 3 % of a core. Not checked: by ear, on Windows.
 - **Phase 4 (2026-12-24).** Built. Checked: tests, dragging, menus and displays on a virtual screen, load. With everything on at 16 unison, 32 assignments raise the load from 25 % to 28 % of a core. Not checked: tempo and song position in a real DAW.
 - **Phase 2 (in progress).** Sub oscillator, noise, warp modes, own wavetables (import, drawing) and MIDI (keyboards, pitch bend, mod wheel, pedal) are built. MIDI was not tried with a real keyboard. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.
 - **Phase 1 (2026-12-23).** Built as listed in the roadmap. Checked: tests, app and plugin window on a virtual Linux screen, both formats in Musiton's plugin host (sound, parameters, saving). Not checked: real sound hardware, the plugin window inside Musiton on Windows. Full load (16 notes, both oscillators, 16 unison) takes about 25 % of one core on the build server.
