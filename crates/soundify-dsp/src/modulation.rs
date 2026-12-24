@@ -74,6 +74,8 @@ pub enum Part {
     Amp,
     /// What all notes share; it follows the newest note.
     Master,
+    /// The effects; they follow the newest note too, also after its end.
+    Effects,
 }
 
 /// One assignment of a source to a knob.

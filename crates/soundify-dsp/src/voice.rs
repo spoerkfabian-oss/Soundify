@@ -127,16 +127,25 @@ impl Voice {
         if !modulation.is_used() && !self.controls.is_used() {
             return None;
         }
-        let input = NoteInput {
-            amp: self.envelope.level(),
-            velocity: self.velocity,
-            note: self.note,
-            wheel,
-        };
+        let input = self.note_input(wheel);
         Some(
             self.modulation
                 .advance(modulation, free, &input, time, patch),
         )
+    }
+
+    fn note_input(&self, wheel: f32) -> NoteInput {
+        NoteInput {
+            amp: self.envelope.level(),
+            velocity: self.velocity,
+            note: self.note,
+            wheel,
+        }
+    }
+
+    /// The envelopes and LFOs of this note, to go on with them after its end.
+    pub fn modulation(&self, wheel: f32) -> (NoteModulation, NoteInput) {
+        (self.modulation, self.note_input(wheel))
     }
 
     /// What this note does during a block if it is modulated. `before` are the controls of

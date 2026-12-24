@@ -1,9 +1,9 @@
-//! Proves that MIDI and modulation neither allocate nor free memory on the audio thread.
+//! Proves that MIDI, modulation and effects neither allocate nor free memory on the audio thread.
 
 use std::sync::Arc;
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
-use soundify_dsp::{ModSource, Transport};
+use soundify_dsp::{ModSource, Transport, EFFECTS};
 use soundify_model::{Instrument, MidiMessage, MidiSource, ParamId, SharedState};
 
 /// Ends the program at an allocation inside `assert_no_alloc`.
@@ -11,11 +11,15 @@ use soundify_model::{Instrument, MidiMessage, MidiSource, ParamId, SharedState};
 static ALLOCATOR: AllocDisabler = AllocDisabler;
 
 #[test]
-fn midi_and_modulation_are_free_of_allocations() {
+fn midi_modulation_and_effects_are_free_of_allocations() {
     let shared = Arc::new(SharedState::default());
     let mut instrument = Instrument::new(48_000.0, shared.clone());
     let mut keyboard = MidiSource::new(shared.clone());
     let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
+    let is_effect_switch =
+        |id: ParamId| (0..EFFECTS).any(|e| ParamId::effect(e).next() == Some(id));
+    let switches: Vec<ParamId> = ParamId::all().filter(|id| is_effect_switch(*id)).collect();
+    let targets: Vec<ParamId> = ParamId::all().filter(|t| t.part().is_some()).collect();
     let mut loudest = 0.0_f32;
     for i in 0..1_000_u32 {
         let byte = (i * 37 % 128) as u8;
@@ -34,15 +38,20 @@ fn midi_and_modulation_are_free_of_allocations() {
         });
         if i % 20 == 0 {
             shared.matrix().edit(Vec::clear);
-            let targets = ParamId::all().filter(|t| t.part().is_some());
             let sources = ModSource::all().cycle().skip(i as usize / 20);
-            for (target, source) in targets.skip(i as usize % 7).zip(sources) {
-                shared.matrix().assign(source, target);
+            // Reaches every knob after a while; the matrix takes the first 32.
+            let targets = targets.iter().cycle().skip(i as usize).take(32);
+            for (target, source) in targets.zip(sources) {
+                shared.matrix().assign(source, *target);
             }
         }
         assert_no_alloc(|| {
             instrument.begin_block(
-                |id| if i % 9 == 0 { value } else { id.spec().default },
+                |id| match id {
+                    _ if i % 9 == 0 => value,
+                    _ if i % 100 > 10 && switches.contains(&id) => 1.0,
+                    _ => id.spec().default,
+                },
                 transport,
                 true,
             );

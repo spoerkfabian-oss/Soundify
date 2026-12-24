@@ -8,7 +8,7 @@ Dependencies point only upwards in this table.
 
 | Layer | Crate | Holds |
 |---|---|---|
-| Core | `soundify-dsp` | wavetables, oscillators, noise, filter, envelope, modulation, voices, engine, self-test phrase |
+| Core | `soundify-dsp` | wavetables, oscillators, noise, filter, envelope, modulation, effects, voices, engine, self-test phrase |
 | Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, modulation matrix, state shared with the audio thread |
 | Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
 | Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates |
@@ -32,6 +32,8 @@ interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin
 
 `soundify-model/src/params.rs` lists every parameter once: key, name, label, range (`Curve`), text (`Format`), default. The interface works only with knob positions from 0 to 1 through the trait `ParamAccess`. `patch()` turns all positions into a `Patch` with real values at the start of every block; this is also where broken values from a host are caught. The plugin builds its nih-plug parameters from the same list.
 
+Effect parameters have one table row each in `effect_params.rs`: key, range, text, default, when it is shown, and the function that writes it into `EffectSettings`. The interface and `soundify-cli` build themselves from these rows. The order is nine parameters that hold effect numbers; doubles are dropped and missing effects added at the end.
+
 ## Sound engine
 
 - **Control blocks.** Sound is made in stretches of at most 32 samples. Per block, settings move a step towards their target (5 ms lag) and gains and wavetable position are ramped in between.
@@ -41,6 +43,7 @@ interface ── ParamAccess ──▶ ParamStore (app) / DAW parameters (plugin
 - **Sub and noise.** The sub oscillator is a wavetable oscillator with one voice that reads the four shapes from the first built-in table. Every note has its own noise, different on both sides, so chords do not add up to one loud noise; pink noise is filtered white noise of the same loudness.
 - **Filter.** Every note has its own, between the sources and the volume envelope. Buttons decide which sources go through it; with the filter off, nothing changes and nothing is computed. It runs at the double sample rate: a recursive halfband filter, which delays by only about one sample, doubles the rate, then come the drive (`x · √(1+s²) / √(1+s²x²)`, which keeps full scale where it is) and two state-variable stages with trapezoidal integration; a second one returns to the normal rate. Together they delay by under 0.1 ms, so sound and envelope stay together. The type is only a mix of the stages' outputs, so types, slopes and all knobs glide without clicks. The display draws `filter_gain`, the formula of the same stages; the measured curves agree within 0.3 dB. False tones of a fully driven saw are 70 dB down at C3, 58 dB at C5, 46 dB at C7.
 - **Modulation.** Sources are three envelopes (the first also shapes the volume), four LFOs, velocity, note, mod wheel and four macros. Up to 32 assignments add to knob positions, once per control block and for every note on its own. A part of a note (oscillator, sub, noise, filter, volume) that is modulated gets its own controls (`OwnControls`) until the note ends; all others share one set, so they cost nothing more. What exists only once follows the newest note: master volume, and for the computed warps their amount and the wavetable position. An LFO is a shape of up to 24 points with bendable lines. Free LFOs run on for all notes and follow the song position, Trigger starts with every note, Envelope runs once.
+- **Effects.** After all voices comes the `Rack` (`effects/`), then the master volume. It holds one of each effect, all memory taken in `new`. An effect that is switched fades within a few milliseconds; a new order lowers the sound for a moment, swaps, and comes back. After the last note the rack goes on until it is silent, then costs nothing. Distortion runs at the double sample rate with antiderivative anti-aliasing. Effects exist once, not per note, so their modulation follows the newest note, also after it has ended. A result that is not finite clears the rack.
 - **Phases** are `u32`, one full range per cycle: exact wrap-around, no drift.
 - **Voices.** 16. A repeated note reuses its voice; otherwise a silent, then the quietest fading, then the oldest voice is taken over. It keeps phases and levels, so stealing does not click.
 - **Switching tables** fades out and in over two control blocks.

@@ -464,6 +464,7 @@ fn has_right_unit(format: Format, text: &str) -> bool {
         Format::Octaves => &["", "oct"],
         Format::Seconds => &["ms", "s"],
         Format::Hertz => &["", "hz", "khz"],
+        Format::Ratio => &["", ": 1", ":1"],
         Format::Count => &[""],
         Format::Switch | Format::Choice(_) => return true,
     };

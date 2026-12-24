@@ -75,6 +75,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             sustain: 0.5,
             release: 0.1,
         },
+        effects: EffectSettings::default(),
         master_gain: 1.0,
         bend_range: 12.0,
     };
@@ -117,6 +118,12 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             key_tracking: (i % 3) as f32 / 2.0,
             sources: std::array::from_fn(|s| i / 6 % 5 != s),
         };
+        let effects = &mut patch.effects;
+        effects.enabled = std::array::from_fn(|e| (i / 12 + e) % 4 != 0);
+        effects.order = std::array::from_fn(|e| (i / 30 + 2 * e) % EFFECTS);
+        effects.distortion.kind = i / 9 % DISTORTION_TYPES.len();
+        effects.compressor.multiband = i / 40 % 2 == 0;
+        effects.delay.mode = i / 70 % 2;
         engine.set_pitch_bend((i as f32 * 0.1).sin());
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);

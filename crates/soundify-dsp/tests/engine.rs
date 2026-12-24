@@ -63,6 +63,7 @@ fn patch() -> Patch {
             sustain: 1.0,
             release: 0.05,
         },
+        effects: EffectSettings::default(),
         master_gain: 1.0,
         bend_range: 2.0,
     }
