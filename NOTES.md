@@ -61,7 +61,7 @@
 | 2026-12-24 | Settings of the app are in `settings.json` in the user's folder for settings (`%APPDATA%\soundify`, `~/.config/soundify`) | first setting that has to survive a restart |
 
 ## Open issues
-- Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify (to be solved in Timesaver).
+- Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.
 - The app does not remember assignments after closing (phase 6: presets and last sound).

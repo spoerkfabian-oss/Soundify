@@ -5,6 +5,7 @@ use std::path::Path;
 use eframe::egui;
 use soundify_profiling::Recording;
 use soundify_services::settings::{default_file, Settings};
+use soundify_ui::theme;
 
 /// The recording for Timesaver, if it is not switched off.
 pub struct Monitor {
@@ -12,6 +13,8 @@ pub struct Monitor {
     recording: Option<Recording>,
     /// `--profile <file>` was given: writes that file until the app ends.
     to_file: bool,
+    /// What went wrong last, for the menu.
+    problem: Option<String>,
 }
 
 impl Monitor {
@@ -24,10 +27,14 @@ impl Monitor {
         let mut monitor = Self {
             settings,
             recording: None,
-            to_file: file.is_some(),
+            to_file: false,
+            problem: None,
         };
         match file {
-            Some(file) => monitor.join(Recording::file(Path::new(&file))),
+            Some(file) => {
+                monitor.join(Recording::file(Path::new(&file)));
+                monitor.to_file = monitor.recording.is_some();
+            }
             None if settings.timesaver => monitor.join(Recording::live()),
             None => {}
         }
@@ -35,14 +42,25 @@ impl Monitor {
     }
 
     fn join(&mut self, recording: Result<Recording, String>) {
-        self.recording = recording.inspect_err(|e| eprintln!("{e}")).ok();
-        soundify_profiling::register_thread("Window");
+        match recording {
+            Ok(recording) => {
+                self.recording = Some(recording);
+                soundify_profiling::register_thread("Window");
+            }
+            Err(problem) => self.report(problem),
+        }
+    }
+
+    /// The console is invisible on Windows, so the menu shows it too.
+    fn report(&mut self, problem: String) {
+        eprintln!("{problem}");
+        self.problem = Some(problem);
     }
 
     /// Writes the rest.
     pub fn finish(&mut self) {
         if let Some(Err(problem)) = self.recording.take().map(Recording::finish) {
-            eprintln!("{problem}");
+            self.report(problem);
         }
     }
 
@@ -50,6 +68,10 @@ impl Monitor {
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut joined = false;
         let menu = ui.menu_button("⚙", |ui| {
+            if let Some(problem) = &self.problem {
+                ui.set_max_width(300.0);
+                ui.colored_label(theme::WARNING, problem);
+            }
             if self.to_file {
                 ui.label("Recording into a file until the app is closed");
                 return;
@@ -78,6 +100,7 @@ impl Monitor {
     }
 
     fn switch(&mut self, on: bool) {
+        self.problem = None;
         self.finish();
         if on {
             self.join(Recording::live());
@@ -85,7 +108,7 @@ impl Monitor {
         self.settings.timesaver = on;
         let saved = default_file().map(|f| self.settings.save(&f));
         if let Some(Err(problem)) = saved {
-            eprintln!("the settings could not be saved: {problem}");
+            self.report(format!("The settings could not be saved: {problem}"));
         }
     }
 }
