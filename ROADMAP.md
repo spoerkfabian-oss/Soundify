@@ -60,7 +60,12 @@ The owner lets another session build them: ask before starting.
 
 ## Phase 7 — Polish
 - [ ] Window scaling, for high-resolution screens
-- [ ] Choice of audio device, buffer size and MIDI input
+- [ ] Settings window with pages instead of the small ⚙ menu (wish of the owner, passed on by the Musiton session; details to be agreed):
+  - Sound: output device, sample rate, buffer size, number of voices, quality of oversampling
+  - MIDI: which keyboards, channel, velocity curve, vibrato of the mod wheel on or off
+  - Look: scaling, 2D or 3D waves at the start, hints on or off, title bar of the system
+  - Files: folder for recordings, updates at the start on or off, Timesaver
+- [ ] Learning book inside the app (same wish): chapters at the left, one page each at the right, with pictures of the real controls and "Try it" buttons that set a sound. Chapters: first sound, oscillators and wavetables, warps, recordings and grains, filters, envelopes and LFOs, modulation, effects, arpeggiator, use in a DAW, keys and mouse, when something does not work
 - [x] Package with self-update for Ubuntu, Zorin and Debian (.deb)
 - [ ] The same for Fedora (.rpm)
 - [ ] Performance: SIMD, skipping of silent parts
