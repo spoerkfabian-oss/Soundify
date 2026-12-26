@@ -1,6 +1,7 @@
-//! WAV files and the system's windows to choose them. Apart from `soundify-services`, so
+//! Sound files and the system's windows to choose them. Apart from `soundify-services`, so
 //! that the plugin does not contain the app's sound output and updates.
 
+mod decode;
 mod dialog;
 mod wav;
 

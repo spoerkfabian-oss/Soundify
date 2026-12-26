@@ -83,8 +83,14 @@ impl Monitor {
                 .changed()
             {
                 self.settings.system_frame = system;
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::Decorations(system));
+                let ctx = ui.ctx();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(system));
+                // Windows keeps the outer size, so that the title bar would hide a part of the
+                // content.
+                if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
+                    let size = ctx.screen_rect().size();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                }
                 self.problem = None;
                 self.save();
             }

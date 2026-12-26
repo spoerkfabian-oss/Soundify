@@ -134,14 +134,21 @@ pub fn rest_of_row(ui: &mut Ui, title: &str) {
         ui.available_width().max(3.0 * BUTTON),
         ui.max_rect().height(),
     );
-    let (row, drag) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let (row, _) = ui.allocate_exact_size(size, Sense::hover());
+    let split = row.right() - 3.0 * BUTTON;
+    // Not under the buttons: who presses one and slides off it does not want to move the window.
+    let handle = Rect::from_min_max(row.min, pos2(split, row.bottom()));
+    let drag = ui.interact(
+        handle,
+        ui.id().with("window handle"),
+        Sense::click_and_drag(),
+    );
     let ctx = ui.ctx().clone();
     if drag.double_clicked_by(PointerButton::Primary) {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     } else if drag.drag_started_by(PointerButton::Primary) {
         hand_over(&ctx, ViewportCommand::StartDrag);
     }
-    let split = row.right() - 3.0 * BUTTON;
     let words = Rect::from_min_max(row.min, pos2(split - 8.0, row.bottom()));
     let color = ui.visuals().weak_text_color();
     let font = egui::TextStyle::Body.resolve(ui.style());

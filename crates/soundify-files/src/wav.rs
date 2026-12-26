@@ -1,7 +1,9 @@
-//! Reading and writing WAV files. Files come from anywhere, so nothing in them is trusted.
+//! Reading sound files (WAV here, all others with [`decode`]) and writing WAV files. Files come from anywhere, so nothing in them is trusted.
 
 use std::io::Cursor;
 use std::path::Path;
+
+use crate::decode::decode;
 
 /// Larger files are certainly neither wavetables nor single sounds.
 const MAX_BYTES: u64 = 100_000_000;
@@ -25,6 +27,9 @@ pub enum WavError {
     /// Not a WAV file, or a kind that is not supported.
     #[error("not a WAV file that Soundify can read: {0}")]
     Format(#[from] hound::Error),
+    /// Not a sound file, or a kind that is not supported.
+    #[error("not a sound file that Soundify can read (WAV, AIFF, FLAC, MP3 or OGG): {0}")]
+    Decode(#[from] symphonia::core::errors::Error),
     /// More than [`MAX_BYTES`].
     #[error("the file is too large (more than 100 MB)")]
     TooLarge,
@@ -57,13 +62,13 @@ pub struct WavRecording {
     pub root: Option<u8>,
 }
 
-/// Reads the first channel of a WAV file with whole numbers or 32-bit floats.
+/// Reads the first channel of a sound file.
 pub fn read(path: &Path) -> Result<WavSound, WavError> {
     let (name, bytes) = load(path)?;
     parse(&name, &bytes)
 }
 
-/// Reads the first two channels and `seconds` of a WAV file.
+/// Reads the first two channels and `seconds` of a sound file.
 pub fn read_recording(path: &Path, seconds: f32) -> Result<WavRecording, WavError> {
     let (name, bytes) = load(path)?;
     parse_recording(&name, &bytes, seconds)
@@ -76,6 +81,10 @@ fn load(path: &Path) -> Result<(String, Vec<u8>), WavError> {
     let bytes = std::fs::read(path)?;
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     Ok((name.into_owned(), bytes))
+}
+
+fn is_wav(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"RIFF")
 }
 
 type Reader = hound::WavReader<Cursor<Vec<u8>>>;
@@ -108,6 +117,14 @@ fn channels(reader: &Reader) -> usize {
 }
 
 fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
+    if !is_wav(bytes) {
+        let (_, frames) = decode(bytes, |_| MAX_SAMPLES)?;
+        return Ok(WavSound {
+            name: name.to_owned(),
+            cycle_len: guess_cycle_len(frames.len()),
+            samples: frames.into_iter().map(|[left, _]| left).collect(),
+        });
+    }
     let reader = Reader::new(Cursor::new(essential(bytes)))?;
     let channels = channels(&reader);
     let all = samples(reader, MAX_SAMPLES * channels)?;
@@ -120,10 +137,19 @@ fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
 }
 
 fn parse_recording(name: &str, bytes: &[u8], seconds: f32) -> Result<WavRecording, WavError> {
+    let longest = |rate: u32| (seconds * rate as f32) as usize;
+    if !is_wav(bytes) {
+        let (rate, frames) = decode(bytes, longest)?;
+        return Ok(WavRecording {
+            name: name.to_owned(),
+            rate,
+            frames,
+            root: None,
+        });
+    }
     let reader = Reader::new(Cursor::new(essential(bytes)))?;
     let (channels, rate) = (channels(&reader), reader.spec().sample_rate);
-    let count = (seconds * rate as f32) as usize;
-    let all = samples(reader, count.saturating_mul(channels))?;
+    let all = samples(reader, longest(rate).saturating_mul(channels))?;
     let frames = all
         .chunks_exact(channels)
         .map(|c| [c[0], c[usize::from(channels > 1)]])

@@ -12,6 +12,7 @@ publish.workspace = true
 hound = "3.5"
 # Without "wayland": the plugin would need its libraries on every computer.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "flac", "vorbis", "ogg", "aiff", "pcm", "id3v2", "opt-simd"] }
 thiserror.workspace = true
 
 [lints]

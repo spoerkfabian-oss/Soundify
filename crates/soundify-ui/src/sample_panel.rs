@@ -102,7 +102,7 @@ impl SamplePanel {
             .truncate()
             .selected_text(name)
             .show_ui(ui, |ui| {
-                if ui.selectable_label(false, "Import WAV…").clicked() {
+                if ui.selectable_label(false, "Import sound…").clicked() {
                     self.import();
                 }
                 if sample.is_some() && ui.selectable_label(false, "Remove").clicked() {
@@ -132,7 +132,10 @@ impl SamplePanel {
             let (text, color) = match self.problem.clone().or(unreadable) {
                 Some(problem) => (problem, theme::WARNING),
                 None if self.reading.is_some() => ("Waiting for a file".into(), theme::TEXT_DIM),
-                None => ("Click to import a WAV file".into(), theme::TEXT_DIM),
+                None => (
+                    "Click to import WAV, MP3, FLAC, OGG or AIFF".into(),
+                    theme::TEXT_DIM,
+                ),
             };
             let galley = painter.layout(text, theme::small_font(), color, rect.width() - 16.0);
             painter.galley(rect.center() - 0.5 * galley.size(), galley, color);

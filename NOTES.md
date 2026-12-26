@@ -72,11 +72,12 @@
 | 2026-12-26 | The wavetable display is the largest part of an oscillator; detune, blend, width and pan became number fields | owner: an oscillator view like Serum's; the colours and drawing are our own |
 | 2026-12-26 | A loop over a whole recording whose ends fit joins without a blend; otherwise it goes back to 10 ms at the earliest | a blend needs the sound in front of the loop |
 | 2026-12-26 | The app draws its own title row and window buttons, taken over from Musiton (`window_bar.rs`); **⚙** → "Title bar of the system" brings back the system's. The app's own settings moved from the editor's header into that row, so the editor is the same in app and plugin | owner's wish for all their apps |
+| 2026-12-26 | MP3, FLAC, OGG and AIFF are read with `symphonia` (MPL-2.0, fits GPL-3.0); WAV stays with `hound` and our own reading of the notes in it. Its crashes on damaged files are caught and become a message | pure Rust, nothing to install; WAV files have to sound as before |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
-- Recordings are read from WAV files only; MP3, FLAC, OGG and AIFF are missing.
+- The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
 - The app's own window buttons were tried on Linux (X11, openbox) only; on Windows and Wayland, moving, resizing and snapping to screen edges are untested.
 - Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
@@ -95,7 +96,7 @@
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
 - If a DAW sends blocks of only a few samples, a moving pitch changes the mip level there without a blend, and a stolen low voice reads its old level for up to 32 samples. Whether that can be heard is not known.
-- **Import WAV…** needs a desktop portal or `zenity` on Linux. Without either, nothing visible happens.
+- **Import sound…** needs a desktop portal or `zenity` on Linux. Without either, nothing visible happens.
 - To be checked in Musiton: does it notice a drawing as a change of the project if the own wavetable was already on?
 - A Windows setup that is cancelled because Soundify runs has already written the new `build.txt`; the next complete setup corrects it.
 - Screen, computer keys, MIDI keyboards and the DAW share one voice per note: releasing a note on one of them ends it for all.

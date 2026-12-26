@@ -2,7 +2,7 @@
 
 A wavetable synthesizer for Windows 10/11 and Linux: a desktop app that updates itself, and a VST3/CLAP plugin.
 
-Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import WAV files, draw, set harmonics), recordings played over the keys, in loops or as grains, two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, three envelopes, four LFOs with shapes you draw, four macros, an arpeggiator, on-screen piano, nine effects in any order (Hyper/Dimension, distortion, flanger, phaser, chorus, delay, compressor with multiband, reverb, EQ). Coming: presets — see [ROADMAP.md](ROADMAP.md).
+Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, own recordings (WAV, MP3, FLAC, OGG, AIFF) whole or as grains, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import WAV files, draw, set harmonics), recordings played over the keys, in loops or as grains, two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, three envelopes, four LFOs with shapes you draw, four macros, an arpeggiator, on-screen piano, nine effects in any order (Hyper/Dimension, distortion, flanger, phaser, chorus, delay, compressor with multiband, reverb, EQ). Coming: presets — see [ROADMAP.md](ROADMAP.md).
 
 ## Install on Windows
 

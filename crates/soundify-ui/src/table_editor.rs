@@ -129,7 +129,7 @@ impl TableEditor {
         let edit = match &problem {
             None => ui
                 .button("Edit")
-                .on_hover_text("Draw the waveform, change its harmonics or import a WAV file"),
+                .on_hover_text("Draw the waveform, change its harmonics or import a sound file"),
             Some(problem) => ui
                 .button(RichText::new("Edit").color(theme::WARNING))
                 .on_hover_text(problem.to_string()),
@@ -183,7 +183,7 @@ impl TableEditor {
                         params.change(own_id, 1.0);
                     }
                 }
-                if ui.selectable_label(false, "Import WAV…").clicked() {
+                if ui.selectable_label(false, "Import sound…").clicked() {
                     self.import();
                 }
                 if ui.selectable_label(false, "New wavetable").clicked() {
@@ -347,7 +347,7 @@ impl TableEditor {
                 let text = format!("{problem}. It stays in the project until you make a new one.");
                 ui.colored_label(theme::WARNING, text);
             }
-            ui.label("Import a WAV file or start with a new wavetable.");
+            ui.label("Import a sound file or start with a new wavetable.");
             return;
         };
         let last = table.frames().len() - 1;
@@ -385,7 +385,7 @@ impl TableEditor {
     }
 
     fn buttons(&mut self, ui: &mut Ui, access: &Access, table: Option<&OwnTable>) {
-        if ui.button("Import WAV…").clicked() {
+        if ui.button("Import sound…").clicked() {
             self.import();
         }
         if ui.button("New").clicked() {

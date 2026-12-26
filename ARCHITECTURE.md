@@ -10,7 +10,7 @@ Dependencies point only upwards in this table.
 |---|---|---|
 | Core | `soundify-dsp` | wavetables, oscillators, noise, filter, envelope, modulation, effects, voices, engine, self-test phrase |
 | Model | `soundify-model` | list of all parameters, conversion to engine settings, own wavetables, modulation matrix, state shared with the audio thread |
-| Services | `soundify-files` | WAV files and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
+| Services | `soundify-files` | Sound files (WAV itself, MP3, FLAC, OGG and AIFF with `symphonia`) and the system's windows to choose them; apart from the next one so that the plugin does not contain sound output and updates |
 | Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates, saved settings |
 | Services | `soundify-remote` | control of the running app by other programs on the same computer |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
