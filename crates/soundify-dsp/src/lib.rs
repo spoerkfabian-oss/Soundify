@@ -4,6 +4,7 @@
 //! Everything reachable from [`Engine::process`] runs on the audio thread and follows the
 //! real-time rules in `CLAUDE.md`.
 
+mod arpeggiator;
 mod controls;
 mod effects;
 mod engine;
@@ -24,6 +25,7 @@ mod voice;
 mod warp;
 mod wavetable;
 
+pub use arpeggiator::{ArpSettings, ARP_MODES, ARP_STEPS};
 pub use effects::{
     effect_order, BandSettings, ChorusSettings, CompressorSettings, DelaySettings,
     DistortionSettings, EffectSettings, EqualizerSettings, FlangerSettings, HyperSettings,

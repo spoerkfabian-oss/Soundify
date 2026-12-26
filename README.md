@@ -36,6 +36,7 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 - Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Right-click the knob to change or remove it; the page **MATRIX** lists everything.
 - LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
 - Click a waveform to switch between 2D and 3D.
+- **ARP** plays held keys one after the other: switch it on, hold a chord, paint the bars (loudness of every step, at the bottom a rest); the numbers below are semitones. **HOLD** goes on after you let go.
 - **MIX** shows loudness, place and filters of all sources. In the filter section, **1** and **2** choose the filter; **1 ➡ 2** puts them in series.
 - Small number fields (OCT, SEMI, FINE, UNISON) work like knobs: drag up/down.
 - Effects: click **FX** below the name (**OSC** goes back). Click an effect to switch it on, drag it up or down to change the order. ENV, LFO and macros can be dragged onto its knobs too.

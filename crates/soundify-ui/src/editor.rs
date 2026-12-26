@@ -9,6 +9,7 @@ use soundify_dsp::{
 };
 use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
+use crate::arp_panel::arp_panel;
 use crate::effects_panel::EffectsPanel;
 use crate::envelope_view::envelope_view;
 use crate::filter_panel::FilterPanel;
@@ -69,6 +70,7 @@ enum Tab {
     Oscillators,
     Mixer,
     Effects,
+    Arpeggiator,
     Matrix,
 }
 
@@ -144,6 +146,7 @@ impl Editor {
             Tab::Oscillators => self.oscillators(ui, sound),
             Tab::Mixer => mixer(ui, sound, TAB_HEIGHT),
             Tab::Effects => self.effects.show(ui, sound, TAB_HEIGHT),
+            Tab::Arpeggiator => arp_panel(ui, sound, TAB_HEIGHT),
             Tab::Matrix => self.matrix.show(ui, sound, TAB_HEIGHT),
         }
         ui.horizontal_top(|ui| {
@@ -176,10 +179,16 @@ impl Editor {
 
     /// Chooses what the large area in the middle shows.
     fn tabs(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (tab, name, hint) in [
             (Tab::Oscillators, "OSC", "Oscillators and filters"),
             (Tab::Mixer, "MIX", "Loudness and way of all sources"),
             (Tab::Effects, "FX", "Effects"),
+            (
+                Tab::Arpeggiator,
+                "ARP",
+                "Plays held keys one after the other",
+            ),
             (
                 Tab::Matrix,
                 "MATRIX",
@@ -189,7 +198,7 @@ impl Editor {
             let text = RichText::new(name).font(theme::title_font());
             let button = egui::Button::new(text)
                 .selected(self.tab == tab)
-                .min_size(vec2(44.0, 28.0));
+                .min_size(vec2(40.0, 28.0));
             if ui.add(button).on_hover_text(hint).clicked() {
                 self.tab = tab;
             }
@@ -216,7 +225,7 @@ impl Editor {
         let shared = sound.shared;
         ui.horizontal(|ui| {
             let layout = egui::Layout::top_down(egui::Align::Min);
-            ui.allocate_ui_with_layout(vec2(212.0, 74.0), layout, |ui| {
+            ui.allocate_ui_with_layout(vec2(238.0, 74.0), layout, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
                     self_test(ui, shared);
@@ -480,12 +489,18 @@ mod tests {
             shared.matrix().assign(source, ParamId::FILTER_CUTOFF);
         }
         let mut editor = Editor::new(true, factory_library());
-        let tabs = [Tab::Oscillators, Tab::Mixer, Tab::Effects, Tab::Matrix];
+        let tabs = [
+            Tab::Oscillators,
+            Tab::Mixer,
+            Tab::Effects,
+            Tab::Arpeggiator,
+            Tab::Matrix,
+        ];
         for size in [vec2(1.0, 1.0), vec2(300.0, 200.0), EDITOR_SIZE] {
             let ctx = Context::default();
             for (lfo, tab) in tabs.into_iter().enumerate() {
                 editor.tab = tab;
-                editor.lfo = lfo;
+                editor.lfo = lfo % LFO_COUNT;
                 editor.envelope = lfo % 3;
                 let input = RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),

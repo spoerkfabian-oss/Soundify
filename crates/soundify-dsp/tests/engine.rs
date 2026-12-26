@@ -1129,3 +1129,51 @@ fn filtered_and_unfiltered_sources_stay_together() {
     let both_past = level(p);
     assert!(one > 0.9 * both_past, "{one}, not {both_past}");
 }
+
+#[test]
+fn the_arpeggiator_takes_and_gives_back_the_keys() {
+    let arp = |enabled| ArpSettings {
+        enabled,
+        beats: 1.0,
+        gate: 0.5,
+        ..ArpSettings::default()
+    };
+    let mut e = engine(patch());
+    e.note_on(60, 1.0);
+    e.note_on(64, 1.0);
+    render(&mut e, 480);
+    assert_eq!(e.active_voices(), 2);
+    e.set_arpeggiator(arp(true));
+    let steps: Vec<_> = (0..8)
+        .map(|_| {
+            render(&mut e, 24_000);
+            e.arpeggiator_step()
+        })
+        .collect();
+    assert_eq!(steps, (0..8).map(Some).collect::<Vec<_>>());
+    // In the second half of a step nothing sounds.
+    render(&mut e, 23_900);
+    assert_eq!(e.active_voices(), 0);
+    e.set_arpeggiator(arp(false));
+    render(&mut e, 9_600);
+    assert_eq!(e.active_voices(), 2, "the fingers are still down");
+    e.note_off(60);
+    e.note_off(64);
+    render(&mut e, 9_600);
+    assert_eq!(e.active_voices(), 0);
+
+    // Everything that asks for silence stops it, also with "hold".
+    e.set_arpeggiator(ArpSettings {
+        hold: true,
+        ..arp(true)
+    });
+    for stop in [Engine::release_all, Engine::reset] {
+        e.note_on(60, 1.0);
+        e.note_off(60);
+        render(&mut e, 30_000);
+        assert_eq!(e.active_voices(), 1);
+        stop(&mut e);
+        render(&mut e, 9_600);
+        assert_eq!(e.active_voices(), 0);
+    }
+}

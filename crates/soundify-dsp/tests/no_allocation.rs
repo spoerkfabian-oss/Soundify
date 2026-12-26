@@ -124,6 +124,17 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);
         engine.set_patch(patch);
+        engine.set_arpeggiator(ArpSettings {
+            enabled: i % 40 < 30,
+            mode: i / 3 % ARP_MODES.len(),
+            beats: 0.02 * (i % 5) as f32,
+            octaves: i % 5,
+            gate: (i % 7) as f32 / 6.0,
+            swing: (i % 4) as f32 / 3.0,
+            hold: i / 60 % 2 == 0,
+            steps: i % 18,
+            ..ArpSettings::default()
+        });
         engine.process(&mut l, &mut r);
     }
     engine.release_all();

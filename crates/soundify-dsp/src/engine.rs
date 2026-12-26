@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::arpeggiator::{ArpSettings, Arpeggiator};
 use crate::controls::{ControlInput, Controls};
 use crate::effects::Rack;
 use crate::halfband::Halfband;
@@ -59,6 +60,7 @@ pub struct Engine {
     notes_started: u64,
     random_state: u32,
     self_test: Option<PhrasePlayer>,
+    arpeggiator: Arpeggiator,
 }
 
 impl Engine {
@@ -89,6 +91,7 @@ impl Engine {
             notes_started: 0,
             random_state: 0x9E37_79B9,
             self_test: None,
+            arpeggiator: Default::default(),
         }
     }
 
@@ -102,12 +105,33 @@ impl Engine {
         self.modulation = modulation;
     }
 
-    /// Tells the tempo and the place in the song, for LFOs that follow them. Nonsense is
+    /// Changes the arpeggiator. Switched on or off, it takes over the keys that are down or
+    /// gives them back.
+    pub fn set_arpeggiator(&mut self, settings: ArpSettings) {
+        let before = self.arpeggiator.clone();
+        if !self.arpeggiator.set(settings) {
+            return;
+        }
+        before.key_notes().for_each(|(n, _)| self.release(n));
+        before.sounding().for_each(|n| self.release(n));
+        if !settings.enabled {
+            let keys = self.arpeggiator.clone();
+            keys.key_notes().for_each(|(n, v)| self.start_note(n, v));
+        }
+    }
+
+    /// The step of the arpeggiator that sounds, if it plays.
+    pub fn arpeggiator_step(&self) -> Option<usize> {
+        self.arpeggiator.current_step()
+    }
+
+    /// Tells the tempo and the place in the song, for everything that follows them. Nonsense is
     /// ignored.
     pub fn set_transport(&mut self, transport: Transport) {
         if transport.tempo.is_finite() {
             self.tempo = transport.tempo.clamp(1.0, 1_000.0);
         }
+        self.arpeggiator.follow(transport.beat);
         if let Some(beat) = transport.beat {
             self.free_lfos.follow_song(&self.modulation, beat);
         }
@@ -130,9 +154,18 @@ impl Engine {
         true
     }
 
-    /// Starts a note. `velocity` is 0 to 1. A note that still sounds is played again in its
-    /// slot; with all slots busy the least audible one is taken over.
+    /// Presses a key. `velocity` is 0 to 1. With the arpeggiator on, it gets the key instead
+    /// of the voices.
     pub fn note_on(&mut self, note: u8, velocity: f32) {
+        self.arpeggiator.press(note.min(127), velocity);
+        if !self.arpeggiator.is_on() {
+            self.start_note(note, velocity);
+        }
+    }
+
+    /// Starts a note. A note that still sounds is played again in its
+    /// slot; with all slots busy the least audible one is taken over.
+    fn start_note(&mut self, note: u8, velocity: f32) {
         self.notes_started += 1;
         let (sample_rate, age) = (self.sample_rate, self.notes_started);
         let slot = self
@@ -147,6 +180,10 @@ impl Engine {
     /// Releases a note; unknown notes are ignored. While the sustain pedal is down, the note
     /// goes on until the pedal comes up.
     pub fn note_off(&mut self, note: u8) {
+        self.arpeggiator.lift(note);
+        if self.arpeggiator.is_on() {
+            return;
+        }
         if self.pedal {
             let held = self.voices.iter_mut().filter(|v| v.holds(note));
             held.for_each(Voice::sustain);
@@ -155,8 +192,15 @@ impl Engine {
         }
     }
 
-    /// Releases a note, whatever the pedal does.
-    pub fn release(&mut self, note: u8) {
+    /// Releases a key, whatever the pedal does.
+    pub fn cut_off(&mut self, note: u8) {
+        self.arpeggiator.cut_off(note);
+        if !self.arpeggiator.is_on() {
+            self.release(note);
+        }
+    }
+
+    fn release(&mut self, note: u8) {
         let held = self.voices.iter_mut().filter(|v| v.holds(note));
         held.for_each(Voice::release);
     }
@@ -164,6 +208,7 @@ impl Engine {
     /// The sustain pedal goes down or comes up.
     pub fn set_sustain(&mut self, down: bool) {
         self.pedal = down;
+        self.arpeggiator.set_pedal(down);
         if !down {
             let sustained = self.voices.iter_mut().filter(|v| v.is_sustained());
             sustained.for_each(Voice::release);
@@ -194,6 +239,7 @@ impl Engine {
     pub fn release_all(&mut self) {
         self.self_test = None;
         self.pedal = false;
+        self.arpeggiator.clear();
         self.voices.iter_mut().for_each(Voice::release);
     }
 
@@ -203,6 +249,7 @@ impl Engine {
         self.bend = 0.0;
         self.wheel = 0.0;
         self.self_test = None;
+        self.arpeggiator.clear();
         self.voices = Default::default();
         self.last_note = None;
         self.effects.clear();
@@ -243,6 +290,11 @@ impl Engine {
                 return;
             }
             let len = self.play_self_test(available);
+            let len = self.play_arpeggiator(len);
+            if let Some(player) = &mut self.self_test {
+                player.advance(len);
+                self.self_test = (!player.is_over()).then_some(*player);
+            }
             let (l, rest_left) = std::mem::take(&mut left).split_at_mut(len);
             let (r, rest_right) = std::mem::take(&mut right).split_at_mut(len);
             self.render_block(l, r);
@@ -254,16 +306,35 @@ impl Engine {
     /// Plays due notes of the self-test. Returns how many samples (at most `available`) to
     /// render before the next one.
     fn play_self_test(&mut self, available: usize) -> usize {
-        let Some(mut player) = self.self_test else {
+        let Some(player) = self.self_test else {
             return available;
         };
         player.play_current(|event| match event {
-            PhraseEvent::Press(note, velocity) => self.note_on(note, velocity),
+            PhraseEvent::Press(note, velocity) => self.start_note(note, velocity),
             PhraseEvent::Release(note) => self.release(note),
         });
         let len = player.until_next(available);
-        player.advance(len);
-        self.self_test = (!player.is_over()).then_some(player);
+        self.self_test = Some(player);
+        len
+    }
+
+    /// Plays due notes of the arpeggiator. Returns how many samples (at most `available`) to
+    /// render before the next one.
+    fn play_arpeggiator(&mut self, available: usize) -> usize {
+        if !self.arpeggiator.is_on() {
+            return available;
+        }
+        let mut arpeggiator = std::mem::take(&mut self.arpeggiator);
+        let len = arpeggiator.play(
+            available,
+            self.tempo,
+            self.sample_rate,
+            |event| match event {
+                PhraseEvent::Press(note, velocity) => self.start_note(note, velocity),
+                PhraseEvent::Release(note) => self.release(note),
+            },
+        );
+        self.arpeggiator = arpeggiator;
         len
     }
 

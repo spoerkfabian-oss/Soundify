@@ -4,10 +4,10 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    effect_order, EffectSettings, EnvelopeSettings, FilterSettings, LfoMode, LfoRate, Modulation,
-    NoiseSettings, OscillatorSettings, Part, Patch, SubSettings, WarpMode, EFFECTS,
-    EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, MACRO_COUNT,
-    MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
+    effect_order, ArpSettings, EffectSettings, EnvelopeSettings, FilterSettings, LfoMode, LfoRate,
+    Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SubSettings, WarpMode, ARP_MODES,
+    ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT,
+    MACRO_COUNT, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::effect_params::{slot_spec, Shown, ROWS};
@@ -83,6 +83,9 @@ const AFTER_OSCILLATORS: usize = 2 * OSC_PARAMS.len();
 const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
 /// Volume envelope, master, bend range and filter.
 const AFTER_FILTER: usize = AFTER_SOURCES + 16;
+/// Eight settings, then loudness and semitones of every step.
+const AFTER_ARP: usize = AFTER_FILTER_2 + ARP_KNOBS + 2 * ARP_STEPS;
+const ARP_KNOBS: usize = 8;
 const FILTER_1: usize = AFTER_SOURCES + 6;
 const FILTER_2: usize = AFTER_OSC_C + 1;
 const AFTER_ENVELOPES: usize = AFTER_FILTER + 4 * EXTRA_ENVELOPES;
@@ -134,7 +137,6 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     let mut specs = Vec::with_capacity(ParamId::COUNT);
     specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::A, p)));
     specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::B, p)));
-    let last = |names: &[&str]| names.len() as i32 - 1;
     let steps = |min, max| Curve::Steps { min, max };
     for (key, name, label, group, curve, format, default) in [
         (
@@ -340,6 +342,7 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         Format::Switch,
         0.0,
     ));
+    specs.extend(arp_specs());
     specs
 });
 
@@ -403,6 +406,55 @@ fn filter_specs(key_prefix: &str, group: &'static str) -> [ParamSpec; FILTER_PAR
         let name = format!("{group} {name}");
         spec(key, name, label, group, curve, format, default)
     })
+}
+
+/// Number of the last of these names.
+fn last(names: &[&str]) -> i32 {
+    names.len() as i32 - 1
+}
+
+fn arp_specs() -> impl Iterator<Item = ParamSpec> {
+    let steps = |min, max| Curve::Steps { min, max };
+    let amount = |min| Curve::Linear { min, max: 1.0 };
+    let (switch, percent) = (steps(0, 1), Format::Percent);
+    let modes = steps(0, last(&ARP_MODES));
+    let rates = steps(0, last(&SYNC_NAMES));
+    let (mode_names, rate_names) = (Format::Choice(&ARP_MODES), Format::Choice(&SYNC_NAMES));
+    let pattern = steps(1, ARP_STEPS as i32);
+    let knobs: [(_, _, _, _, _, f32); ARP_KNOBS] = [
+        ("enabled", "On", "ON", switch, Format::Switch, 0.0),
+        ("mode", "Mode", "MODE", modes, mode_names, 0.0),
+        ("rate", "Rate", "RATE", rates, rate_names, 14.0),
+        (
+            "octaves",
+            "Octaves",
+            "OCTAVES",
+            steps(1, 4),
+            Format::Count,
+            1.0,
+        ),
+        ("gate", "Gate", "GATE", amount(0.05), percent, 0.5),
+        ("swing", "Swing", "SWING", amount(0.0), percent, 0.0),
+        ("hold", "Hold", "HOLD", switch, Format::Switch, 0.0),
+        ("steps", "Steps", "STEPS", pattern, Format::Count, 16.0),
+    ];
+    let group = "Arpeggiator";
+    let arp = move |key: String, name: String, label, curve, format, default| {
+        let (key, name) = (format!("arp_{key}"), format!("Arp {name}"));
+        spec(key, name, label, group, curve, format, default)
+    };
+    let knobs = knobs.map(|(key, name, label, curve, format, default)| {
+        arp(key.into(), name.into(), label, curve, format, default)
+    });
+    let levels = (1..=ARP_STEPS).map(move |i| {
+        let (key, name) = (format!("level_{i}"), format!("Level {i}"));
+        arp(key, name, "LEVEL", amount(0.0), percent, 1.0)
+    });
+    let transposition = (1..=ARP_STEPS).map(move |i| {
+        let (key, name) = (format!("semitones_{i}"), format!("Semitones {i}"));
+        arp(key, name, "", steps(-24, 24), Format::Semitones, 0.0)
+    });
+    knobs.into_iter().chain(levels).chain(transposition)
 }
 
 fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
@@ -536,7 +588,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_FILTER_2;
+    pub const COUNT: usize = AFTER_ARP;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -571,6 +623,23 @@ impl ParamId {
     pub const FILTER_RESONANCE: Self = Self(FILTER_1 + 3);
     /// Everything that leaves the first filter goes through the second one.
     pub const FILTER_SERIES: Self = Self(AFTER_FILTER_2 - 1);
+
+    /// The parameters of the arpeggiator.
+    pub fn arpeggiator() -> ArpParams {
+        let id = |i| Self(AFTER_FILTER_2 + i);
+        ArpParams {
+            enabled: id(0),
+            mode: id(1),
+            rate: id(2),
+            octaves: id(3),
+            gate: id(4),
+            swing: id(5),
+            hold: id(6),
+            steps: id(7),
+            levels: std::array::from_fn(|i| id(ARP_KNOBS + i)),
+            transpose: std::array::from_fn(|i| id(ARP_KNOBS + ARP_STEPS + i)),
+        }
+    }
 
     /// The parameters of a filter.
     pub fn filter(which: usize) -> FilterParams {
@@ -783,6 +852,31 @@ pub struct FilterParams {
     pub sources: [ParamId; FILTER_SOURCES],
 }
 
+/// The parameters of the arpeggiator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArpParams {
+    /// On or off.
+    pub enabled: ParamId,
+    /// Order of the notes.
+    pub mode: ParamId,
+    /// Length of a step.
+    pub rate: ParamId,
+    /// In how many octaves the keys play.
+    pub octaves: ParamId,
+    /// Length of the notes.
+    pub gate: ParamId,
+    /// Delay of every second step.
+    pub swing: ParamId,
+    /// Keys go on after they are released.
+    pub hold: ParamId,
+    /// Length of the pattern.
+    pub steps: ParamId,
+    /// Loudness of every step.
+    pub levels: [ParamId; ARP_STEPS],
+    /// Semitones added in every step.
+    pub transpose: [ParamId; ARP_STEPS],
+}
+
 /// The parameters of an LFO.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LfoParams {
@@ -794,6 +888,24 @@ pub struct LfoParams {
     pub sync_rate: ParamId,
     /// How it starts.
     pub mode: ParamId,
+}
+
+/// Translates knob positions into the settings of the arpeggiator. Real-time safe.
+pub(crate) fn arpeggiator(position: impl Fn(ParamId) -> f32) -> ArpSettings {
+    let value = |id: ParamId| value_of(id, position(id));
+    let p = ParamId::arpeggiator();
+    ArpSettings {
+        enabled: value(p.enabled) >= 0.5,
+        mode: value(p.mode) as usize,
+        beats: SYNC_RATES.get(value(p.rate) as usize).map_or(0.25, |r| r.1),
+        octaves: value(p.octaves) as usize,
+        gate: value(p.gate),
+        swing: value(p.swing),
+        hold: value(p.hold) >= 0.5,
+        steps: value(p.steps) as usize,
+        levels: p.levels.map(value),
+        transpose: p.transpose.map(value),
+    }
 }
 
 /// Translates knob positions into the settings of envelopes, LFOs and macros. `position` as
@@ -1011,6 +1123,11 @@ mod tests {
         let c = Oscillator::C;
         assert_eq!(key(ParamId::osc(c, OscParam::Enabled)), "osc_c_enabled");
         assert_eq!(key(ParamId::osc(c, OscParam::OwnTable)), "osc_c_own_table");
+        let arp = ParamId::arpeggiator();
+        assert_eq!(key(arp.enabled), "arp_enabled");
+        assert_eq!(key(arp.steps), "arp_steps");
+        assert_eq!(key(arp.levels[0]), "arp_level_1");
+        assert_eq!(key(arp.transpose[15]), "arp_semitones_16");
         // What was released keeps its place.
         assert_eq!(key(ParamId(AFTER_ORDER - 1)), "fx_order_9");
         assert_eq!(ParamId::envelope(0)[3], ParamId::AMP_RELEASE);

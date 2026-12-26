@@ -44,7 +44,7 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 ## Phase 5b — The range of Serum 2
 The owner wants its range of functions with a similar way of working, in a look of our own.
 - [x] Oscillator C; a second filter, side by side or in series; pages OSC, MIX, FX, MATRIX
-- [ ] Arpeggiator
+- [x] Arpeggiator: eight orders, octaves, gate, swing, hold, pattern of 16 steps with loudness and semitones
 - [ ] Many more wavetables; filter types comb, ladder, formant; a second warp for every oscillator
 - [ ] Oscillators that play samples, and grains of them
 - [ ] More envelopes and LFOs

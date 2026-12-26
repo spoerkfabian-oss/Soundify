@@ -28,6 +28,8 @@ pub const ACCENT_NOISE: Color32 = Color32::from_rgb(0xc9, 0xd1, 0x5a);
 pub const ACCENT_FILTER: Color32 = Color32::from_rgb(0x7f, 0xd9, 0x6a);
 /// The filters.
 pub const ACCENT_FILTERS: [Color32; 2] = [ACCENT_FILTER, Color32::from_rgb(0xc7, 0x8b, 0xf0)];
+/// Arpeggiator.
+pub const ACCENT_ARP: Color32 = Color32::from_rgb(0xf5, 0xd7, 0x6e);
 /// Envelopes.
 pub const ACCENT_ENV: Color32 = Color32::from_rgb(0x9d, 0x8c, 0xff);
 /// LFOs.

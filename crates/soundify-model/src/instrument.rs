@@ -8,7 +8,7 @@ use triple_buffer::Output;
 
 use crate::matrix::Assigned;
 use crate::midi::{MidiFollower, MidiMessage};
-use crate::params::{adjust, patch, set_sources, ParamId};
+use crate::params::{adjust, arpeggiator, patch, set_sources, ParamId};
 use crate::shared::{Keys, SharedState};
 
 /// Velocity of notes played on screen or with the computer keyboard.
@@ -73,6 +73,7 @@ impl Instrument {
             lfo.shape = *shape;
         }
         self.engine.set_modulation(self.modulation);
+        self.engine.set_arpeggiator(arpeggiator(&position));
         self.engine.set_transport(transport.unwrap_or(Transport {
             tempo: self.shared.tempo(),
             beat: None,
@@ -116,7 +117,7 @@ impl Instrument {
 
     /// Releases a note from MIDI even if the sustain pedal is down.
     pub fn cut_off(&mut self, note: u8) {
-        self.engine.release(note);
+        self.engine.cut_off(note);
     }
 
     /// Applies a MIDI message from a DAW.
@@ -147,6 +148,7 @@ impl Instrument {
     /// Renders samples, overwriting both buffers.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.engine.process(left, right);
+        self.shared.report_arp_step(self.engine.arpeggiator_step());
         let state = self.engine.modulation_state();
         self.shared.report_lfos(state.map(|s| s.lfo_phases));
         let assigned = self.matrix.output_buffer();

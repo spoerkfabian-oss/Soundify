@@ -62,6 +62,8 @@ pub struct SharedState {
     /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
     tempo: AtomicU32,
     modulated: Modulated,
+    /// The step of the arpeggiator that sounds, counted from 1; 0 for none.
+    arp_step: AtomicU32,
 }
 
 /// Where the modulation of the newest note stands, as `f32` bits. NaN if there is none.
@@ -120,6 +122,17 @@ impl SharedState {
     pub(crate) fn report_position(&self, id: ParamId, position: Option<f32>) {
         let bits = position.unwrap_or(f32::NAN).to_bits();
         self.modulated.positions[id.index()].store(bits, Ordering::Relaxed);
+    }
+
+    /// Interface: the step of the arpeggiator that sounds, if it plays.
+    pub fn arp_step(&self) -> Option<usize> {
+        (self.arp_step.load(Ordering::Relaxed) as usize).checked_sub(1)
+    }
+
+    /// Audio thread: reports the step of the arpeggiator.
+    pub(crate) fn report_arp_step(&self, step: Option<usize>) {
+        let step = step.map_or(0, |s| s as u32 + 1);
+        self.arp_step.store(step, Ordering::Relaxed);
     }
 
     /// Audio thread: reports where the LFOs stand.
