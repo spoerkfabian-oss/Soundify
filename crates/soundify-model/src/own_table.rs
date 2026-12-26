@@ -10,20 +10,20 @@ pub const FRAME_LEN: usize = 2048;
 pub const MAX_FRAMES: usize = 64;
 
 /// Longest name in characters.
-const MAX_NAME: usize = 60;
+pub(crate) const MAX_NAME: usize = 60;
 /// Samples are saved as 16-bit numbers.
-const FULL_SCALE: f32 = 32_767.0;
+pub(crate) const FULL_SCALE: f32 = 32_767.0;
 /// Number of the format that [`OwnTable::to_text`] writes.
 const FORMAT: u64 = 1;
 
-/// Why a saved table cannot be read.
+/// Why a saved wavetable or recording cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
-    /// Broken or not a table at all.
-    #[error("the saved wavetable is damaged")]
+    /// Broken or something else.
+    #[error("the saved sound is damaged")]
     Damaged,
     /// Written by a newer version.
-    #[error("the saved wavetable needs a newer version of Soundify")]
+    #[error("the saved sound needs a newer version of Soundify")]
     TooNew,
 }
 

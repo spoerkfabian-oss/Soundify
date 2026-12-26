@@ -2,7 +2,7 @@
 
 use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
-use crate::own_tables::OwnTables;
+use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
 use soundify_dsp::{Transport, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -57,6 +57,7 @@ pub struct SharedState {
     peak: AtomicU32,
     voices: AtomicU32,
     own_tables: OwnTables,
+    own_samples: OwnSamples,
     midi: MidiState,
     matrix: ModMatrix,
     /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
@@ -86,6 +87,11 @@ impl SharedState {
     /// The own wavetables. Not for the audio thread.
     pub fn own_tables(&self) -> &OwnTables {
         &self.own_tables
+    }
+
+    /// The recordings of the oscillators.
+    pub fn own_samples(&self) -> &OwnSamples {
+        &self.own_samples
     }
 
     /// The modulation matrix. Not for the audio thread.

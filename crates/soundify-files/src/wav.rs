@@ -3,7 +3,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-/// Larger files are certainly no wavetables.
+/// Larger files are certainly neither wavetables nor single sounds.
 const MAX_BYTES: u64 = 100_000_000;
 /// Longer recordings are cut: 4096 cycles of the usual length.
 const MAX_SAMPLES: usize = 4096 * USUAL_CYCLE;
@@ -26,7 +26,7 @@ pub enum WavError {
     #[error("not a WAV file that Soundify can read: {0}")]
     Format(#[from] hound::Error),
     /// More than [`MAX_BYTES`].
-    #[error("the file is too large for a wavetable (more than 100 MB)")]
+    #[error("the file is too large (more than 100 MB)")]
     TooLarge,
     /// No sound in it.
     #[error("the file contains no sound")]
@@ -44,32 +44,55 @@ pub struct WavSound {
     pub cycle_len: usize,
 }
 
+/// A recording read from a file, to be played as it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WavRecording {
+    /// File name without its ending.
+    pub name: String,
+    /// Samples per second.
+    pub rate: u32,
+    /// Left and right; the same for files with one channel.
+    pub frames: Vec<[f32; 2]>,
+    /// The key it was recorded at, if the file says so.
+    pub root: Option<u8>,
+}
+
 /// Reads the first channel of a WAV file with whole numbers or 32-bit floats.
 pub fn read(path: &Path) -> Result<WavSound, WavError> {
+    let (name, bytes) = load(path)?;
+    parse(&name, &bytes)
+}
+
+/// Reads the first two channels and `seconds` of a WAV file.
+pub fn read_recording(path: &Path, seconds: f32) -> Result<WavRecording, WavError> {
+    let (name, bytes) = load(path)?;
+    parse_recording(&name, &bytes, seconds)
+}
+
+fn load(path: &Path) -> Result<(String, Vec<u8>), WavError> {
     if std::fs::metadata(path)?.len() > MAX_BYTES {
         return Err(WavError::TooLarge);
     }
     let bytes = std::fs::read(path)?;
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    parse(&name, &bytes)
+    Ok((name.into_owned(), bytes))
 }
 
-fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
-    let mut reader = hound::WavReader::new(Cursor::new(essential(bytes)))?;
+type Reader = hound::WavReader<Cursor<Vec<u8>>>;
+
+/// The first `count` samples, one channel after the other in turn.
+fn samples(mut reader: Reader, count: usize) -> Result<Vec<f32>, WavError> {
     let spec = reader.spec();
-    let channels = usize::from(spec.channels.max(1));
-    let samples: Vec<f32> = match spec.sample_format {
+    let samples = match spec.sample_format {
         hound::SampleFormat::Float => reader
             .samples::<f32>()
-            .step_by(channels)
-            .take(MAX_SAMPLES)
-            .collect::<Result<_, _>>()?,
+            .take(count)
+            .collect::<Result<Vec<_>, _>>()?,
         hound::SampleFormat::Int => {
             let full_scale = (f32::from(spec.bits_per_sample.clamp(1, 32)) - 1.0).exp2();
             reader
                 .samples::<i32>()
-                .step_by(channels)
-                .take(MAX_SAMPLES)
+                .take(count)
                 .map(|s| Ok(s? as f32 / full_scale))
                 .collect::<Result<_, hound::Error>>()?
         }
@@ -77,11 +100,48 @@ fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
     if samples.is_empty() {
         return Err(WavError::Empty);
     }
+    Ok(samples)
+}
+
+fn channels(reader: &Reader) -> usize {
+    usize::from(reader.spec().channels.max(1))
+}
+
+fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
+    let reader = Reader::new(Cursor::new(essential(bytes)))?;
+    let channels = channels(&reader);
+    let all = samples(reader, MAX_SAMPLES * channels)?;
+    let samples: Vec<f32> = all.into_iter().step_by(channels).collect();
     Ok(WavSound {
         name: name.to_owned(),
         cycle_len: noted_cycle_len(bytes).unwrap_or_else(|| guess_cycle_len(samples.len())),
         samples,
     })
+}
+
+fn parse_recording(name: &str, bytes: &[u8], seconds: f32) -> Result<WavRecording, WavError> {
+    let reader = Reader::new(Cursor::new(essential(bytes)))?;
+    let (channels, rate) = (channels(&reader), reader.spec().sample_rate);
+    let count = (seconds * rate as f32) as usize;
+    let all = samples(reader, count.saturating_mul(channels))?;
+    let frames = all
+        .chunks_exact(channels)
+        .map(|c| [c[0], c[usize::from(channels > 1)]])
+        .collect();
+    Ok(WavRecording {
+        name: name.to_owned(),
+        rate,
+        frames,
+        root: noted_key(bytes),
+    })
+}
+
+/// The key that samplers note in a chunk named "smpl".
+fn noted_key(bytes: &[u8]) -> Option<u8> {
+    let (_, content) = chunks(bytes).find(|(id, _)| *id == b"smpl")?;
+    let key = u32::from_le_bytes(*content.get(12..)?.first_chunk()?);
+    // Many programs write 0 when they do not know it.
+    u8::try_from(key).ok().filter(|k| (1..=127).contains(k))
 }
 
 fn guess_cycle_len(samples: usize) -> usize {
@@ -227,6 +287,28 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_keeps_both_sides_its_rate_and_its_key() {
+        let wav = file(spec(2, 16), &[16384, 8192, -16384, 0]);
+        let sound = parse_recording("a", &wav, 1.0).unwrap();
+        assert_eq!(sound.frames, [[0.5, 0.25], [-0.5, 0.0]]);
+        assert_eq!((sound.rate, sound.root), (44_100, None));
+        let mut chunk = [0; 36];
+        chunk[12] = 48;
+        let noted = with_chunk(wav, b"smpl", &chunk);
+        assert_eq!(parse_recording("a", &noted, 1.0).unwrap().root, Some(48));
+        for (cut, root) in [(13, None), (16, Some(48))] {
+            let noted = with_chunk(file(spec(1, 16), &[16384]), b"smpl", &chunk[..cut]);
+            let sound = parse_recording("a", &noted, 1.0).unwrap();
+            assert_eq!((sound.root, sound.frames[0]), (root, [0.5; 2]));
+        }
+        let long = file(spec(1, 16), &[1; 44_100]);
+        assert_eq!(
+            parse_recording("a", &long, 0.1).unwrap().frames.len(),
+            4_410
+        );
+    }
+
+    #[test]
     fn the_cycle_length_is_noted_or_guessed() {
         let wav = |len: usize| file(spec(1, 16), &vec![1; len]);
         let len = |bytes: &[u8]| parse("a", bytes).unwrap().cycle_len;
@@ -256,6 +338,7 @@ mod tests {
         let good = with_chunk(file(spec(2, 24), &[5; 40]), b"clm ", b"<!>8 x");
         for end in 0..good.len() {
             let _ = parse("a", &good[..end]);
+            let _ = parse_recording("a", &good[..end], 1.0);
         }
         // Every byte once with several other values.
         for i in 0..good.len() {
@@ -263,6 +346,7 @@ mod tests {
                 let mut bad = good.clone();
                 bad[i] = value;
                 let _ = parse("a", &bad);
+                let _ = parse_recording("a", &bad, 1.0);
             }
         }
     }

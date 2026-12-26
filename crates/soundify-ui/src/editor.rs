@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use soundify_dsp::{
     EnvelopeSettings, LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT,
-    LFO_SHAPES, MACRO_COUNT, OSCILLATOR_COUNT,
+    LFO_SHAPES, LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
 };
 use soundify_model::{patch, Choice, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
@@ -21,6 +21,7 @@ use crate::matrix_panel::MatrixPanel;
 use crate::meter::Meter;
 use crate::mixer::mixer;
 use crate::number::number;
+use crate::sample_panel::SamplePanel;
 use crate::sources::{chip_at, label_rect, source_chip, Sound};
 use crate::table_editor::TableEditor;
 use crate::theme;
@@ -48,19 +49,29 @@ const NUMBERS: [OscParam; 4] = [
     OscParam::Fine,
     OscParam::Unison,
 ];
-const KNOB_ROWS: [[OscParam; 4]; 2] = [
-    [
-        OscParam::Position,
-        OscParam::WarpAmount,
-        OscParam::Warp2Amount,
-        OscParam::Level,
-    ],
-    [
-        OscParam::Detune,
-        OscParam::Blend,
-        OscParam::Width,
-        OscParam::Pan,
-    ],
+const KNOBS: [OscParam; 4] = [
+    OscParam::Position,
+    OscParam::WarpAmount,
+    OscParam::Warp2Amount,
+    OscParam::Level,
+];
+const SAMPLE_KNOBS: [OscParam; 4] = [
+    OscParam::Start,
+    OscParam::End,
+    OscParam::LoopStart,
+    OscParam::Level,
+];
+const GRAIN_KNOBS: [OscParam; 4] = [
+    OscParam::GrainSize,
+    OscParam::GrainRate,
+    OscParam::Spray,
+    OscParam::Level,
+];
+const UNISON_KNOBS: [OscParam; 4] = [
+    OscParam::Detune,
+    OscParam::Blend,
+    OscParam::Width,
+    OscParam::Pan,
 ];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
 const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
@@ -82,6 +93,7 @@ pub struct Editor {
     tables: Tables,
     waves: [WaveView; OSCILLATOR_COUNT],
     table_editors: [TableEditor; OSCILLATOR_COUNT],
+    samples: [SamplePanel; OSCILLATOR_COUNT],
     filters: FilterPanel,
     keyboard: Keyboard,
     meter: Meter,
@@ -103,6 +115,7 @@ impl Editor {
         Self {
             tables: Tables::new(library),
             table_editors: Oscillator::ALL.map(TableEditor::new),
+            samples: Oscillator::ALL.map(SamplePanel::new),
             filters: FilterPanel::default(),
             waves: Default::default(),
             keyboard: Keyboard::new(computer_keys),
@@ -140,6 +153,9 @@ impl Editor {
         // The DAW can change them too, when it loads a project.
         if self.tables.set_own(&shared.own_tables().playable()) {
             self.waves.iter_mut().for_each(WaveView::refresh);
+        }
+        for sample in &mut self.samples {
+            sample.take_file(ui, params, shared);
         }
         for editor in &mut self.table_editors {
             editor.show(ui.ctx(), params, shared, self.tables.library());
@@ -212,9 +228,10 @@ impl Editor {
             let gap = ui.spacing().item_spacing.x;
             let width = (ui.available_width() - FILTER_WIDTH) / OSCILLATOR_COUNT as f32 - gap;
             let top_down = egui::Layout::top_down(egui::Align::Min);
-            for (wave, editor) in self.waves.iter_mut().zip(&mut self.table_editors) {
+            let editors = self.table_editors.iter_mut().zip(&mut self.samples);
+            for (wave, (editor, sample)) in self.waves.iter_mut().zip(editors) {
                 ui.allocate_ui_with_layout(vec2(width, 0.0), top_down, |ui| {
-                    oscillator(ui, wave, editor, sound, &self.tables);
+                    oscillator(ui, wave, editor, sample, sound, &self.tables);
                 });
             }
             ui.allocate_ui_with_layout(vec2(FILTER_WIDTH, 0.0), top_down, |ui| {
@@ -402,6 +419,7 @@ fn oscillator(
     ui: &mut Ui,
     wave: &mut WaveView,
     editor: &mut TableEditor,
+    sample: &mut SamplePanel,
     sound: &Sound,
     tables: &Tables,
 ) {
@@ -415,17 +433,26 @@ fn oscillator(
     };
     let on = params.get(id(OscParam::Enabled)) >= 0.5;
     let accent = if on { accent } else { theme::TEXT_DIM };
+    let oscillators = patch(|id| params.get(id)).oscillators;
+    let kind = oscillators[which as usize].kind;
     section(ui, |ui| {
         ui.horizontal(|ui| {
             switch(ui, params, id(OscParam::Enabled));
-            title(ui, name, accent);
+            kind_menu(ui, params, id(OscParam::Kind), kind, name, accent);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                editor.choose_table(ui, params, shared, tables.library());
+                if kind == 0 {
+                    editor.choose_table(ui, params, shared, tables.library());
+                } else {
+                    sample.choose(ui, shared);
+                }
             });
         });
         let size = vec2(ui.available_width(), WAVE_HEIGHT);
-        let oscillators = patch(|id| params.get(id)).oscillators;
-        wave.show(ui, size, tables, &oscillators, which as usize, accent);
+        if kind == 0 {
+            wave.show(ui, size, tables, &oscillators, which as usize, accent);
+        } else {
+            sample.picture(ui, size, params, shared, kind == 2, accent);
+        }
         ui.horizontal(|ui| {
             for param in NUMBERS {
                 number(ui, sound, id(param), KNOB_WIDTH, accent);
@@ -435,6 +462,21 @@ fn oscillator(
             ui.set_height(MENU_HEIGHT);
             let gap = ui.spacing().item_spacing.x;
             let width = ((ui.available_width() - gap) / 2.0).max(20.0);
+            if kind != 0 {
+                let width = if kind == 1 {
+                    width
+                } else {
+                    (2.0 * width - gap) / 3.0
+                };
+                number(ui, sound, id(OscParam::Root), width, accent);
+                if kind == 1 {
+                    list_menu(ui, params, id(OscParam::LoopMode), &LOOP_MODES, width);
+                } else {
+                    number(ui, sound, id(OscParam::Scan), width, accent);
+                    number(ui, sound, id(OscParam::Scatter), width, accent);
+                }
+                return;
+            }
             for (i, hint) in ["Warp 1", "Warp 2, of what warp 1 makes"]
                 .iter()
                 .enumerate()
@@ -442,7 +484,12 @@ fn oscillator(
                 choice_menu(ui, params, &Choice::warp(which, i), width, hint);
             }
         });
-        for row in KNOB_ROWS {
+        let first = match kind {
+            0 => KNOBS,
+            1 => SAMPLE_KNOBS,
+            _ => GRAIN_KNOBS,
+        };
+        for row in [first, UNISON_KNOBS] {
             ui.horizontal(|ui| {
                 for param in row {
                     knob(ui, sound, id(param), accent);
@@ -450,6 +497,45 @@ fn oscillator(
             });
         }
     });
+}
+
+/// The name of an oscillator; a click chooses what it plays.
+fn kind_menu(
+    ui: &mut Ui,
+    params: &dyn ParamAccess,
+    id: ParamId,
+    chosen: usize,
+    name: &str,
+    accent: Color32,
+) {
+    let text = RichText::new(format!("{name} ⏷")).font(theme::title_font());
+    ui.menu_button(text.color(accent), |ui| {
+        for (i, kind) in OSCILLATOR_KINDS.iter().enumerate() {
+            if ui.selectable_label(i == chosen, *kind).clicked() {
+                params.change(id, id.spec().curve.position(i as f32));
+                ui.close_menu();
+            }
+        }
+    })
+    .response
+    .on_hover_text("Wavetable, a recording, or a recording cut into grains");
+}
+
+/// A menu for a choice that one parameter holds.
+fn list_menu(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, names: &[&str], width: f32) {
+    let spec = id.spec();
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(spec.text(params.get(id)))
+        .width(width)
+        .show_ui(ui, |ui| {
+            for (i, name) in names.iter().enumerate() {
+                let position = spec.curve.position(i as f32);
+                let chosen = params.get(id) == position;
+                if ui.selectable_label(chosen, *name).clicked() {
+                    params.change(id, position);
+                }
+            }
+        });
 }
 
 /// Checkbox that switches a section on or off.

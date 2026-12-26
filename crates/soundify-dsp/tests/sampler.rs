@@ -136,7 +136,10 @@ fn keys_play_a_recording_at_their_pitch() {
             });
             e.note_on(note, 1.0);
             let heard = loudest_hz(&render(&mut e, 0.7)[4_000..]);
-            assert!((heard / hz(note) - 1.0).abs() < 0.03, "{kind} {note}: {heard}");
+            assert!(
+                (heard / hz(note) - 1.0).abs() < 0.03,
+                "{kind} {note}: {heard}"
+            );
         }
     }
     // Another key for the recording.

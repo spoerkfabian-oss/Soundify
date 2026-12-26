@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use soundify_dsp::{factory_library, Engine, Modulation, OwnWavetables, Transport};
+use soundify_dsp::{factory_library, Engine, Modulation, OwnSamples, OwnWavetables, Transport};
 use triple_buffer::Output;
 
 use crate::matrix::Assigned;
@@ -25,6 +25,8 @@ pub struct Instrument {
     modulation: Modulation,
     /// The engine does not have the newest own tables yet.
     own_tables_wait: bool,
+    samples: Output<OwnSamples>,
+    samples_wait: bool,
     /// On-screen keys that sound at the moment.
     playing: Keys,
     keyboards: MidiFollower,
@@ -43,6 +45,8 @@ impl Instrument {
             engine: Engine::new(factory_library(), sample_rate, patch),
             own_tables: shared.own_tables().connect(),
             own_tables_wait: true,
+            samples: shared.own_samples().connect(),
+            samples_wait: true,
             matrix: shared.matrix().connect(),
             modulation: Modulation {
                 adjust,
@@ -82,6 +86,11 @@ impl Instrument {
         if self.own_tables_wait {
             let newest = self.own_tables.output_buffer();
             self.own_tables_wait = !self.engine.set_own_tables(newest);
+        }
+        self.samples_wait |= self.samples.update();
+        if self.samples_wait {
+            let newest = self.samples.output_buffer();
+            self.samples_wait = !self.engine.set_own_samples(newest);
         }
         if !interface_open {
             // Forget them for good, or they would sound again when the window reopens.

@@ -39,7 +39,11 @@ impl Sample {
         let spectra = [0, 1].map(|side| {
             let mut input = vec![0.0; padded];
             for (to, from) in input.iter_mut().zip(&sound[..len]) {
-                *to = if from[side].is_finite() { from[side] } else { 0.0 };
+                *to = if from[side].is_finite() {
+                    from[side]
+                } else {
+                    0.0
+                };
             }
             let mut bins = forward.make_output_vec();
             forward
@@ -118,9 +122,15 @@ impl Sample {
 /// lower ones.
 const CURVE: [[f32; 6]; 5] = [
     [-0.000058, 0.000272, 0.999467, 0.000544, -0.000290, 0.000066],
-    [0.090347, -0.607351, -0.230713, 0.988198, -0.295242, 0.058731],
-    [-0.075717, 0.797498, -1.471184, 0.865622, -0.135456, 0.018383],
-    [-0.060377, -0.070432, 0.627012, -0.930858, 0.551537, -0.123111],
+    [
+        0.090347, -0.607351, -0.230713, 0.988198, -0.295242, 0.058731,
+    ],
+    [
+        -0.075717, 0.797498, -1.471184, 0.865622, -0.135456, 0.018383,
+    ],
+    [
+        -0.060377, -0.070432, 0.627012, -0.930858, 0.551537, -0.123111,
+    ],
     [0.045872, -0.120276, 0.075961, 0.075961, -0.120276, 0.045872],
 ];
 
@@ -172,7 +182,10 @@ mod tests {
             let place = f64::from(i) * 1.013;
             let wanted = (place as f32 * 0.05 * std::f32::consts::TAU).sin();
             let [l, r] = level.read(place);
-            assert!((l - wanted).abs() < 2.0e-3 && (l + r).abs() < 1.0e-6, "{place}");
+            assert!(
+                (l - wanted).abs() < 2.0e-3 && (l + r).abs() < 1.0e-6,
+                "{place}"
+            );
         }
         for outside in [-1.0e12, -10.0, 1.0e6, f64::INFINITY, f64::NAN] {
             assert_eq!(level.read(outside), [0.0; 2]);
@@ -184,7 +197,9 @@ mod tests {
         let sample = Sample::new(&tone(0.4, 20_000), 48_000.0);
         let peak = |speed| {
             let level = sample.level(speed);
-            (0..5_000).fold(0.0_f32, |p, i| p.max(level.read(f64::from(i) * 1.7 + 2_000.0)[0]))
+            (0..5_000).fold(0.0_f32, |p, i| {
+                p.max(level.read(f64::from(i) * 1.7 + 2_000.0)[0])
+            })
         };
         assert!(peak(1.0) > 0.9);
         assert!(peak(2.5) > 0.9, "0.4 x 2.5 = 1 is removed later");
@@ -193,7 +208,11 @@ mod tests {
 
     #[test]
     fn odd_recordings_are_harmless() {
-        for sound in [vec![], vec![[f32::NAN, f32::INFINITY]; 3], vec![[1.0; 2]; 1]] {
+        for sound in [
+            vec![],
+            vec![[f32::NAN, f32::INFINITY]; 3],
+            vec![[1.0; 2]; 1],
+        ] {
             let sample = Sample::new(&sound, f32::NAN);
             assert!(sample.level(1.0e9).read(0.0)[0].is_finite());
             assert_eq!(sample.len(), sound.len());

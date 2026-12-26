@@ -5,9 +5,10 @@ use std::sync::LazyLock;
 
 use soundify_dsp::{
     effect_order, ArpSettings, EffectSettings, EnvelopeSettings, FilterSettings, LfoMode, LfoRate,
-    Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SubSettings, WarpMode, ARP_MODES,
-    ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES,
-    LFO_COUNT, MACRO_COUNT, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
+    Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SampleSettings, SubSettings,
+    WarpMode, ARP_MODES, ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_COUNT,
+    FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LOOP_MODES, MACRO_COUNT, MAX_UNISON, NOISE_KINDS,
+    OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::choices::{
@@ -65,6 +66,19 @@ pub enum OscParam {
     MoreWarps,
     Warp2,
     Warp2Amount,
+    /// Wavetable, recording or grains.
+    Kind,
+    /// Key at which the recording sounds as it is.
+    Root,
+    Start,
+    End,
+    LoopMode,
+    LoopStart,
+    GrainSize,
+    GrainRate,
+    Spray,
+    Scan,
+    Scatter,
 }
 
 const OSC_PARAMS: [OscParam; 15] = [
@@ -93,6 +107,21 @@ const LATER_OSC_PARAMS: [OscParam; 4] = [
     OscParam::Warp2Amount,
 ];
 
+/// Playing recordings came last.
+const SAMPLE_PARAMS: [OscParam; 11] = [
+    OscParam::Kind,
+    OscParam::Root,
+    OscParam::Start,
+    OscParam::End,
+    OscParam::LoopMode,
+    OscParam::LoopStart,
+    OscParam::GrainSize,
+    OscParam::GrainRate,
+    OscParam::Spray,
+    OscParam::Scan,
+    OscParam::Scatter,
+];
+
 /// Oscillators A and B. C came later and stands further down.
 const AFTER_OSCILLATORS: usize = 2 * OSC_PARAMS.len();
 
@@ -105,6 +134,7 @@ const AFTER_ARP: usize = AFTER_FILTER_2 + ARP_KNOBS + 2 * ARP_STEPS;
 /// Later parameters of all oscillators, and of both filters.
 const AFTER_LATER_OSC: usize = AFTER_ARP + OSCILLATOR_COUNT * LATER_OSC_PARAMS.len();
 const AFTER_MORE_FILTERS: usize = AFTER_LATER_OSC + FILTER_COUNT;
+const AFTER_SAMPLES: usize = AFTER_MORE_FILTERS + OSCILLATOR_COUNT * SAMPLE_PARAMS.len();
 const ARP_KNOBS: usize = 8;
 const FILTER_1: usize = AFTER_SOURCES + 6;
 const FILTER_2: usize = AFTER_OSC_C + 1;
@@ -499,6 +529,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
     let linear = |min, max| Curve::Linear { min, max };
     let is_a = oscillator == Oscillator::A;
     let unison = MAX_UNISON as i32;
+    let (amount, percent) = (linear(0.0, 1.0), Format::Percent);
     // The start sound: a saw-like unison from A alone.
     let (key, name, label, curve, format, default) = match param {
         OscParam::Enabled => {
@@ -636,6 +667,64 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
             Format::Percent,
             0.0,
         ),
+        OscParam::Kind => {
+            let names = Format::Choice(&OSCILLATOR_KINDS);
+            ("kind", "Kind", "KIND", steps(0, 15), names, 0.0)
+        }
+        OscParam::Root => ("root", "Root Key", "ROOT", steps(0, 127), Format::Key, 60.0),
+        OscParam::Start => ("start", "Start", "START", amount, percent, 0.0),
+        OscParam::End => ("end", "End", "END", amount, percent, 1.0),
+        OscParam::LoopMode => {
+            let names = Format::Choice(&LOOP_MODES);
+            ("loop_mode", "Loop Mode", "LOOP", steps(0, 15), names, 0.0)
+        }
+        OscParam::LoopStart => ("loop_start", "Loop Start", "LOOP", amount, percent, 0.0),
+        OscParam::GrainSize => {
+            let (min, max) = (0.005, 1.0);
+            let curve = Curve::Exponential { min, max };
+            (
+                "grain_size",
+                "Grain Size",
+                "SIZE",
+                curve,
+                Format::Seconds,
+                0.08,
+            )
+        }
+        OscParam::GrainRate => {
+            let (min, max) = (1.0, 200.0);
+            let curve = Curve::Exponential { min, max };
+            (
+                "grain_rate",
+                "Grain Rate",
+                "RATE",
+                curve,
+                Format::Hertz,
+                25.0,
+            )
+        }
+        OscParam::Spray => {
+            let curve = Curve::Power {
+                max: 1.0,
+                exponent: 2.0,
+            };
+            ("spray", "Spray", "SPRAY", curve, percent, 0.02)
+        }
+        OscParam::Scan => ("scan", "Scan", "SCAN", linear(-2.0, 2.0), percent, 0.0),
+        OscParam::Scatter => {
+            let curve = Curve::Power {
+                max: 2_400.0,
+                exponent: 3.0,
+            };
+            (
+                "scatter",
+                "Pitch Scatter",
+                "SCATTER",
+                curve,
+                Format::Cents,
+                0.0,
+            )
+        }
         OscParam::Level => ("level", "Level", "LEVEL", LEVEL, Format::Decibels, 0.75),
     };
     let (key_prefix, name_prefix, group) = match oscillator {
@@ -656,7 +745,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_MORE_FILTERS;
+    pub const COUNT: usize = AFTER_SAMPLES;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -745,6 +834,12 @@ impl ParamId {
         if let Some(place) = self.0.checked_sub(AFTER_ARP) {
             let which = place / LATER_OSC_PARAMS.len();
             let param = LATER_OSC_PARAMS[place % LATER_OSC_PARAMS.len()];
+            if which < OSCILLATOR_COUNT {
+                return Some((which, param));
+            }
+            let place = self.0.checked_sub(AFTER_MORE_FILTERS)?;
+            let which = place / SAMPLE_PARAMS.len();
+            let param = SAMPLE_PARAMS[place % SAMPLE_PARAMS.len()];
             return (which < OSCILLATOR_COUNT).then_some((which, param));
         }
         let place = match self.0 {
@@ -758,6 +853,11 @@ impl ParamId {
     /// A parameter of an oscillator.
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
         let (place, count) = (param as usize, OSC_PARAMS.len());
+        let later = count + LATER_OSC_PARAMS.len();
+        if place >= later {
+            let first = AFTER_MORE_FILTERS + oscillator as usize * SAMPLE_PARAMS.len();
+            return Self(first + place - later);
+        }
         if place >= count {
             let first = AFTER_ARP + oscillator as usize * LATER_OSC_PARAMS.len();
             return Self(first + place - count);
@@ -1083,6 +1183,14 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
                 OscParam::Width => osc.width = value,
                 OscParam::Pan => osc.pan = value,
                 OscParam::Level => osc.level = value,
+                OscParam::Start => osc.sample.start = value,
+                OscParam::End => osc.sample.end = value,
+                OscParam::LoopStart => osc.sample.loop_start = value,
+                OscParam::GrainSize => osc.sample.grain_seconds = value,
+                OscParam::GrainRate => osc.sample.grain_rate = value,
+                OscParam::Spray => osc.sample.spray = value,
+                OscParam::Scan => osc.sample.scan = value,
+                OscParam::Scatter => osc.sample.scatter = 0.01 * value,
                 OscParam::Enabled
                 | OscParam::Table
                 | OscParam::OwnTable
@@ -1090,7 +1198,10 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
                 | OscParam::MoreTables
                 | OscParam::MoreWarps
                 | OscParam::Warp2
-                | OscParam::Unison => {}
+                | OscParam::Unison
+                | OscParam::Kind
+                | OscParam::Root
+                | OscParam::LoopMode => {}
             }
         }
     }
@@ -1121,6 +1232,20 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             width: value(OscParam::Width),
             pan: value(OscParam::Pan),
             level: value(OscParam::Level),
+            // Places kept for later kinds and modes do the same as the last one.
+            kind: (value(OscParam::Kind) as usize).min(OSCILLATOR_KINDS.len() - 1),
+            sample: SampleSettings {
+                root: value(OscParam::Root),
+                start: value(OscParam::Start),
+                end: value(OscParam::End),
+                loop_mode: (value(OscParam::LoopMode) as usize).min(LOOP_MODES.len() - 1),
+                loop_start: value(OscParam::LoopStart),
+                grain_seconds: value(OscParam::GrainSize),
+                grain_rate: value(OscParam::GrainRate),
+                spray: value(OscParam::Spray),
+                scan: value(OscParam::Scan),
+                scatter: 0.01 * value(OscParam::Scatter),
+            },
         }
     };
     let mut effects = EffectSettings::default();
@@ -1229,6 +1354,8 @@ mod tests {
                 (OscParam::MoreWarps, "more_warps"),
                 (OscParam::Warp2, "warp_2"),
                 (OscParam::Warp2Amount, "warp_2_amount"),
+                (OscParam::Kind, "kind"),
+                (OscParam::Scatter, "scatter"),
             ] {
                 assert_eq!(key(ParamId::osc(o, param)), format!("osc_{letter}_{name}"));
             }

@@ -383,7 +383,8 @@ impl Filter {
         }
         let octaves = (pitch * block.sample_rate / CENTRE_HZ).max(1.0e-6).log2();
         let hz = block.cutoff * (octaves * block.key_tracking).exp2();
-        if self.family != block.family {
+        let changed = self.family != block.family;
+        if changed {
             // Nothing is heard right now.
             self.family = block.family;
             self.forget();
@@ -394,6 +395,15 @@ impl Filter {
         self.interpolator.run(halfband, wet, len, &mut sound);
         let per_sample = 1.0 / (2 * len).max(1) as f32;
         drive(&mut sound, block.drive, 2 * len);
+        if changed {
+            // A comb would repeat a sudden start.
+            for side in &mut sound {
+                for (i, s) in side.iter_mut().enumerate().take(2 * len) {
+                    let t = i as f32 * per_sample;
+                    *s *= t * t * (3.0 - 2.0 * t);
+                }
+            }
+        }
         if self.family == Family::Stages {
             self.run_stages(block, [from_hz, hz], &mut sound, len);
         } else {

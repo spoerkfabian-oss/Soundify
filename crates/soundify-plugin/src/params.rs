@@ -85,6 +85,13 @@ const OWN_TABLES: [&str; OSCILLATOR_COUNT] = [
     "osc_c_own_table_data",
 ];
 
+/// The same for the recordings.
+const SAMPLES: [&str; OSCILLATOR_COUNT] = [
+    "osc_a_sample_data",
+    "osc_b_sample_data",
+    "osc_c_sample_data",
+];
+
 /// Name of the modulation matrix in DAW projects. Never change it.
 const MATRIX: &str = "modulation_data";
 
@@ -129,10 +136,15 @@ unsafe impl Params for SynthParams {
 
     fn serialize_fields(&self) -> BTreeMap<String, String> {
         let own = self.shared.own_tables();
+        let samples = self.shared.own_samples();
         let matrix = self.shared.matrix().save();
+        let recordings = (0..OSCILLATOR_COUNT)
+            .zip(SAMPLES)
+            .filter_map(|(which, key)| Some((key.to_owned(), samples.save(which)?)));
         (0..OSCILLATOR_COUNT)
             .zip(OWN_TABLES)
             .filter_map(|(which, key)| Some((key.to_owned(), own.save(which)?)))
+            .chain(recordings)
             .chain(matrix.map(|text| (MATRIX.to_owned(), text)))
             .collect()
     }
@@ -142,6 +154,12 @@ unsafe impl Params for SynthParams {
             // Also without one: the table of the sound before must not stay.
             let text = saved.get(key).map(String::as_str);
             if let Err(e) = self.shared.own_tables().load(which, text) {
+                nih_error!("{key}: {e}");
+            }
+        }
+        for (which, key) in SAMPLES.into_iter().enumerate() {
+            let text = saved.get(key).map(String::as_str);
+            if let Err(e) = self.shared.own_samples().load(which, text) {
                 nih_error!("{key}: {e}");
             }
         }
@@ -205,7 +223,7 @@ impl ParamAccess for HostParams<'_> {
 mod tests {
     use super::*;
     use soundify_dsp::ModSource;
-    use soundify_model::{patch, OwnTable};
+    use soundify_model::{patch, OwnSample, OwnTable};
 
     #[test]
     fn the_daw_starts_with_the_same_sound_as_the_app() {
@@ -245,10 +263,15 @@ mod tests {
             .assign(ModSource::Lfo(0), ParamId::FILTER_CUTOFF);
         let project = saved.serialize_fields();
         assert_eq!(project.len(), 2);
+        let sample = Arc::new(OwnSample::new("Voice", 44_100, vec![[0.5, -0.5]; 9]));
+        shared.own_samples().set(2, Some(sample));
+        let project = saved.serialize_fields();
+        assert_eq!(project.len(), 3);
 
         let (loaded, shared) = new();
         loaded.deserialize_fields(&project);
         assert_eq!(shared.own_tables().get(1).unwrap().name(), "Mine");
+        assert_eq!(shared.own_samples().get(2).unwrap().name(), "Voice");
         assert_eq!(shared.matrix().assignments().len(), 1);
         assert_eq!(loaded.serialize_fields(), project);
         // A project without own tables, and a damaged one.
@@ -257,6 +280,7 @@ mod tests {
             loaded.deserialize_fields(&project);
             loaded.deserialize_fields(&other);
             assert!(shared.own_tables().get(1).is_none());
+            assert!(shared.own_samples().get(2).is_none());
             assert!(shared.matrix().assignments().is_empty());
         }
     }

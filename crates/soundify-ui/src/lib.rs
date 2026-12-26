@@ -16,6 +16,7 @@ mod matrix_panel;
 mod meter;
 mod mixer;
 mod number;
+mod sample_panel;
 mod sources;
 mod table_editor;
 pub mod theme;

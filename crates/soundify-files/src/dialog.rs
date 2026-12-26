@@ -3,7 +3,7 @@
 
 use std::thread::JoinHandle;
 
-use crate::wav::{read, write, WavError, WavSound};
+use crate::wav::{read, read_recording, write, WavError, WavRecording, WavSound};
 
 /// A result that arrives later.
 #[derive(Debug)]
@@ -31,6 +31,18 @@ pub fn choose_and_read() -> Pending<Result<WavSound, WavError>> {
     Pending::start(|| {
         let path = dialog("Import a WAV file").pick_file()?;
         Some(read(&path))
+    })
+}
+
+/// Lets the user choose a WAV file and reads up to `seconds` of it. `prepare` runs behind the
+/// interface too.
+pub fn choose_recording<T: Send + 'static>(
+    seconds: f32,
+    prepare: impl FnOnce(WavRecording) -> T + Send + 'static,
+) -> Pending<Result<T, WavError>> {
+    Pending::start(move || {
+        let path = dialog("Choose a recording (WAV)").pick_file()?;
+        Some(read_recording(&path, seconds).map(prepare))
     })
 }
 

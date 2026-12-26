@@ -112,9 +112,12 @@ impl Engine {
         if !self.arpeggiator.set(settings) {
             return;
         }
-        before.key_notes().for_each(|(n, _)| self.release(n));
-        before.sounding().for_each(|n| self.release(n));
-        if !settings.enabled {
+        if settings.enabled {
+            // Everything, not only what the arpeggiator knows: from now on no key reaches the
+            // voices, so nothing else would end them.
+            self.voices.iter_mut().for_each(Voice::release);
+        } else {
+            before.sounding().for_each(|n| self.release(n));
             let keys = self.arpeggiator.clone();
             keys.key_notes().for_each(|(n, v)| self.start_note(n, v));
         }

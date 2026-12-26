@@ -1206,3 +1206,72 @@ fn the_arpeggiator_takes_and_gives_back_the_keys() {
         assert_eq!(e.active_voices(), 0);
     }
 }
+
+fn arp(enabled: bool, beats: f32) -> ArpSettings {
+    ArpSettings {
+        enabled,
+        beats,
+        ..ArpSettings::default()
+    }
+}
+
+#[test]
+fn nothing_hangs_when_the_arpeggiator_takes_over_many_keys() {
+    for pedal in [false, true] {
+        let mut e = engine(smooth_patch());
+        let off = ArpSettings {
+            hold: true,
+            ..arp(false, 0.25)
+        };
+        e.set_arpeggiator(off);
+        e.set_sustain(pedal);
+        e.note_on(36, 1.0);
+        for note in 60..76 {
+            e.note_on(note, 0.5);
+            e.note_off(note);
+        }
+        render(&mut e, 480);
+        e.set_arpeggiator(ArpSettings {
+            enabled: true,
+            ..off
+        });
+        e.note_off(36);
+        e.set_sustain(false);
+        e.set_arpeggiator(arp(true, 0.25));
+        render(&mut e, 96_000);
+        assert_eq!(e.active_voices(), 0, "pedal {pedal}");
+    }
+}
+
+#[test]
+fn the_arpeggiator_plays_every_time_round_a_short_loop() {
+    let mut e = engine(smooth_patch());
+    e.set_arpeggiator(arp(true, 1.0));
+    e.note_on(60, 1.0);
+    // One beat at 120 BPM, again and again.
+    for round in 0..4 {
+        let mut loudest = 0.0_f32;
+        for block in 0..50 {
+            e.set_transport(Transport {
+                tempo: 120.0,
+                beat: Some(f64::from(block) / 50.0),
+            });
+            loudest = loudest.max(peak(&render(&mut e, 480).0));
+        }
+        assert!(loudest > 0.05, "round {round}: {loudest}");
+    }
+}
+
+#[test]
+fn changing_to_a_comb_does_not_repeat_an_edge() {
+    let mut p = filtered("Low 12", 800.0, 0.7);
+    p.oscillators[0].position = 0.0;
+    let mut e = engine(p);
+    e.note_on(40, 1.0);
+    render(&mut e, 9_600);
+    p.filters[0].kind = FILTER_TYPES.iter().position(|t| *t == "Comb").unwrap();
+    e.set_patch(p);
+    let change = largest_step(&render(&mut e, 4_800).0);
+    let steady = largest_step(&render(&mut e, 4_800).0);
+    assert!(change < 2.0 * steady, "{change} instead of {steady}");
+}

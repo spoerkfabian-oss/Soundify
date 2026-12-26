@@ -92,9 +92,13 @@ impl Control {
             .collect();
         let tables = self.shared.own_tables();
         let names = Oscillator::ALL.map(|o| tables.get(o as usize).map(|t| t.name().to_owned()));
+        let samples = self.shared.own_samples();
+        let recordings =
+            Oscillator::ALL.map(|o| samples.get(o as usize).map(|s| s.name().to_owned()));
         let mut answer = json!({
             "params": params,
             "table_names": names,
+            "sample_names": recordings,
             "voices": self.shared.voices(),
             "matrix": self.shared.matrix().save(),
             "tempo": self.shared.tempo(),

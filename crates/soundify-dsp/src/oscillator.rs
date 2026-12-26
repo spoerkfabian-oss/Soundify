@@ -382,7 +382,15 @@ impl Oscillator {
                 let mut sound = [[0.0; DOUBLE_BLOCK]; 2];
                 let (sampler, s, double) = (&mut self.sampler, &block.sample, 2 * len);
                 if matches!(wave, Wave::Grains(_)) {
-                    sampler.cloud(sample, s, &voices, note, waves.sample_rate, double, &mut sound);
+                    sampler.cloud(
+                        sample,
+                        s,
+                        &voices,
+                        note,
+                        waves.sample_rate,
+                        double,
+                        &mut sound,
+                    );
                 } else {
                     sampler.play(sample, s, &voices, note, double, &mut sound);
                 }

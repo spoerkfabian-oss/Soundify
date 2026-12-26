@@ -80,6 +80,10 @@ pub struct Arpeggiator {
     position: f64,
     /// `position` follows a song.
     in_song: bool,
+    /// Where the song should be now, in quarter notes.
+    expected_beat: f64,
+    /// The song went back, so even the same step has to be played again.
+    jumped: bool,
     running: bool,
     /// The first step has to be played without waiting for its start.
     due: bool,
@@ -131,9 +135,11 @@ impl Arpeggiator {
     /// Follows a song at `beat` quarter notes, or runs by itself.
     pub fn follow(&mut self, beat: Option<f64>) {
         let beat = beat.filter(|b| b.is_finite());
-        self.in_song = beat.is_some();
+        let went_on = std::mem::replace(&mut self.in_song, beat.is_some());
         if let Some(beat) = beat {
-            let steps = beat / f64::from(self.settings.beats.max(1.0e-3));
+            let step = f64::from(self.settings.beats.max(1.0e-3));
+            let steps = beat / step;
+            self.jumped |= went_on && beat < self.expected_beat - JITTER * step;
             self.position = steps.clamp(-1.0e12, 1.0e12);
         }
     }
@@ -146,7 +152,9 @@ impl Arpeggiator {
         }
         self.forget(|k| k.note == note);
         if self.count == MAX_KEYS {
-            self.keys.rotate_left(1);
+            // Rather one without a finger on it.
+            let goes = self.keys().iter().position(|k| !k.down).unwrap_or(0);
+            self.keys[goes..].rotate_left(1);
             self.count -= 1;
         }
         self.keys[self.count] = Key {
@@ -166,7 +174,8 @@ impl Arpeggiator {
         for key in self.keys[..count].iter_mut().filter(|k| k.note == note) {
             key.down = false;
         }
-        if !self.settings.hold && !self.pedal {
+        let held = self.settings.hold && self.is_on();
+        if !held && !self.pedal {
             self.forget_released();
         }
     }
@@ -223,6 +232,7 @@ impl Arpeggiator {
 
     fn start(&mut self) {
         self.running = true;
+        self.jumped = false;
         (self.pattern, self.notes) = (0, 0);
         self.last = usize::MAX;
         if !self.in_song {
@@ -267,8 +277,9 @@ impl Arpeggiator {
         let mut len = available;
         if self.running {
             let now = self.step_at(self.position);
+            let jumped = std::mem::take(&mut self.jumped);
             let back = now == self.step - 1 && self.start_of(self.step) - self.position < JITTER;
-            if self.due || now != self.step && !back {
+            if self.due || jumped || now != self.step && !back {
                 self.step = now;
                 self.silence(&mut out);
                 let next = self.start_of(now + 1);
@@ -294,6 +305,7 @@ impl Arpeggiator {
             len = (samples.max(1.0) as usize).min(available);
         }
         self.position += per_sample * len as f64;
+        self.expected_beat = self.position * f64::from(self.settings.beats.max(1.0e-3));
         len
     }
 

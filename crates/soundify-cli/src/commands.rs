@@ -471,7 +471,7 @@ fn has_right_unit(format: Format, text: &str) -> bool {
         Format::Hertz => &["", "hz", "khz"],
         Format::Ratio => &["", ": 1", ":1"],
         Format::Count => &[""],
-        Format::Switch | Format::Choice(_) => return true,
+        Format::Switch | Format::Key | Format::Choice(_) => return true,
     };
     allowed.contains(&unit.as_str())
 }
