@@ -178,8 +178,7 @@ impl Sampler {
         out: &mut [[f32; DOUBLE_BLOCK]; 2],
     ) {
         let s = &block.settings;
-        let total = sample.len() as f64;
-        let mut bounds = bounds(s, total, sample.rate());
+        let mut bounds = bounds(s, sample);
         if std::mem::take(&mut self.fresh) {
             self.loop_mode = s.loop_mode;
             self.begin = bounds.start;
@@ -329,16 +328,25 @@ struct Bounds {
     cut: f64,
 }
 
-fn bounds(s: &SampleSettings, total: f64, rate: f32) -> Bounds {
+fn bounds(s: &SampleSettings, sample: &Sample) -> Bounds {
+    let (total, rate) = (sample.len() as f64, sample.rate());
     let place = |part: f32| f64::from(part.clamp(0.0, 1.0)) * total;
     let end = place(s.end).max(SHORTEST_LOOP);
     let loop_start = place(s.loop_start).min(end - SHORTEST_LOOP);
     let samples = |seconds: f32| f64::from(seconds * rate);
+    let whole = loop_start <= 0.0 && end >= total;
+    let blend = if whole && sample.is_seamless() {
+        0.0
+    } else {
+        samples(BLEND_SECONDS).min(0.5 * (end - loop_start))
+    };
+    // The blend needs the sound in front of the loop.
+    let loop_start = loop_start.max(blend);
     Bounds {
         start: place(s.start).min(end - SHORTEST_LOOP),
         end,
         loop_start,
-        blend: samples(BLEND_SECONDS).min(0.5 * (end - loop_start)),
+        blend,
         cut: samples(CUT_SECONDS),
     }
 }

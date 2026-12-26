@@ -296,3 +296,29 @@ fn without_a_recording_there_is_silence_and_nonsense_does_no_harm() {
         }
     }
 }
+
+/// A tone that begins at its peak, `cycles` long.
+fn from_the_peak(cycles: f32) -> Arc<Sample> {
+    let sound: Vec<[f32; 2]> = (0..(cycles * 480.0) as usize)
+        .map(|i| [(i as f32 / 480.0 * std::f32::consts::TAU).cos(); 2])
+        .collect();
+    Arc::new(Sample::new(&sound, RATE))
+}
+
+#[test]
+fn a_loop_over_the_whole_recording_does_not_click() {
+    // One made for loops, and one that stops anywhere.
+    for (cycles, limit) in [(30.0, 0.015), (30.5, 0.03)] {
+        let sample = from_the_peak(cycles);
+        let (mut e, _) = engine(&sample, SAMPLE, |p| p.oscillators[0].sample.loop_mode = 1);
+        e.note_on(60, 1.0);
+        let sound = &render(&mut e, 2.0)[960..];
+        let step = largest_step(sound) / peak(sound);
+        assert!(step < limit, "{cycles} cycles: {step}");
+        if cycles == 30.0 {
+            for cycle in sound.chunks_exact(480) {
+                assert!(peak(cycle) > 0.98 * peak(sound), "it dips");
+            }
+        }
+    }
+}

@@ -69,6 +69,8 @@
 | 2026-12-26 | Recordings are saved inside the DAW project in 16 bit, at most 30 seconds | as the owner decided for own wavetables; longer ones would make projects and memory large |
 | 2026-12-26 | A recording begins again when its key is repeated, a wavetable goes on | otherwise a recording that has ended would stay silent |
 | 2026-12-26 | Kind and loop mode have room for 16 names | names can be added without changing a released range |
+| 2026-12-26 | The wavetable display is the largest part of an oscillator; detune, blend, width and pan became number fields | owner: an oscillator view like Serum's; the colours and drawing are our own |
+| 2026-12-26 | A loop over a whole recording whose ends fit joins without a blend; otherwise it goes back to 10 ms at the earliest | a blend needs the sound in front of the loop |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.

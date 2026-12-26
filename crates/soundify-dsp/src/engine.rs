@@ -150,19 +150,27 @@ impl Engine {
     /// try again after the next samples. Tables may be let go here, so the caller must see to
     /// it that somebody outside the audio thread holds them too.
     pub fn set_own_tables(&mut self, own: &OwnWavetables) -> bool {
-        if !self.tables_settled {
-            return false;
-        }
-        self.tables_settled = !self.tables.set_own(own);
-        true
+        self.set_own_sounds(Some(own), None)
     }
 
     /// The same for the recordings of all oscillators.
     pub fn set_own_samples(&mut self, own: &OwnSamples) -> bool {
+        self.set_own_sounds(None, Some(own))
+    }
+
+    /// Exchanges both at once, as far as given. The rules are those of
+    /// [`Engine::set_own_tables`].
+    pub fn set_own_sounds(
+        &mut self,
+        tables: Option<&OwnWavetables>,
+        samples: Option<&OwnSamples>,
+    ) -> bool {
         if !self.tables_settled {
             return false;
         }
-        self.tables_settled = !self.tables.set_samples(own);
+        let tables = tables.is_some_and(|t| self.tables.set_own(t));
+        let samples = samples.is_some_and(|s| self.tables.set_samples(s));
+        self.tables_settled = !tables && !samples;
         true
     }
 

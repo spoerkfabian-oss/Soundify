@@ -31,6 +31,14 @@ pub fn number(ui: &mut Ui, sound: &Sound, id: ParamId, width: f32, accent: Color
     let text = text.split(' ').next().unwrap_or_default();
     let right = rect.right_center() - vec2(5.0, 0.0);
     let font = theme::small_font();
+    let width = |text: &str| {
+        let text = painter.layout_no_wrap(text.to_owned(), font.clone(), theme::TEXT);
+        text.size().x
+    };
+    // Without decimals rather than cut off; the hint shows them.
+    let whole = text.split('.').next().unwrap_or_default();
+    let fits = width(text) <= right.x - name.right() - 2.0;
+    let text = if fits { text } else { whole };
     let clip = Rect::from_min_max(pos2(name.right() + 2.0, rect.top()), rect.max);
     let painter = painter.with_clip_rect(clip);
     painter.text(right, Align2::RIGHT_CENTER, text, font, theme::TEXT);

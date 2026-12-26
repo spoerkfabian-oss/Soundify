@@ -83,6 +83,12 @@ impl SamplePanel {
         if self.reading.is_some() {
             ui.ctx().request_repaint();
         }
+        // Also if the picture went away under the mouse: the DAW waits for the end.
+        if !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+            if let Some(id) = self.dragged.take() {
+                params.end(id);
+            }
+        }
     }
 
     /// Menu with the name of the recording.
@@ -183,6 +189,15 @@ impl SamplePanel {
             let place = pos2(x + side, rect.top() + row);
             painter.text(place, align, *name, theme::small_font(), color);
         }
+        if let Some(problem) = &self.problem {
+            let font = theme::small_font();
+            let width = area.width();
+            let galley = painter.layout(problem.clone(), font, theme::WARNING, width);
+            let place = area.left_bottom() - vec2(0.0, galley.size().y);
+            let behind = Rect::from_min_size(place, galley.size());
+            painter.rect_filled(behind, 2.0, theme::WELL);
+            painter.galley(place, galley, theme::WARNING);
+        }
         self.drag(&response, params, &places, area);
         response.on_hover_ui(|ui| {
             ui.label(RichText::new(sample.name()).strong());
@@ -226,7 +241,8 @@ impl SamplePanel {
                 params.begin(id);
             }
         }
-        if let (Some(id), Some(mouse)) = (self.dragged, response.interact_pointer_pos()) {
+        let mouse = response.interact_pointer_pos();
+        if let (Some(id), Some(mouse), true) = (self.dragged, mouse, response.dragged()) {
             let part = (mouse.x - area.left()) / area.width().max(1.0);
             params.set(id, part.clamp(0.0, 1.0));
         }

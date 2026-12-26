@@ -34,7 +34,7 @@ pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
 const FILTER_WIDTH: f32 = 252.0;
 /// Height of what the tabs exchange.
 const TAB_HEIGHT: f32 = 338.0;
-const WAVE_HEIGHT: f32 = 70.0;
+const WAVE_HEIGHT: f32 = 122.0;
 const MENU_HEIGHT: f32 = 20.0;
 const CURVE_HEIGHT: f32 = 126.0;
 const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
@@ -42,12 +42,20 @@ const ENVELOPES_WIDTH: f32 = 396.0;
 const LFO_HEIGHT: f32 = 70.0;
 const METER: Vec2 = vec2(110.0, 10.0);
 const KEYBOARD_HEIGHT: f32 = 72.0;
-/// Settings with small numbers, in a row of their own.
-const NUMBERS: [OscParam; 4] = [
-    OscParam::Octave,
-    OscParam::Semitones,
-    OscParam::Fine,
-    OscParam::Unison,
+/// Settings as numbers: the pitch, and below it unison.
+const NUMBERS: [[OscParam; 4]; 2] = [
+    [
+        OscParam::Octave,
+        OscParam::Semitones,
+        OscParam::Fine,
+        OscParam::Pan,
+    ],
+    [
+        OscParam::Unison,
+        OscParam::Detune,
+        OscParam::Blend,
+        OscParam::Width,
+    ],
 ];
 const KNOBS: [OscParam; 4] = [
     OscParam::Position,
@@ -66,12 +74,6 @@ const GRAIN_KNOBS: [OscParam; 4] = [
     OscParam::GrainRate,
     OscParam::Spray,
     OscParam::Level,
-];
-const UNISON_KNOBS: [OscParam; 4] = [
-    OscParam::Detune,
-    OscParam::Blend,
-    OscParam::Width,
-    OscParam::Pan,
 ];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
 const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
@@ -440,6 +442,8 @@ fn oscillator(
             switch(ui, params, id(OscParam::Enabled));
             kind_menu(ui, params, id(OscParam::Kind), kind, name, accent);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                ui.spacing_mut().button_padding.x = 3.0;
                 if kind == 0 {
                     editor.choose_table(ui, params, shared, tables.library());
                 } else {
@@ -449,15 +453,17 @@ fn oscillator(
         });
         let size = vec2(ui.available_width(), WAVE_HEIGHT);
         if kind == 0 {
-            wave.show(ui, size, tables, &oscillators, which as usize, accent);
+            wave.show(ui, size, sound, tables, &oscillators, which, accent);
         } else {
             sample.picture(ui, size, params, shared, kind == 2, accent);
         }
-        ui.horizontal(|ui| {
-            for param in NUMBERS {
-                number(ui, sound, id(param), KNOB_WIDTH, accent);
-            }
-        });
+        for row in NUMBERS {
+            ui.horizontal(|ui| {
+                for param in row {
+                    number(ui, sound, id(param), KNOB_WIDTH, accent);
+                }
+            });
+        }
         ui.horizontal(|ui| {
             ui.set_height(MENU_HEIGHT);
             let gap = ui.spacing().item_spacing.x;
@@ -484,18 +490,16 @@ fn oscillator(
                 choice_menu(ui, params, &Choice::warp(which, i), width, hint);
             }
         });
-        let first = match kind {
+        let knobs = match kind {
             0 => KNOBS,
             1 => SAMPLE_KNOBS,
             _ => GRAIN_KNOBS,
         };
-        for row in [first, UNISON_KNOBS] {
-            ui.horizontal(|ui| {
-                for param in row {
-                    knob(ui, sound, id(param), accent);
-                }
-            });
-        }
+        ui.horizontal(|ui| {
+            for param in knobs {
+                knob(ui, sound, id(param), accent);
+            }
+        });
     });
 }
 

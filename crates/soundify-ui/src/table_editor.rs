@@ -148,8 +148,22 @@ impl TableEditor {
                 self.open = true;
             }
         }
+        // The list from here on goes from right to left.
+        let count = library.len().max(1);
+        for (arrow, hint, further) in [
+            ("⏵", "Next wavetable", 1),
+            ("⏴", "Wavetable before", count - 1),
+        ] {
+            let button = egui::Button::new(arrow).min_size(vec2(16.0, 0.0));
+            if ui.add(button).on_hover_text(hint).clicked() {
+                choice.set(params, (built_in + further) % count);
+                if plays_own {
+                    params.change(own_id, 0.0);
+                }
+            }
+        }
         egui::ComboBox::from_id_salt(own_id)
-            .width(150.0)
+            .width(96.0)
             .height(420.0)
             .truncate()
             .selected_text(current)

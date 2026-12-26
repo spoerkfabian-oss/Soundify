@@ -23,10 +23,9 @@ pub struct Instrument {
     own_tables: Output<OwnWavetables>,
     matrix: Output<Assigned>,
     modulation: Modulation,
-    /// The engine does not have the newest own tables yet.
-    own_tables_wait: bool,
     samples: Output<OwnSamples>,
-    samples_wait: bool,
+    /// The engine does not have the newest of both yet.
+    own_sounds_wait: bool,
     /// On-screen keys that sound at the moment.
     playing: Keys,
     keyboards: MidiFollower,
@@ -44,9 +43,8 @@ impl Instrument {
         Self {
             engine: Engine::new(factory_library(), sample_rate, patch),
             own_tables: shared.own_tables().connect(),
-            own_tables_wait: true,
             samples: shared.own_samples().connect(),
-            samples_wait: true,
+            own_sounds_wait: true,
             matrix: shared.matrix().connect(),
             modulation: Modulation {
                 adjust,
@@ -82,15 +80,14 @@ impl Instrument {
             tempo: self.shared.tempo(),
             beat: None,
         }));
-        self.own_tables_wait |= self.own_tables.update();
-        if self.own_tables_wait {
-            let newest = self.own_tables.output_buffer();
-            self.own_tables_wait = !self.engine.set_own_tables(newest);
-        }
-        self.samples_wait |= self.samples.update();
-        if self.samples_wait {
-            let newest = self.samples.output_buffer();
-            self.samples_wait = !self.engine.set_own_samples(newest);
+        self.own_sounds_wait |= self.own_tables.update();
+        self.own_sounds_wait |= self.samples.update();
+        if self.own_sounds_wait {
+            let newest = (
+                self.own_tables.output_buffer(),
+                self.samples.output_buffer(),
+            );
+            self.own_sounds_wait = !self.engine.set_own_sounds(Some(newest.0), Some(newest.1));
         }
         if !interface_open {
             // Forget them for good, or they would sound again when the window reopens.
