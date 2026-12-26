@@ -48,6 +48,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         width: 1.0,
         pan: 0.0,
         level: 0.7,
+        kind: 0,
+        sample: SampleSettings::default(),
     };
     let mut patch = Patch {
         oscillators: [oscillator; 3],
@@ -80,6 +82,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         let cycle = cycle_of(&[(level, 0.0), (0.1, 0.0)], 2048);
         Arc::new(Wavetable::from_cycles_as_loud("", &[cycle]))
     });
+    let recordings = [0.1, 0.4].map(|level| Arc::new(Sample::new(&[[level; 2]; 9_000], 44_100.0)));
     let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
 
     let before = CALLS.with(Cell::get);
@@ -102,6 +105,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[1].own_table = i % 5 != 0;
         let choose = |i: usize| (i % 3 != 2).then(|| own[i % 2].clone());
         engine.set_own_tables(&[choose(i), choose(i / 2), choose(i / 3)]);
+        let choose = |i: usize| (i % 5 != 2).then(|| recordings[i % 2].clone());
+        engine.set_own_samples(&[choose(i / 9), choose(i / 7), choose(i / 11)]);
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
         patch.oscillators[2].enabled = i % 7 != 0;
@@ -109,6 +114,9 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         for (o, oscillator) in patch.oscillators.iter_mut().enumerate() {
             oscillator.warp_2 = WarpMode::from_index((i / 7 + 5 * o) % WARP_MODES.len());
             oscillator.warp_2_amount = (i % 9) as f32 / 8.0;
+            oscillator.kind = (i / 14 + o) % OSCILLATOR_KINDS.len();
+            oscillator.sample.loop_mode = i / 5 % LOOP_MODES.len();
+            oscillator.sample.grain_rate = 10.0 * (i % 20) as f32;
         }
         patch.filters = std::array::from_fn(|f| FilterSettings {
             enabled: (i + 20 * f) % 50 < 35,

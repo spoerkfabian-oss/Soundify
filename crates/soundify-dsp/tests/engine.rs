@@ -26,6 +26,8 @@ fn oscillator() -> OscillatorSettings {
         width: 1.0,
         pan: 0.0,
         level: 1.0,
+        kind: 0,
+        sample: SampleSettings::default(),
     }
 }
 

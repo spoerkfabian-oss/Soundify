@@ -2,6 +2,7 @@
 
 use crate::effects::EffectSettings;
 use crate::envelope::EnvelopeSettings;
+use crate::sampler::SampleSettings;
 use crate::warp::WarpMode;
 
 /// Number of wavetable oscillators (A, B and C).
@@ -47,7 +48,14 @@ pub struct OscillatorSettings {
     pub pan: f32,
     /// Linear gain.
     pub level: f32,
+    /// Place in [`OSCILLATOR_KINDS`].
+    pub kind: usize,
+    /// For playing a recording.
+    pub sample: SampleSettings,
 }
+
+/// What an oscillator can be. The order is part of saved sounds: never reorder.
+pub const OSCILLATOR_KINDS: [&str; 3] = ["Wavetable", "Sample", "Grains"];
 
 impl OscillatorSettings {
     /// A single plain voice in the centre at full level.
@@ -70,6 +78,8 @@ impl OscillatorSettings {
             width: 0.0,
             pan: 0.0,
             level: 1.0,
+            kind: 0,
+            sample: SampleSettings::default(),
         }
     }
 

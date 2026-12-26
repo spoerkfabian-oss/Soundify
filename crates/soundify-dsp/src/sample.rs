@@ -112,6 +112,18 @@ impl Sample {
     }
 }
 
+/// Weights of the six samples around a place, as polynomials of the way between the two in
+/// the middle: one row per power. Calculated for the smallest error with tones up to a
+/// quarter of the rate, which is all a level holds: 58 dB below a tone there, more below
+/// lower ones.
+const CURVE: [[f32; 6]; 5] = [
+    [-0.000058, 0.000272, 0.999467, 0.000544, -0.000290, 0.000066],
+    [0.090347, -0.607351, -0.230713, 0.988198, -0.295242, 0.058731],
+    [-0.075717, 0.797498, -1.471184, 0.865622, -0.135456, 0.018383],
+    [-0.060377, -0.070432, 0.627012, -0.930858, 0.551537, -0.123111],
+    [0.045872, -0.120276, 0.075961, 0.075961, -0.120276, 0.045872],
+];
+
 /// One level, read at places counted in samples of the recording.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LevelView<'a> {
@@ -125,23 +137,21 @@ impl LevelView<'_> {
     #[inline]
     pub fn read(&self, place: f64) -> [f32; 2] {
         let at = place * self.scale + GUARD as f64;
-        if !(1.0..(self.samples.len() as f64 - 2.0)).contains(&at) {
+        if !(2.0..(self.samples.len() as f64 - 3.0)).contains(&at) {
             return [0.0; 2];
         }
         let i = at as usize;
         let t = (at - i as f64) as f32;
-        let Some([a, b, c, d]) = self.samples.get(i - 1..i + 3).and_then(|s| s.first_chunk())
-        else {
+        let Some(near) = self.samples.get(i - 2..i + 4) else {
             return [0.0; 2];
         };
-        // Cubic curve through the two middle points.
-        std::array::from_fn(|side| {
-            let (a, b, c, d) = (a[side], b[side], c[side], d[side]);
-            let slope = 0.5 * (c - a);
-            let slope_end = 0.5 * (d - b);
-            let (e, f) = (b - c, slope + slope_end);
-            self.audible * (((2.0 * e + f) * t - 3.0 * e - f - slope) * t + slope).mul_add(t, b)
-        })
+        let mut out = [0.0; 2];
+        for (tap, sound) in near.iter().enumerate() {
+            let weight = CURVE.iter().rev().fold(0.0, |sum, row| sum * t + row[tap]);
+            out[0] += weight * sound[0];
+            out[1] += weight * sound[1];
+        }
+        out.map(|s| s * self.audible)
     }
 }
 

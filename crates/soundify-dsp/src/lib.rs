@@ -20,6 +20,8 @@ mod noise;
 mod oscillator;
 mod patch;
 mod pitch;
+mod sample;
+mod sampler;
 mod self_test;
 mod smoothing;
 mod tables;
@@ -47,10 +49,12 @@ pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
 pub use patch::{
     FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FILTER_COUNT,
-    FILTER_SOURCES, OSCILLATOR_COUNT, SUB_SHAPES,
+    FILTER_SOURCES, OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES,
 };
+pub use sample::{Sample, MAX_SAMPLE_SECONDS};
+pub use sampler::{SampleSettings, LOOP_MODES};
 pub use self_test::SELF_TEST_SECONDS;
-pub use tables::{OwnWavetables, Tables};
+pub use tables::{OwnSamples, OwnWavetables, Tables};
 pub use warp::{draw_oscillator, WarpMode, WARP_MODES};
 pub use wavetable::{cycle_of, spectrum_of, Spectrum, Wavetable};
 

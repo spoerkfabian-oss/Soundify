@@ -1,10 +1,11 @@
 //! Wavetable oscillator with unison.
 
 use crate::fm::{fm_depth, Fm, FmInput, Ramp};
-use crate::halfband::Halfband;
+use crate::halfband::{Halfband, DOUBLE_BLOCK};
 use crate::patch::{OscillatorSettings, MODULATORS, OSCILLATOR_COUNT};
+use crate::sampler::{SampleBlock, SampleControl, Sampler, Voices};
 use crate::smoothing::Smoother;
-use crate::tables::{TableRef, Tables};
+use crate::tables::{SampleRef, TableRef, Tables};
 use crate::warp::{WarpMode, WarpedCycle};
 use crate::wavetable::{Reader, Wavetable};
 use crate::CONTROL_BLOCK;
@@ -25,6 +26,10 @@ pub enum Wave {
     Table(TableRef),
     /// The reshaped cycle of an oscillator.
     Warped(usize),
+    /// A recording, played through.
+    Sample(SampleRef),
+    /// A recording, cut into grains.
+    Grains(SampleRef),
 }
 
 /// What an oscillator plays. A change of it is faded.
@@ -54,6 +59,12 @@ impl Source {
                 Wave::Table(tables.choose(which, s))
             }
         };
+        let recording = tables.newest_sample(which);
+        match own.kind {
+            0 => {}
+            1 => return Self::plain(Wave::Sample(recording)),
+            _ => return Self::plain(Wave::Grains(recording)),
+        }
         Self {
             wave: wave(which, own),
             modulator: own.is_modulated().then(|| wave(modulator, other)),
@@ -66,8 +77,12 @@ impl Source {
 
     /// Only a built-in table.
     pub fn table(index: usize) -> Self {
+        Self::plain(Wave::Table(TableRef::BuiltIn(index)))
+    }
+
+    fn plain(wave: Wave) -> Self {
         Self {
-            wave: Wave::Table(TableRef::BuiltIn(index)),
+            wave,
             modulator: None,
             warps: [WarpMode::Off; 2],
         }
@@ -83,6 +98,8 @@ pub struct Waves<'a> {
     pub warped: &'a [WarpedCycle; OSCILLATOR_COUNT],
     /// Filter for the double sample rate.
     pub halfband: &'a Halfband,
+    /// Samples per second of the output.
+    pub sample_rate: f32,
 }
 
 impl<'a> Waves<'a> {
@@ -90,6 +107,7 @@ impl<'a> Waves<'a> {
         match wave {
             Wave::Table(table) => self.tables.get(table),
             Wave::Warped(which) => self.warped.get(which).map(WarpedCycle::table),
+            Wave::Sample(_) | Wave::Grains(_) => None,
         }
     }
 }
@@ -111,7 +129,9 @@ pub struct OscillatorBlock {
     ratios: [f32; MAX_UNISON],
     /// Gains per unison voice; zero for voices that are not in use.
     gains: [Gains; MAX_UNISON],
-    single: bool,
+    /// Unison voices in use.
+    count: usize,
+    sample: SampleBlock,
 }
 
 impl OscillatorBlock {
@@ -130,7 +150,7 @@ impl OscillatorBlock {
     fn position_in(&self, wave: Wave) -> Ramp {
         match wave {
             Wave::Table(_) => self.position,
-            Wave::Warped(_) => self.warped_position,
+            _ => self.warped_position,
         }
     }
 }
@@ -150,6 +170,7 @@ pub struct OscillatorControl {
     level: Smoother,
     fm_depths: [Smoother; 2],
     amounts: [Smoother; 2],
+    sample: SampleControl,
     last_position: f32,
     last_fm_depths: [f32; 2],
     last_amounts: [f32; 2],
@@ -200,7 +221,8 @@ impl OscillatorControl {
             ratio: (cents / 1200.0).exp2(),
             ratios: [1.0; MAX_UNISON],
             gains: [[0.0; 2]; MAX_UNISON],
-            single: count == 1,
+            count,
+            sample: self.sample.next_block(&s.sample, coefficient),
         };
         // Unison voices have unrelated phases, so their powers add up, not their levels.
         let power: f32 = (0..count)
@@ -260,6 +282,9 @@ pub struct Oscillator {
     levels: [Option<usize>; MAX_UNISON],
     source: Source,
     fm: Fm,
+    sampler: Sampler,
+    /// The key was pressed again: a recording has to start over.
+    again: bool,
 }
 
 impl Default for Oscillator {
@@ -270,6 +295,8 @@ impl Default for Oscillator {
             levels: [None; MAX_UNISON],
             source: Source::table(0),
             fm: Fm::default(),
+            sampler: Sampler::default(),
+            again: false,
         }
     }
 }
@@ -289,13 +316,21 @@ impl Oscillator {
         for phase in &mut self.phases {
             *phase = random();
         }
-        if let (true, Some(first)) = (block.single, self.phases.first_mut()) {
+        if let (1, Some(first)) = (block.count, self.phases.first_mut()) {
             *first = 0;
         }
         self.gains = block.note_gains(note, velocity);
         self.levels = [None; MAX_UNISON];
         self.source = block.source;
         self.fm.start();
+        self.sampler.start(self.phases[1]);
+        self.again = false;
+    }
+
+    /// Call when a key is pressed while its note still sounds. Waves go on, recordings start
+    /// over.
+    pub fn press_again(&mut self) {
+        self.again = true;
     }
 
     /// Adds `len` samples (at most a control block) to `out`. `other` is the block of the
@@ -313,7 +348,9 @@ impl Oscillator {
     ) {
         // Switching the source would click: fade out in this block, switch, fade in in the
         // next.
-        let switching = self.source != block.source;
+        let recorded = matches!(self.source.wave, Wave::Sample(_) | Wave::Grains(_));
+        let again = std::mem::take(&mut self.again) && recorded;
+        let switching = self.source != block.source || again;
         let targets = if switching {
             [[0.0; 2]; MAX_UNISON]
         } else {
@@ -334,6 +371,28 @@ impl Oscillator {
             })
         };
         let silent = from == targets && targets == [[0.0; 2]; MAX_UNISON];
+        if let (Wave::Sample(sample) | Wave::Grains(sample), false) = (wave, silent) {
+            if let Some(sample) = waves.tables.sample(sample) {
+                let voices = Voices {
+                    ratios: &block.ratios,
+                    from: &from,
+                    to: &targets,
+                    count: block.count,
+                };
+                let mut sound = [[0.0; DOUBLE_BLOCK]; 2];
+                let (sampler, s, double) = (&mut self.sampler, &block.sample, 2 * len);
+                if matches!(wave, Wave::Grains(_)) {
+                    sampler.cloud(sample, s, &voices, note, waves.sample_rate, double, &mut sound);
+                } else {
+                    sampler.play(sample, s, &voices, note, double, &mut sound);
+                }
+                self.fm.add(waves.halfband, &sound, len, out);
+                if switching {
+                    self.switch(block);
+                }
+                return;
+            }
+        }
         let table = waves.get(wave).filter(|_| !silent);
         let position = block.position_in(wave);
         let modulator = modulator.and_then(|m| Some((waves.get(m)?, other.position_in(m))));
@@ -389,10 +448,16 @@ impl Oscillator {
             }
         }
         if switching {
-            self.source = block.source;
-            self.fm.forget_levels();
-            self.levels = [None; MAX_UNISON];
+            self.switch(block);
         }
+    }
+
+    /// Goes on with another source, while nothing is heard.
+    fn switch(&mut self, block: &OscillatorBlock) {
+        self.source = block.source;
+        self.fm.forget_levels();
+        self.levels = [None; MAX_UNISON];
+        self.sampler.start(self.phases[1]);
     }
 }
 
@@ -587,6 +652,7 @@ mod tests {
             tables: &tables,
             warped: &warped,
             halfband: &halfband,
+            sample_rate: 48_000.0,
         };
         let with = |blend| {
             block(OscillatorSettings {

@@ -14,7 +14,7 @@ use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::pitch::PitchControl;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
-use crate::tables::{OwnWavetables, Tables};
+use crate::tables::{OwnSamples, OwnWavetables, Tables};
 use crate::voice::Voice;
 use crate::warp::WarpedCycle;
 use crate::wavetable::Wavetable;
@@ -151,6 +151,15 @@ impl Engine {
             return false;
         }
         self.tables_settled = !self.tables.set_own(own);
+        true
+    }
+
+    /// The same for the recordings of all oscillators.
+    pub fn set_own_samples(&mut self, own: &OwnSamples) -> bool {
+        if !self.tables_settled {
+            return false;
+        }
+        self.tables_settled = !self.tables.set_samples(own);
         true
     }
 
@@ -431,6 +440,7 @@ impl Engine {
             tables: &self.tables,
             warped: &self.warped,
             halfband: &self.halfband,
+            sample_rate: self.sample_rate,
         };
         soundify_profiling::zone!("Voices");
         for (voice, patch) in self.voices.iter_mut().zip(&patches) {

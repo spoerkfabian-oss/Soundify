@@ -80,6 +80,7 @@ impl Voice {
             // The other envelopes stood still in silence.
             self.modulation = NoteModulation::default();
         }
+        self.oscillators.iter_mut().for_each(Oscillator::press_again);
         self.note = note;
         self.velocity = velocity;
         self.sustained = false;

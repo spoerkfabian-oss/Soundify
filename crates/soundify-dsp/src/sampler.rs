@@ -127,6 +127,9 @@ struct Grain {
 pub struct Sampler {
     /// The start of the note was not rendered yet.
     fresh: bool,
+    /// Chosen when the note began, like the place where it began.
+    loop_mode: usize,
+    begin: f64,
     heads: [Head; MAX_UNISON],
     grains: [Grain; MAX_GRAINS],
     /// Part of a grain that is already due.
@@ -176,8 +179,10 @@ impl Sampler {
     ) {
         let s = &block.settings;
         let total = sample.len() as f64;
-        let bounds = bounds(s, total);
+        let mut bounds = bounds(s, total, sample.rate());
         if std::mem::take(&mut self.fresh) {
+            self.loop_mode = s.loop_mode;
+            self.begin = bounds.start;
             for i in 0..MAX_UNISON {
                 let late = if voices.count == 1 {
                     0.0
@@ -197,6 +202,8 @@ impl Sampler {
                 };
             }
         }
+        bounds.start = self.begin;
+        let mode = self.loop_mode;
         let per_sample = 1.0 / len.max(1) as f32;
         for (i, head) in self.heads.iter_mut().enumerate() {
             let (from, to) = (voices.from[i], voices.to[i]);
@@ -207,9 +214,7 @@ impl Sampler {
             let step = f64::from(speed) * 0.5;
             if from == [0.0; 2] && to == [0.0; 2] {
                 // Goes on silently, to be in place when it is needed.
-                for _ in 0..len {
-                    head.advance(step, &bounds, s.loop_mode);
-                }
+                head.advance(step * len as f64, &bounds, mode);
                 continue;
             }
             let level = sample.level(speed);
@@ -217,18 +222,17 @@ impl Sampler {
             let steps = [0, 1].map(|side| (to[side] - from[side]) * per_sample);
             let [left, right] = &mut *out;
             for (l, r) in left.iter_mut().zip(right).take(len) {
-                let [a, b] = head.read(&level, &bounds, s.loop_mode);
+                let [a, b] = head.read(&level, &bounds, mode);
                 *l += a * gain[0];
                 *r += b * gain[1];
                 gain[0] += steps[0];
                 gain[1] += steps[1];
-                head.advance(step, &bounds, s.loop_mode);
+                head.advance(step, &bounds, mode);
             }
         }
     }
 
-    /// Adds `len` samples at the double rate as grains. `seconds` is the length of a sample
-    /// at the double rate.
+    /// Adds `len` samples at the double rate as grains. `sample_rate` is the normal one.
     #[allow(clippy::too_many_arguments)]
     pub fn cloud(
         &mut self,
@@ -236,10 +240,11 @@ impl Sampler {
         block: &SampleBlock,
         voices: &Voices,
         note: f32,
-        seconds: f32,
+        sample_rate: f32,
         len: usize,
         out: &mut [[f32; DOUBLE_BLOCK]; 2],
     ) {
+        let seconds = 0.5 / sample_rate.max(1.0);
         let s = &block.settings;
         self.fresh = false;
         let grain_len = (s.grain_seconds.clamp(0.002, 2.0) / seconds).max(8.0);
@@ -260,10 +265,16 @@ impl Sampler {
             if let Some(free) = self.grains.iter_mut().find(|g| g.len == 0) {
                 let center = f64::from(s.start) * total + self.scanned;
                 let away = f64::from((spray * 2.0 - 1.0) * s.spray) * total;
+                let ratio = ((scatter * 2.0 - 1.0) * s.scatter / 12.0).exp2();
+                let voice = ((voice * count as f32) as usize).min(MAX_UNISON - 1);
+                // It must not run over the end of the recording.
+                let speed = Self::speed(sample, s, note * voices.ratios[voice] * ratio);
+                let last = (total - f64::from(0.5 * speed * grain_len)).max(0.0);
+                let place = (center + away).rem_euclid(total.max(1.0));
                 *free = Grain {
-                    place: (center + away).rem_euclid(total.max(1.0)),
-                    ratio: ((scatter * 2.0 - 1.0) * s.scatter / 12.0).exp2(),
-                    voice: ((voice * count as f32) as usize).min(MAX_UNISON - 1),
+                    place: place.min(last),
+                    ratio,
+                    voice,
                     loudness,
                     age: -(i as i32),
                     len: grain_len as i32,
@@ -280,6 +291,7 @@ impl Sampler {
             let level = sample.level(speed);
             let step = f64::from(speed) * 0.5;
             let part = 1.0 / grain.len as f32;
+            let cut = f64::from(CUT_SECONDS * sample.rate());
             let gain = [0, 1].map(|side| Ramp {
                 from: from[side] * grain.loudness,
                 to: to[side] * grain.loudness,
@@ -289,7 +301,9 @@ impl Sampler {
                 if grain.age >= 0 {
                     let t = grain.age as f32 * part;
                     let bow = (4.0 * t * (1.0 - t)).max(0.0);
-                    let window = bow * bow;
+                    // A grain can be longer than the recording, or rise in pitch.
+                    let edge = ((total - grain.place) / cut).clamp(0.0, 1.0) as f32;
+                    let window = bow * bow * edge;
                     let along = i as f32 * per_sample;
                     let [a, b] = level.read(grain.place);
                     *l += a * window * (gain[0].from + (gain[0].to - gain[0].from) * along);
@@ -315,12 +329,11 @@ struct Bounds {
     cut: f64,
 }
 
-fn bounds(s: &SampleSettings, total: f64) -> Bounds {
+fn bounds(s: &SampleSettings, total: f64, rate: f32) -> Bounds {
     let place = |part: f32| f64::from(part.clamp(0.0, 1.0)) * total;
     let end = place(s.end).max(SHORTEST_LOOP);
     let loop_start = place(s.loop_start).min(end - SHORTEST_LOOP);
-    // Lengths in seconds, but the rate is not needed exactly: a recording knows its length.
-    let samples = |seconds: f32| f64::from(seconds * 48_000.0);
+    let samples = |seconds: f32| f64::from(seconds * rate);
     Bounds {
         start: place(s.start).min(end - SHORTEST_LOOP),
         end,

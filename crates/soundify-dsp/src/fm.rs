@@ -201,6 +201,17 @@ impl Fm {
         self.output.add(filter, &mix, len, out);
     }
 
+    /// Adds something else that was computed at the double rate.
+    pub fn add(
+        &mut self,
+        filter: &Halfband,
+        sound: &[[f32; DOUBLE_BLOCK]; 2],
+        len: usize,
+        out: &mut StereoBlock,
+    ) {
+        self.output.add(filter, sound, len, out);
+    }
+
     /// Call when no frequency modulation is played: lets the filter ring out.
     pub fn finish(&mut self, filter: &Halfband, len: usize, out: &mut StereoBlock) {
         self.output.finish(filter, len, out);
