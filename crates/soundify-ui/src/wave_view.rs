@@ -17,7 +17,7 @@ const DEPTH: Vec2 = vec2(0.28, 0.5);
 #[derive(Debug, Default)]
 pub struct WaveView {
     flat: bool,
-    /// The settings of both oscillators it was made for, and the frames.
+    /// The settings of all oscillators it was made for, and the frames.
     stack: Option<(Oscillators, Vec<Vec<f32>>)>,
 }
 

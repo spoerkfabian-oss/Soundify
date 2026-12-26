@@ -15,6 +15,8 @@ fn oscillator() -> OscillatorSettings {
         position: 2.0 / 3.0, // saw: the richest basic shape
         warp: WarpMode::Off,
         warp_amount: 0.0,
+        warp_2: WarpMode::Off,
+        warp_2_amount: 0.0,
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
@@ -181,6 +183,8 @@ fn no_warp_mode_has_audible_aliasing() {
             "FM" => -60.0,
             // Narrow pulses have no loud partial that could hide anything.
             "PWM" | "Sync" => -65.0,
+            // Only equally loud high harmonics are left; see the own table below.
+            "High Pass" => -54.0,
             _ => -72.0,
         };
         for amount in [0.0, 0.35, 1.0] {
@@ -199,6 +203,29 @@ fn no_warp_mode_has_audible_aliasing() {
         }
     }
     assert!(worst.is_empty(), "{worst:#?}");
+}
+
+#[test]
+fn two_warps_together_have_no_audible_aliasing() {
+    for (first, second) in [
+        (6, 12),
+        (12, 6),
+        (8, 18),
+        (7, 11),
+        (7, 19),
+        (16, 7),
+        (5, 15),
+    ] {
+        for note in [28, 45, 60, 77, 96] {
+            let mut p = warped(first, 0.6);
+            p.oscillators[0].warp_2 = WarpMode::from_index(second);
+            p.oscillators[0].warp_2_amount = 0.6;
+            let db = worst_alias_db(p, note);
+            let names = [first, second].map(|i| WARP_MODES[i]);
+            println!("{names:?}, note {note}: {db:.1} dB");
+            assert!(db < -58.0, "{names:?}, note {note}: {db:.1} dB");
+        }
+    }
 }
 
 #[test]

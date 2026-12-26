@@ -9,7 +9,7 @@ use soundify_files::{
     choose_and_read, choose_and_write, Pending, WavError, WavSound, LONGEST_CYCLE,
 };
 use soundify_model::{
-    draw_line, set_harmonic, smooth, OscParam, Oscillator, OwnTable, ParamAccess, ParamId,
+    draw_line, set_harmonic, smooth, Choice, OscParam, Oscillator, OwnTable, ParamAccess, ParamId,
     SharedState, FRAME_LEN, MAX_FRAMES,
 };
 
@@ -115,8 +115,9 @@ impl TableEditor {
             shared,
             library,
         };
-        let (table_id, own_id) = (self.id(OscParam::Table), self.id(OscParam::OwnTable));
-        let built_in = table_id.spec().curve.value(params.get(table_id)) as usize;
+        let choice = Choice::table(self.oscillator);
+        let own_id = self.id(OscParam::OwnTable);
+        let built_in = choice.get(|id| params.get(id));
         let own = self.table(shared);
         let plays_own = own.is_some() && params.get(own_id) >= 0.5;
         let name = |i: usize| library.get(i).map_or("?", |t| t.name());
@@ -147,17 +148,16 @@ impl TableEditor {
                 self.open = true;
             }
         }
-        egui::ComboBox::from_id_salt(table_id)
+        egui::ComboBox::from_id_salt(own_id)
             .width(150.0)
+            .height(420.0)
             .truncate()
             .selected_text(current)
             .show_ui(ui, |ui| {
                 for i in 0..library.len() {
                     let chosen = !plays_own && i == built_in;
                     if ui.selectable_label(chosen, name(i)).clicked() {
-                        if i != built_in {
-                            params.change(table_id, table_id.spec().curve.position(i as f32));
-                        }
+                        choice.set(params, i);
                         if plays_own {
                             params.change(own_id, 0.0);
                         }

@@ -6,10 +6,13 @@ use std::sync::LazyLock;
 use soundify_dsp::{
     effect_order, ArpSettings, EffectSettings, EnvelopeSettings, FilterSettings, LfoMode, LfoRate,
     Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SubSettings, WarpMode, ARP_MODES,
-    ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT,
-    MACRO_COUNT, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
+    ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES,
+    LFO_COUNT, MACRO_COUNT, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, SUB_SHAPES, WARP_MODES,
 };
 
+use crate::choices::{
+    Choice, FIRST_FILTERS, FIRST_TABLES, FIRST_WARPS, MORE_FILTERS, MORE_TABLES, MORE_WARPS,
+};
 use crate::effect_params::{slot_spec, Shown, ROWS};
 use crate::value::{Curve, Format};
 
@@ -56,6 +59,12 @@ pub enum OscParam {
     Level,
     /// Plays the oscillator's own wavetable instead of the built-in one.
     OwnTable,
+    /// Wavetables that came later, see [`crate::Choice`].
+    MoreTables,
+    /// Warps that came later.
+    MoreWarps,
+    Warp2,
+    Warp2Amount,
 }
 
 const OSC_PARAMS: [OscParam; 15] = [
@@ -76,6 +85,14 @@ const OSC_PARAMS: [OscParam; 15] = [
     OscParam::OwnTable,
 ];
 
+/// These came later and stand at the end.
+const LATER_OSC_PARAMS: [OscParam; 4] = [
+    OscParam::MoreTables,
+    OscParam::MoreWarps,
+    OscParam::Warp2,
+    OscParam::Warp2Amount,
+];
+
 /// Oscillators A and B. C came later and stands further down.
 const AFTER_OSCILLATORS: usize = 2 * OSC_PARAMS.len();
 
@@ -85,6 +102,9 @@ const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
 const AFTER_FILTER: usize = AFTER_SOURCES + 16;
 /// Eight settings, then loudness and semitones of every step.
 const AFTER_ARP: usize = AFTER_FILTER_2 + ARP_KNOBS + 2 * ARP_STEPS;
+/// Later parameters of all oscillators, and of both filters.
+const AFTER_LATER_OSC: usize = AFTER_ARP + OSCILLATOR_COUNT * LATER_OSC_PARAMS.len();
+const AFTER_MORE_FILTERS: usize = AFTER_LATER_OSC + FILTER_COUNT;
 const ARP_KNOBS: usize = 8;
 const FILTER_1: usize = AFTER_SOURCES + 6;
 const FILTER_2: usize = AFTER_OSC_C + 1;
@@ -343,6 +363,20 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         0.0,
     ));
     specs.extend(arp_specs());
+    for oscillator in Oscillator::ALL {
+        specs.extend(LATER_OSC_PARAMS.map(|p| oscillator_spec(oscillator, p)));
+    }
+    for (key, group) in [("filter", "Filter"), ("filter_2", "Filter 2")] {
+        specs.push(spec(
+            format!("{key}_more_types"),
+            format!("{group} More Types"),
+            "TYPE",
+            group,
+            steps(0, LAST_KEPT),
+            Format::Choice(&MORE_FILTERS),
+            0.0,
+        ));
+    }
     specs
 });
 
@@ -385,9 +419,12 @@ fn filter_specs(key_prefix: &str, group: &'static str) -> [ParamSpec; FILTER_PAR
         max: 20_000.0,
     };
     let steps = |max| Curve::Steps { min: 0, max };
-    let types = steps(FILTER_TYPES.len() as i32 - 1);
+    let types = steps(FIRST_FILTERS as i32 - 1);
     let (amount, switch) = (Curve::Linear { min: 0.0, max: 1.0 }, steps(1));
-    let (type_names, percent) = (Format::Choice(&FILTER_TYPES), Format::Percent);
+    let (type_names, percent) = (
+        Format::Choice(FILTER_TYPES.split_at(FIRST_FILTERS).0),
+        Format::Percent,
+    );
     [
         ("enabled", "On", "ON", switch, Format::Switch, 0.0),
         ("type", "Type", "TYPE", types, type_names, 1.0),
@@ -462,7 +499,6 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
     let linear = |min, max| Curve::Linear { min, max };
     let is_a = oscillator == Oscillator::A;
     let unison = MAX_UNISON as i32;
-    let last_table = FACTORY_NAMES.len() as i32 - 1;
     // The start sound: a saw-like unison from A alone.
     let (key, name, label, curve, format, default) = match param {
         OscParam::Enabled => {
@@ -475,8 +511,8 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
                 "table",
                 "Wavetable",
                 "TABLE",
-                steps(0, last_table),
-                Format::Choice(&FACTORY_NAMES),
+                steps(0, FIRST_TABLES as i32 - 1),
+                Format::Choice(FACTORY_NAMES.split_at(FIRST_TABLES).0),
                 default,
             )
         }
@@ -500,14 +536,14 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
             "warp",
             "Warp Mode",
             "WARP",
-            steps(0, WARP_MODES.len() as i32 - 1),
-            Format::Choice(&WARP_MODES),
+            steps(0, FIRST_WARPS as i32 - 1),
+            Format::Choice(WARP_MODES.split_at(FIRST_WARPS).0),
             0.0,
         ),
         OscParam::WarpAmount => (
             "warp_amount",
             "Warp Amount",
-            "AMOUNT",
+            "WARP 1",
             linear(0.0, 1.0),
             Format::Percent,
             0.0,
@@ -568,6 +604,38 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
             0.8,
         ),
         OscParam::Pan => ("pan", "Pan", "PAN", linear(-1.0, 1.0), Format::Pan, 0.0),
+        OscParam::MoreTables => (
+            "more_tables",
+            "More Wavetables",
+            "TABLE",
+            steps(0, 255),
+            Format::Choice(&MORE_TABLES),
+            0.0,
+        ),
+        OscParam::MoreWarps => (
+            "more_warps",
+            "More Warp Modes",
+            "WARP",
+            steps(0, LAST_KEPT),
+            Format::Choice(&MORE_WARPS),
+            0.0,
+        ),
+        OscParam::Warp2 => (
+            "warp_2",
+            "Warp 2 Mode",
+            "WARP 2",
+            steps(0, LAST_KEPT),
+            Format::Choice(&WARP_MODES),
+            0.0,
+        ),
+        OscParam::Warp2Amount => (
+            "warp_2_amount",
+            "Warp 2 Amount",
+            "WARP 2",
+            linear(0.0, 1.0),
+            Format::Percent,
+            0.0,
+        ),
         OscParam::Level => ("level", "Level", "LEVEL", LEVEL, Format::Decibels, 0.75),
     };
     let (key_prefix, name_prefix, group) = match oscillator {
@@ -588,7 +656,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_ARP;
+    pub const COUNT: usize = AFTER_MORE_FILTERS;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -648,9 +716,11 @@ impl ParamId {
         if which == 0 {
             sources[FILTER_SOURCES - 1] = Self(AFTER_OSC_C);
         }
+        let more_types = Self(AFTER_LATER_OSC + which.min(FILTER_COUNT - 1));
         FilterParams {
             enabled: Self(first),
             kind: Self(first + 1),
+            more_types,
             cutoff: Self(first + 2),
             resonance: Self(first + 3),
             drive: Self(first + 4),
@@ -672,6 +742,11 @@ impl ParamId {
 
     /// The oscillator it belongs to.
     fn osc_param(self) -> Option<(usize, OscParam)> {
+        if let Some(place) = self.0.checked_sub(AFTER_ARP) {
+            let which = place / LATER_OSC_PARAMS.len();
+            let param = LATER_OSC_PARAMS[place % LATER_OSC_PARAMS.len()];
+            return (which < OSCILLATOR_COUNT).then_some((which, param));
+        }
         let place = match self.0 {
             i if i < AFTER_OSCILLATORS => i,
             i => i.checked_sub(AFTER_ORDER)? + AFTER_OSCILLATORS,
@@ -682,6 +757,11 @@ impl ParamId {
 
     /// A parameter of an oscillator.
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
+        let (place, count) = (param as usize, OSC_PARAMS.len());
+        if place >= count {
+            let first = AFTER_ARP + oscillator as usize * LATER_OSC_PARAMS.len();
+            return Self(first + place - count);
+        }
         let first = match oscillator {
             Oscillator::A => 0,
             Oscillator::B => OSC_PARAMS.len(),
@@ -768,6 +848,9 @@ impl ParamId {
                     | OscParam::Table
                     | OscParam::OwnTable
                     | OscParam::Warp
+                    | OscParam::MoreTables
+                    | OscParam::MoreWarps
+                    | OscParam::Warp2
                     | OscParam::Unison,
                 ) => return None,
                 (which, _) => Part::Oscillator(which),
@@ -830,6 +913,8 @@ pub(crate) const SYNC_NAMES: [&str; SYNC_RATES.len()] = {
     }
     names
 };
+/// Last place of a list that can still grow.
+const LAST_KEPT: i32 = 63;
 /// Names of the LFO modes. The order is part of saved sounds: never change it.
 const LFO_MODES: [&str; 3] = ["Free", "Trigger", "Envelope"];
 
@@ -840,6 +925,8 @@ pub struct FilterParams {
     pub enabled: ParamId,
     /// Kind and slope.
     pub kind: ParamId,
+    /// Types that came later, see [`crate::Choice`].
+    pub more_types: ParamId,
     /// Cutoff frequency.
     pub cutoff: ParamId,
     /// Peak at the cutoff frequency.
@@ -942,7 +1029,7 @@ pub(crate) fn set_sources(modulation: &mut Modulation, position: impl Fn(ParamId
 
 /// Real value of a parameter. A host may send nonsense; it must not reach the filters and
 /// phases.
-fn value_of(id: ParamId, position: f32) -> f32 {
+pub(crate) fn value_of(id: ParamId, position: f32) -> f32 {
     let spec = id.spec();
     spec.curve.value(if position.is_finite() {
         position
@@ -987,6 +1074,7 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
             match param {
                 OscParam::Position => osc.position = value,
                 OscParam::WarpAmount => osc.warp_amount = value,
+                OscParam::Warp2Amount => osc.warp_2_amount = value,
                 OscParam::Octave => osc.octave = value as i32,
                 OscParam::Semitones => osc.semitones = value as i32,
                 OscParam::Fine => osc.fine_cents = value,
@@ -999,6 +1087,9 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
                 | OscParam::Table
                 | OscParam::OwnTable
                 | OscParam::Warp
+                | OscParam::MoreTables
+                | OscParam::MoreWarps
+                | OscParam::Warp2
                 | OscParam::Unison => {}
             }
         }
@@ -1011,13 +1102,16 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
     let value = |id: ParamId| value_of(id, position(id));
     let oscillator = |o: Oscillator| {
         let value = |p: OscParam| value(ParamId::osc(o, p));
+        let warp = |which| WarpMode::from_index(Choice::warp(o, which).get(&position));
         OscillatorSettings {
             enabled: value(OscParam::Enabled) >= 0.5,
-            table: value(OscParam::Table) as usize,
+            table: Choice::table(o).get(&position),
             own_table: value(OscParam::OwnTable) >= 0.5,
             position: value(OscParam::Position),
-            warp: WarpMode::from_index(value(OscParam::Warp) as usize),
+            warp: warp(0),
             warp_amount: value(OscParam::WarpAmount),
+            warp_2: warp(1),
+            warp_2_amount: value(OscParam::Warp2Amount),
             octave: value(OscParam::Octave) as i32,
             semitones: value(OscParam::Semitones) as i32,
             fine_cents: value(OscParam::Fine),
@@ -1053,7 +1147,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             let p = ParamId::filter(which);
             FilterSettings {
                 enabled: value(p.enabled) >= 0.5,
-                kind: value(p.kind) as usize,
+                kind: Choice::filter(which).get(&position),
                 cutoff_hz: value(p.cutoff),
                 resonance: value(p.resonance),
                 drive: value(p.drive),
@@ -1128,6 +1222,19 @@ mod tests {
         assert_eq!(key(arp.steps), "arp_steps");
         assert_eq!(key(arp.levels[0]), "arp_level_1");
         assert_eq!(key(arp.transpose[15]), "arp_semitones_16");
+        for o in Oscillator::ALL {
+            let letter = o.letter().to_lowercase();
+            for (param, name) in [
+                (OscParam::MoreTables, "more_tables"),
+                (OscParam::MoreWarps, "more_warps"),
+                (OscParam::Warp2, "warp_2"),
+                (OscParam::Warp2Amount, "warp_2_amount"),
+            ] {
+                assert_eq!(key(ParamId::osc(o, param)), format!("osc_{letter}_{name}"));
+            }
+        }
+        assert_eq!(key(ParamId::filter(0).more_types), "filter_more_types");
+        assert_eq!(key(ParamId::filter(1).more_types), "filter_2_more_types");
         // What was released keeps its place.
         assert_eq!(key(ParamId(AFTER_ORDER - 1)), "fx_order_9");
         assert_eq!(ParamId::envelope(0)[3], ParamId::AMP_RELEASE);

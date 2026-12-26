@@ -119,7 +119,9 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "set_parameters",
         description: "Changes parameters and leaves the others as they are. If one value is wrong, \
-            nothing changes. Returns the values before and now.",
+            nothing changes. Returns the values before and now. \
+            Wavetables, warps and filter types that came later are in parameters with more_ in \
+            their key: they count instead of the older parameter, unless they are at \"See ...\".",
         read_only: false,
         arguments: &[needed("parameters", "object", VALUES)],
         action: set_parameters,

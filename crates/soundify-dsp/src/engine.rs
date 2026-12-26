@@ -71,7 +71,7 @@ impl Engine {
             tables_settled: true,
             sample_rate,
             patch,
-            voices: Default::default(),
+            voices: std::array::from_fn(|_| Voice::new(sample_rate)),
             controls: Default::default(),
             modulation: Default::default(),
             free_lfos: Default::default(),
@@ -250,7 +250,7 @@ impl Engine {
         self.wheel = 0.0;
         self.self_test = None;
         self.arpeggiator.clear();
-        self.voices = Default::default();
+        self.voices.iter_mut().for_each(Voice::silence);
         self.last_note = None;
         self.effects.clear();
     }

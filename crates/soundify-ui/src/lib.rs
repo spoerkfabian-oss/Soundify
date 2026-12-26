@@ -4,6 +4,7 @@
 pub use egui;
 
 mod arp_panel;
+mod choice_menu;
 mod editor;
 mod effects_panel;
 mod envelope_view;

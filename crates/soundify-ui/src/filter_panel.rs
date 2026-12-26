@@ -1,9 +1,10 @@
 //! The filters: their curve, knobs and the buttons that send sources through them.
 
 use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
-use soundify_dsp::{filter_gain, FilterSettings, FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES};
-use soundify_model::{patch, ParamAccess, ParamId};
+use soundify_dsp::{filter_gain, FilterSettings, FILTER_COUNT, FILTER_SOURCES};
+use soundify_model::{patch, Choice, ParamAccess, ParamId};
 
+use crate::choice_menu::choice_menu;
 use crate::editor::{switch, title};
 use crate::knob::{knob, respond};
 use crate::mixer::toggle;
@@ -97,20 +98,7 @@ pub fn series_button(ui: &mut Ui, params: &dyn ParamAccess) {
 
 /// The menu with the filter types.
 fn choose_type(ui: &mut Ui, params: &dyn ParamAccess, which: usize) {
-    let id = ParamId::filter(which).kind;
-    let chosen = id.spec().curve.value(params.get(id)) as usize;
-    egui::ComboBox::from_id_salt("filter type")
-        .selected_text(*FILTER_TYPES.get(chosen).unwrap_or(&"?"))
-        .width(80.0)
-        .height(300.0)
-        .show_ui(ui, |ui| {
-            for (i, name) in FILTER_TYPES.iter().enumerate() {
-                let label = format!("{name} dB");
-                if ui.selectable_label(i == chosen, label).clicked() {
-                    params.change(id, id.spec().curve.position(i as f32));
-                }
-            }
-        });
+    choice_menu(ui, params, &Choice::filter(which), 80.0, "Type");
 }
 
 fn source_button(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, color: Color32) {
@@ -210,7 +198,7 @@ mod tests {
     #[test]
     fn the_curve_fits_into_the_display_at_all_settings() {
         let rect = Rect::from_min_size(pos2(7.0, 9.0), vec2(230.0, 128.0));
-        for kind in 0..FILTER_TYPES.len() {
+        for kind in 0..soundify_dsp::FILTER_TYPES.len() {
             for cutoff_hz in [20.0, 700.0, 20_000.0] {
                 for resonance in [0.0, 1.0] {
                     let settings = FilterSettings {

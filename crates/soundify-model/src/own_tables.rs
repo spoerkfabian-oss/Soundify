@@ -1,4 +1,4 @@
-//! The own wavetables of both oscillators, and their way to the audio thread.
+//! The own wavetables of the oscillators, and their way to the audio thread.
 //!
 //! The interface or the DAW puts a table in; it is made playable there and then handed over
 //! through a triple buffer, where the newest state wins and nobody waits. The audio thread

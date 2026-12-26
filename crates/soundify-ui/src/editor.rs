@@ -7,9 +7,10 @@ use soundify_dsp::{
     EnvelopeSettings, LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT,
     LFO_SHAPES, MACRO_COUNT, OSCILLATOR_COUNT,
 };
-use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
+use soundify_model::{patch, Choice, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
 use crate::arp_panel::arp_panel;
+use crate::choice_menu::choice_menu;
 use crate::effects_panel::EffectsPanel;
 use crate::envelope_view::envelope_view;
 use crate::filter_panel::FilterPanel;
@@ -32,7 +33,8 @@ pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
 const FILTER_WIDTH: f32 = 252.0;
 /// Height of what the tabs exchange.
 const TAB_HEIGHT: f32 = 338.0;
-const WAVE_HEIGHT: f32 = 98.0;
+const WAVE_HEIGHT: f32 = 70.0;
+const MENU_HEIGHT: f32 = 20.0;
 const CURVE_HEIGHT: f32 = 126.0;
 const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
 const ENVELOPES_WIDTH: f32 = 396.0;
@@ -49,8 +51,8 @@ const NUMBERS: [OscParam; 4] = [
 const KNOB_ROWS: [[OscParam; 4]; 2] = [
     [
         OscParam::Position,
-        OscParam::Warp,
         OscParam::WarpAmount,
+        OscParam::Warp2Amount,
         OscParam::Level,
     ],
     [
@@ -427,6 +429,17 @@ fn oscillator(
         ui.horizontal(|ui| {
             for param in NUMBERS {
                 number(ui, sound, id(param), KNOB_WIDTH, accent);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.set_height(MENU_HEIGHT);
+            let gap = ui.spacing().item_spacing.x;
+            let width = ((ui.available_width() - gap) / 2.0).max(20.0);
+            for (i, hint) in ["Warp 1", "Warp 2, of what warp 1 makes"]
+                .iter()
+                .enumerate()
+            {
+                choice_menu(ui, params, &Choice::warp(which, i), width, hint);
             }
         });
         for row in KNOB_ROWS {

@@ -2,9 +2,9 @@
 
 use egui::{pos2, vec2, Align2, Color32, DragAndDrop, DragValue, LayerId, Order, Pos2, Rect};
 use egui::{Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
-use soundify_dsp::{ModSource, WarpMode, MAX_ROUTES};
+use soundify_dsp::{ModSource, MAX_ROUTES};
 use soundify_model::{
-    source_name, Assignment, OscParam, Oscillator, ParamAccess, ParamId, SharedState,
+    shared_warps, source_name, Assignment, OscParam, Oscillator, ParamAccess, ParamId, SharedState,
 };
 
 use crate::theme;
@@ -187,10 +187,12 @@ pub fn assignment_menu(ui: &mut Ui, sound: &Sound, id: ParamId) {
 /// Whether all notes share this knob. A computed warp makes one wave for all of them.
 fn follows_newest_note(params: &dyn ParamAccess, id: ParamId) -> bool {
     let shared_wave = |osc: Oscillator| {
-        let warp = ParamId::osc(osc, OscParam::Warp);
-        let mode = WarpMode::from_index(warp.spec().curve.value(params.get(warp)) as usize);
-        let in_wave = [OscParam::Position, OscParam::WarpAmount].map(|p| ParamId::osc(osc, p));
-        in_wave.contains(&id) && !matches!(mode, WarpMode::Off | WarpMode::Fm)
+        let in_wave = [
+            OscParam::Position,
+            OscParam::WarpAmount,
+            OscParam::Warp2Amount,
+        ];
+        in_wave.iter().any(|p| ParamId::osc(osc, *p) == id) && shared_warps(osc, params)
     };
     id == ParamId::MASTER || Oscillator::ALL.into_iter().any(shared_wave)
 }

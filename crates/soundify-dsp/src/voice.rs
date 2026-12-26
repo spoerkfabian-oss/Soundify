@@ -31,7 +31,7 @@ pub struct VoiceBlock {
 }
 
 /// A slot that plays one note at a time.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Voice {
     note: u8,
     velocity: f32,
@@ -53,6 +53,24 @@ pub struct Voice {
 }
 
 impl Voice {
+    /// A silent slot. Allocates.
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            filters: std::array::from_fn(|_| Filter::new(sample_rate)),
+            ..Self::default()
+        }
+    }
+
+    /// Ends the note at once.
+    pub fn silence(&mut self) {
+        let mut filters = std::mem::take(&mut self.filters);
+        filters.iter_mut().for_each(Filter::clear);
+        *self = Self {
+            filters,
+            ..Self::default()
+        };
+    }
+
     /// Starts a note. If the slot still sounds, the new note takes over its phases and
     /// levels, which avoids a click.
     pub fn press(&mut self, note: u8, velocity: f32, sample_rate: f32, age: u64) {
@@ -197,7 +215,7 @@ impl Voice {
         let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
         let mut wet = [raw; FILTER_COUNT];
         if self.fresh {
-            self.filters = Default::default();
+            self.filters.iter_mut().for_each(Filter::clear);
         }
         let velocity = self.velocity;
         for (i, oscillator) in self.oscillators.iter_mut().enumerate() {

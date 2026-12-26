@@ -1,6 +1,7 @@
 //! What a sound consists of and every way to change it: the parameters, their ranges and
 //! names, and the state that the interface and the audio thread share.
 
+mod choices;
 mod effect_params;
 mod instrument;
 mod matrix;
@@ -12,6 +13,7 @@ mod shared;
 mod store;
 mod value;
 
+pub use choices::{shared_warps, Choice};
 pub use instrument::Instrument;
 pub use matrix::{source_key, source_name, Assignment, ModMatrix};
 pub use midi::{MidiMessage, MidiSource};

@@ -33,6 +33,8 @@ pub struct Source {
     wave: Wave,
     /// The wave of the other oscillator that modulates the frequency.
     modulator: Option<Wave>,
+    /// How it modulates: FM, Ring or not at all.
+    warps: [WarpMode; 2],
 }
 
 impl Source {
@@ -46,7 +48,7 @@ impl Source {
         let modulator = MODULATORS[which];
         let (own, other) = (&oscillators[which], &oscillators[modulator]);
         let wave = |which: usize, s: &OscillatorSettings| {
-            if s.warp.reshapes_cycle() {
+            if s.reshapes_cycle() {
                 Wave::Warped(which)
             } else {
                 Wave::Table(tables.choose(which, s))
@@ -54,7 +56,11 @@ impl Source {
         };
         Self {
             wave: wave(which, own),
-            modulator: (own.warp == WarpMode::Fm).then(|| wave(modulator, other)),
+            modulator: own.is_modulated().then(|| wave(modulator, other)),
+            warps: [own.warp, own.warp_2].map(|w| match w {
+                WarpMode::Fm | WarpMode::Ring => w,
+                _ => WarpMode::Off,
+            }),
         }
     }
 
@@ -63,6 +69,7 @@ impl Source {
         Self {
             wave: Wave::Table(TableRef::BuiltIn(index)),
             modulator: None,
+            warps: [WarpMode::Off; 2],
         }
     }
 }
@@ -95,8 +102,9 @@ pub struct OscillatorBlock {
     position: Ramp,
     /// Position in the reshaped cycle.
     warped_position: Ramp,
-    /// Phase shift by frequency modulation, in cycles.
-    fm_depth: Ramp,
+    /// Strengths of the warps for frequency modulation (in cycles) and as they are.
+    fm_depths: [Ramp; 2],
+    amounts: [Ramp; 2],
     /// Pitch factor against the played note without unison detune.
     ratio: f32,
     /// Pitch factor against the played note, per unison voice.
@@ -140,9 +148,11 @@ pub struct OscillatorControl {
     width: Smoother,
     pan: Smoother,
     level: Smoother,
-    fm_depth: Smoother,
+    fm_depths: [Smoother; 2],
+    amounts: [Smoother; 2],
     last_position: f32,
-    last_fm_depth: f32,
+    last_fm_depths: [f32; 2],
+    last_amounts: [f32; 2],
 }
 
 impl OscillatorControl {
@@ -156,14 +166,21 @@ impl OscillatorControl {
         coefficient: f32,
     ) -> OscillatorBlock {
         let position = self.position.follow(s.position, coefficient);
-        let depth = self.fm_depth.follow(fm_depth(s.warp_amount), coefficient);
         let ramp = |last: &mut f32, to: f32| {
             let last = std::mem::replace(last, to);
             let from = if coefficient >= 1.0 { to } else { last };
             Ramp { from, to }
         };
         let position = ramp(&mut self.last_position, position);
-        let fm_depth = ramp(&mut self.last_fm_depth, depth);
+        let warps = s.warps();
+        let fm_depths = std::array::from_fn(|i| {
+            let depth = self.fm_depths[i].follow(fm_depth(warps[i].1), coefficient);
+            ramp(&mut self.last_fm_depths[i], depth)
+        });
+        let amounts = std::array::from_fn(|i| {
+            let amount = self.amounts[i].follow(warps[i].1, coefficient);
+            ramp(&mut self.last_amounts[i], amount)
+        });
         let cents = self.fine.follow(s.fine_cents, coefficient) + 100.0 * s.semitone_shift();
         let detune = self.detune.follow(s.detune_cents, coefficient);
         let blend = self.blend.follow(s.blend, coefficient);
@@ -178,7 +195,8 @@ impl OscillatorControl {
             source,
             position,
             warped_position,
-            fm_depth,
+            fm_depths,
+            amounts,
             ratio: (cents / 1200.0).exp2(),
             ratios: [1.0; MAX_UNISON],
             gains: [[0.0; 2]; MAX_UNISON],
@@ -302,7 +320,19 @@ impl Oscillator {
             block.note_gains(note, velocity)
         };
         let from = std::mem::replace(&mut self.gains, targets);
-        let Source { wave, modulator } = self.source;
+        let Source {
+            wave,
+            modulator,
+            warps,
+        } = self.source;
+        // Both warps can do the same.
+        let strength = |ramps: &[Ramp; 2], mode| {
+            let used = ramps.iter().zip(warps).filter(|(_, w)| *w == mode);
+            used.fold(Ramp::default(), |sum, (ramp, _)| Ramp {
+                from: (sum.from + ramp.from).min(1.0),
+                to: (sum.to + ramp.to).min(1.0),
+            })
+        };
         let silent = from == targets && targets == [[0.0; 2]; MAX_UNISON];
         let table = waves.get(wave).filter(|_| !silent);
         let position = block.position_in(wave);
@@ -325,7 +355,10 @@ impl Oscillator {
                 let input = FmInput {
                     carrier: (table, position),
                     modulator,
-                    depth: block.fm_depth,
+                    depth: strength(&block.fm_depths, WarpMode::Fm),
+                    ring: warps
+                        .contains(&WarpMode::Ring)
+                        .then(|| strength(&block.amounts, WarpMode::Ring)),
                     pitch: note,
                     modulator_pitch: note * other.ratio,
                 };

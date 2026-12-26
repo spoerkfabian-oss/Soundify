@@ -37,6 +37,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         position: 0.3,
         warp: WarpMode::Off,
         warp_amount: 0.0,
+        warp_2: WarpMode::Off,
+        warp_2_amount: 0.0,
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
@@ -104,6 +106,10 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.noise.kind = i % 2;
         patch.oscillators[2].enabled = i % 7 != 0;
         patch.oscillators[2].warp = WarpMode::from_index(i / 15 % 8);
+        for (o, oscillator) in patch.oscillators.iter_mut().enumerate() {
+            oscillator.warp_2 = WarpMode::from_index((i / 7 + 5 * o) % WARP_MODES.len());
+            oscillator.warp_2_amount = (i % 9) as f32 / 8.0;
+        }
         patch.filters = std::array::from_fn(|f| FilterSettings {
             enabled: (i + 20 * f) % 50 < 35,
             kind: (i / 5 + f) % FILTER_TYPES.len(),

@@ -74,6 +74,18 @@ fn main() -> anyhow::Result<()> {
     });
     measure("3 oscillators, 2 filters", three);
 
+    for oscillator in &mut three.oscillators {
+        oscillator.warp = WarpMode::Fm;
+        oscillator.warp_amount = 0.5;
+    }
+    measure("all three with FM, 2 filters", three);
+    three.oscillators = three
+        .oscillators
+        .map(|o| OscillatorSettings { unison: 5, ..o });
+    measure("the same, 5 unison", three);
+    three.filters = three.filters.map(|f| FilterSettings { kind: 13, ..f });
+    measure("the same with vowel filters", three);
+
     let effects = patch.effects.enabled;
     patch.effects.enabled = effects.map(|_| true);
     patch.effects.compressor.multiband = true;
@@ -95,6 +107,8 @@ fn main() -> anyhow::Result<()> {
         }
         let full = |id: ParamId| match id {
             UNISON_A | UNISON_B => 1.0,
+            // It would play one note instead of all.
+            _ if id == ParamId::arpeggiator().enabled => 0.0,
             _ if id.spec().key.ends_with("_enabled") => 1.0,
             _ => id.spec().default,
         };

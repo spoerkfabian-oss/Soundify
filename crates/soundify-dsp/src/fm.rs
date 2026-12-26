@@ -1,4 +1,5 @@
-//! Frequency modulation: the other oscillator shifts the phase of this one. Runs at the
+//! Frequency and ring modulation: the other oscillator shifts the phase of this one or
+//! changes its loudness. Runs at the
 //! double sample rate, because it adds harmonics.
 
 use crate::halfband::{Decimator, Halfband, DOUBLE_BLOCK};
@@ -27,6 +28,8 @@ const FASTEST_MODULATION: f32 = 0.25;
 /// Harmonics of the carrier may reach this many cycles per sample. Above 1 they fold back at
 /// the double rate, but land where the filter removes them.
 const HIGHEST_CARRIER: f32 = 1.4;
+/// Ring modulation moves everything up by as much as the modulator reaches.
+const HIGHEST_RINGING_CARRIER: f32 = 0.9;
 
 /// FM makes tones above the fastest pitch it reaches, in steps of the modulator's pitch. This
 /// is how many steps are louder than about -60 dB. `root` is the cube root of the phase shift
@@ -57,6 +60,8 @@ pub struct FmInput<'a> {
     pub modulator: (&'a Wavetable, Ramp),
     /// Phase shift in cycles.
     pub depth: Ramp,
+    /// Strength of the ring modulation, if there is one.
+    pub ring: Option<Ramp>,
     /// Pitch in cycles per sample.
     pub pitch: f32,
     /// Pitch of the modulator in cycles per sample.
@@ -110,6 +115,11 @@ impl Fm {
         let (carrier, carrier_position) = input.carrier;
         let (modulator, modulator_position) = input.modulator;
 
+        let highest = if input.ring.is_some() {
+            HIGHEST_RINGING_CARRIER
+        } else {
+            HIGHEST_CARRIER
+        };
         let level = modulator.level_for_speed(input.modulator_pitch, FASTEST_MODULATION);
         let fastest = modulator.steepness(level) * input.modulator_pitch;
         // Like every wave, a modulator above half the sample rate is silent; it fades out
@@ -117,7 +127,7 @@ impl Fm {
         let audible = ((0.5 - input.modulator_pitch) * 10.0).clamp(0.0, 1.0);
         // Even the fundamental of the carrier must not fold back.
         let modulator_pitch = input.modulator_pitch.max(1.0e-9);
-        let steps = (HIGHEST_CARRIER - input.pitch * highest_ratio) / modulator_pitch;
+        let steps = (highest - input.pitch * highest_ratio) / modulator_pitch;
         let largest = largest_shift(steps) * modulator_pitch;
         let limit = audible * (largest / fastest.max(1.0e-9)).min(1.0);
         // The limit follows the pitch, which can move: a step would click.
@@ -135,9 +145,16 @@ impl Fm {
         let mut depth_now = depth.from;
         let depth_step = (depth.to - depth.from) * per_sample;
         let mut shifts = [0_u32; DOUBLE_BLOCK];
-        for (i, s) in shifts.iter_mut().take(double).enumerate() {
+        let ring = input.ring.unwrap_or_default();
+        let mut ring_now = ring.from;
+        let ring_step = (ring.to - ring.from) * per_sample;
+        let mut loudness = [1.0_f32; DOUBLE_BLOCK];
+        let modulated = shifts.iter_mut().zip(&mut loudness).take(double);
+        for (i, (s, loudness)) in modulated.enumerate() {
             let value = reader.read(self.phase, position, i as f32 * per_sample);
             *s = shift(value * depth_now);
+            *loudness = 1.0 + ring_now * (value * audible - 1.0);
+            ring_now += ring_step;
             self.phase = self.phase.wrapping_add(step);
             position += position_step;
             depth_now += depth_step;
@@ -145,9 +162,9 @@ impl Fm {
 
         let depth = depth.from.max(depth.to);
         let speed = (input.pitch * highest_ratio + fastest * depth).max(1.0e-9);
-        let root = (HIGHEST_CARRIER / speed * fastest * depth / modulator_pitch).cbrt();
+        let root = (highest / speed * fastest * depth / modulator_pitch).cbrt();
         let above = steps_above(root) * modulator_pitch;
-        let level = carrier.level(speed * 0.5 / (HIGHEST_CARRIER - above).max(speed));
+        let level = carrier.level(speed * 0.5 / (highest - above).max(speed));
         let reader = Reader::new(carrier, &mut self.carrier_level, level);
         let (start, position_step) = frame(carrier_position, &reader.new);
         let mut mix = [[0.0; DOUBLE_BLOCK]; 2];
@@ -174,6 +191,11 @@ impl Fm {
                 position += position_step;
                 gain_left += step_left;
                 gain_right += step_right;
+            }
+        }
+        if input.ring.is_some() {
+            for side in &mut mix {
+                side.iter_mut().zip(&loudness).for_each(|(s, l)| *s *= l);
             }
         }
         self.output.add(filter, &mix, len, out);

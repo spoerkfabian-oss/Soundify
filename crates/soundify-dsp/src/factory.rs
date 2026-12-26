@@ -3,14 +3,28 @@
 use std::f32::consts::{PI, TAU};
 use std::sync::{Arc, OnceLock};
 
+use crate::more_tables;
 use crate::wavetable::{Spectrum, Wavetable};
 
 /// Names of the built-in tables, in library order. The order is part of saved sounds:
 /// append new tables, never reorder.
-pub const FACTORY_NAMES: [&str; 4] = ["Basic Shapes", "Saw to Square", "Vocal", "Digital FM"];
+pub const FACTORY_NAMES: [&str; FIRST.len() + more_tables::COUNT] = {
+    let mut names = [""; FIRST.len() + more_tables::COUNT];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = if i < FIRST.len() {
+            FIRST[i]
+        } else {
+            more_tables::NAMES[i - FIRST.len()]
+        };
+        i += 1;
+    }
+    names
+};
+const FIRST: [&str; 4] = ["Basic Shapes", "Saw to Square", "Vocal", "Digital FM"];
 
 const FRAMES: usize = 64;
-const HARMONICS: usize = 1024;
+pub(crate) const HARMONICS: usize = 1024;
 
 /// The built-in tables. Built on first use (a moment of work, never on the audio thread) and
 /// shared by all instances.
@@ -18,13 +32,15 @@ pub fn factory_library() -> Arc<[Wavetable]> {
     static LIBRARY: OnceLock<Arc<[Wavetable]>> = OnceLock::new();
     LIBRARY
         .get_or_init(|| {
-            let [shapes, saw_square, vocal, fm] = FACTORY_NAMES;
-            Arc::new([
+            let [shapes, saw_square, vocal, fm] = FIRST;
+            let mut all = vec![
                 Wavetable::from_spectra(shapes, &frames(basic_shape)),
                 Wavetable::from_spectra(saw_square, &frames(saw_to_square)),
-                Wavetable::from_spectra(vocal, &frames(vowel)),
+                Wavetable::from_spectra(vocal, &frames(|p| sines(|k| vowel(p, k as f32)))),
                 Wavetable::from_cycles(fm, &frames(fm_cycle)),
-            ])
+            ];
+            all.append(&mut more_tables::build());
+            all.into()
         })
         .clone()
 }
@@ -41,7 +57,7 @@ fn sines(amplitude: impl Fn(usize) -> f32) -> Spectrum {
     (1..=HARMONICS).map(|k| (amplitude(k), 0.0)).collect()
 }
 
-fn mix(a: f32, b: f32, amount: f32) -> f32 {
+pub(crate) fn mix(a: f32, b: f32, amount: f32) -> f32 {
     a + (b - a) * amount
 }
 
@@ -62,11 +78,11 @@ fn triangle(k: usize) -> f32 {
     sign * 8.0 / (PI * PI * (k * k) as f32)
 }
 
-fn saw(k: usize) -> f32 {
+pub(crate) fn saw(k: usize) -> f32 {
     2.0 / (PI * k as f32)
 }
 
-fn square(k: usize) -> f32 {
+pub(crate) fn square(k: usize) -> f32 {
     if k % 2 == 1 {
         4.0 / (PI * k as f32)
     } else {
@@ -88,7 +104,7 @@ fn saw_to_square(position: f32) -> Spectrum {
 }
 
 /// Formants (centre in Hz, level) of the vowels A, E, I, O, U.
-const VOWELS: [[(f32, f32); 3]; 5] = [
+pub(crate) const VOWELS: [[(f32, f32); 3]; 5] = [
     [(800.0, 1.0), (1150.0, 0.5), (2900.0, 0.12)],
     [(400.0, 1.0), (1700.0, 0.35), (2600.0, 0.2)],
     [(300.0, 1.0), (2200.0, 0.3), (3000.0, 0.25)],
@@ -99,24 +115,22 @@ const VOWELS: [[(f32, f32); 3]; 5] = [
 const VOWEL_PITCH_HZ: f32 = 110.0;
 const FORMANT_WIDTH_HZ: f32 = 110.0;
 
-/// A voice that moves through A, E, I, O, U.
-fn vowel(position: f32) -> Spectrum {
+/// Level of harmonic `k` of a voice that moves through A, E, I, O, U.
+pub(crate) fn vowel(position: f32, k: f32) -> f32 {
     let p = position * (VOWELS.len() - 1) as f32;
     let i = (p as usize).min(VOWELS.len() - 2);
     let blend = p - i as f32;
-    sines(|k| {
-        let hz = k as f32 * VOWEL_PITCH_HZ;
-        let formants: f32 = VOWELS[i]
-            .iter()
-            .zip(&VOWELS[i + 1])
-            .map(|(&(f0, g0), &(f1, g1))| {
-                let distance = (hz - mix(f0, f1, blend)) / FORMANT_WIDTH_HZ;
-                mix(g0, g1, blend) / (1.0 + distance * distance)
-            })
-            .sum();
-        // The voice source itself gets darker towards high harmonics.
-        formants / (k as f32).sqrt()
-    })
+    let hz = k * VOWEL_PITCH_HZ;
+    let formants: f32 = VOWELS[i]
+        .iter()
+        .zip(&VOWELS[i + 1])
+        .map(|(&(f0, g0), &(f1, g1))| {
+            let distance = (hz - mix(f0, f1, blend)) / FORMANT_WIDTH_HZ;
+            mix(g0, g1, blend) / (1.0 + distance * distance)
+        })
+        .sum();
+    // The voice source itself gets darker towards high harmonics.
+    formants / k.sqrt()
 }
 
 /// Sine modulated by a sine at three times its pitch, from clean to harsh.

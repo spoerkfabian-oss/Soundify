@@ -25,6 +25,10 @@ pub struct OscillatorSettings {
     pub warp: WarpMode,
     /// Strength of the warp, 0 to 1.
     pub warp_amount: f32,
+    /// A second warp of what the first one made.
+    pub warp_2: WarpMode,
+    /// Its strength, 0 to 1.
+    pub warp_2_amount: f32,
     /// Transposition in octaves.
     pub octave: i32,
     /// Transposition in semitones.
@@ -55,6 +59,8 @@ impl OscillatorSettings {
             position: 0.0,
             warp: WarpMode::Off,
             warp_amount: 0.0,
+            warp_2: WarpMode::Off,
+            warp_2_amount: 0.0,
             octave: 0,
             semitones: 0,
             fine_cents: 0.0,
@@ -65,6 +71,14 @@ impl OscillatorSettings {
             pan: 0.0,
             level: 1.0,
         }
+    }
+
+    /// Both warps with their strengths.
+    pub(crate) fn warps(&self) -> [(WarpMode, f32); 2] {
+        [
+            (self.warp, self.warp_amount),
+            (self.warp_2, self.warp_2_amount),
+        ]
     }
 
     /// Transposition in semitones, without the fine tuning.

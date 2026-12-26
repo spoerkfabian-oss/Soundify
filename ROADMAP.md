@@ -45,13 +45,13 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 The owner wants its range of functions with a similar way of working, in a look of our own.
 - [x] Oscillator C; a second filter, side by side or in series; pages OSC, MIX, FX, MATRIX
 - [x] Arpeggiator: eight orders, octaves, gate, swing, hold, pattern of 16 steps with loudness and semitones
-- [ ] Many more wavetables; filter types comb, ladder, formant; a second warp for every oscillator
+- [x] 40 wavetables; filter types peak, ladder, comb, vowel, phaser; 12 more warps and a second warp for every oscillator
 - [ ] Oscillators that play samples, and grains of them
 - [ ] More envelopes and LFOs
 - [ ] **Accepted when**: every new source and mode has an aliasing and a click test, and 16 notes with the usual settings stay below 50 % of a core
 
 ## Phase 6 — Presets
-Begun in another session (28 December: ask before building).
+The owner lets another session build them: ask before starting.
 - [ ] JSON presets (parameters by key, tables, modulation, curves) with a version number
 - [ ] Browser with categories, search, favourites; A/B compare, undo
 - [ ] The app remembers its last sound

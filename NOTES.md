@@ -65,8 +65,10 @@
 | 2026-12-26 | Octave, semitones, fine and unison are number fields instead of knobs; the matrix is a page instead of a window | room for three oscillators in the same window |
 | 2026-12-26 | Owner: the range of functions of Serum 2, a similar layout, but our own look and names | its design belongs to its maker |
 | 2026-12-26 | The arpeggiator's settings are not part of `Patch` and cannot be modulated | every modulated note copies the patch |
+| 2026-12-26 | Later built-in wavetables have 17 frames instead of 64 | all 40 take about 100 MB and 70 ms (4 cores); neighbours are blended anyway |
 
 ## Open issues
+- **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
 - Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.
