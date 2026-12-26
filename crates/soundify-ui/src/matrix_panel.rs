@@ -1,64 +1,35 @@
-//! The window with all assignments.
+//! The page with all assignments.
 
-use egui::{Context, RichText, Ui};
+use egui::Ui;
 use soundify_dsp::{ModSource, MAX_ROUTES};
 use soundify_model::{source_name, ParamId};
 
+use crate::editor::section;
 use crate::sources::{edit_assignment, remove, replace, Sound};
-use crate::theme;
 
 /// The modulation matrix.
 #[derive(Debug, Default)]
-pub struct MatrixWindow {
-    open: bool,
+pub struct MatrixPanel {
     /// Source for the next row.
     source: Option<ModSource>,
 }
 
-impl MatrixWindow {
-    #[cfg(test)]
-    pub fn opened() -> Self {
-        Self {
-            open: true,
-            source: Some(ModSource::Note),
-        }
-    }
-
-    /// The button that opens and closes the window.
-    pub fn button(&mut self, ui: &mut Ui, sound: &Sound) {
-        let count = sound.assignments.len();
-        let text = if count == 0 {
-            "Matrix".to_owned()
-        } else {
-            format!("Matrix ({count})")
-        };
-        let text = RichText::new(text).font(theme::small_font());
-        let button = ui.selectable_label(self.open, text);
-        if button.on_hover_text("All assignments in a list").clicked() {
-            self.open = !self.open;
-        }
-    }
-
-    /// Draws the window if it is open.
-    pub fn show(&mut self, ctx: &Context, sound: &Sound) {
-        let mut open = self.open;
-        egui::Window::new("Modulation matrix")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_pos([330.0, 120.0])
-            .show(ctx, |ui| self.content(ui, sound));
-        self.open = open;
+impl MatrixPanel {
+    /// Draws the list with a fixed height.
+    pub fn show(&mut self, ui: &mut Ui, sound: &Sound, height: f32) {
+        section(ui, |ui| {
+            ui.set_height(height - 20.0);
+            self.content(ui, sound);
+        });
     }
 
     fn content(&mut self, ui: &mut Ui, sound: &Sound) {
-        ui.set_width(520.0);
         let matrix = sound.shared.matrix();
         if sound.assignments.is_empty() {
             ui.label("Nothing is assigned yet. Drag ENV, LFO, a macro or another source onto a knob, or add it here.");
         }
         egui::ScrollArea::vertical()
-            .max_height(360.0)
+            .max_height(ui.available_height() - 44.0)
             .show(ui, |ui| {
                 for (place, a) in sound.assignments.iter().enumerate() {
                     let mut new = *a;

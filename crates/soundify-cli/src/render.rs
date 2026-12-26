@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
-use soundify_model::{Instrument, SharedState};
+use anyhow::{ensure, Result};
+use soundify_model::{patch, Instrument, SharedState};
 use soundify_remote::Note;
 
 use crate::session::Sound;
@@ -25,6 +25,14 @@ pub struct Stereo {
 
 /// Renders `seconds` of the notes.
 pub fn render(sound: &Sound, notes: &[Note], seconds: f32) -> Result<Stereo> {
+    let recorded = patch(|id| sound.position(id));
+    ensure!(
+        recorded
+            .oscillators
+            .iter()
+            .all(|o| !o.enabled || o.kind == 0),
+        "an oscillator plays a recording: that works in the app and the plugin, not here yet"
+    );
     let shared = Arc::new(SharedState::default());
     for which in 0..sound.tables.len() {
         let table = sound.table(which)?.map(Arc::new);

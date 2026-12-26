@@ -91,16 +91,21 @@ impl Control {
             .map(|id| (id.spec().key.clone(), self.params.get(id).into()))
             .collect();
         let tables = self.shared.own_tables();
-        let names = [0, 1].map(|i| tables.get(i).map(|t| t.name().to_owned()));
+        let names = Oscillator::ALL.map(|o| tables.get(o as usize).map(|t| t.name().to_owned()));
+        let samples = self.shared.own_samples();
+        let recordings =
+            Oscillator::ALL.map(|o| samples.get(o as usize).map(|s| s.name().to_owned()));
         let mut answer = json!({
             "params": params,
             "table_names": names,
+            "sample_names": recordings,
             "voices": self.shared.voices(),
             "matrix": self.shared.matrix().save(),
             "tempo": self.shared.tempo(),
         });
         if with_tables {
-            answer["tables"] = json!([0, 1].map(|i| tables.get(i).map(|t| t.to_text())));
+            answer["tables"] =
+                json!(Oscillator::ALL.map(|o| tables.get(o as usize).map(|t| t.to_text())));
         }
         answer
     }
@@ -127,14 +132,16 @@ impl Control {
     }
 
     fn set_table(&self, command: &Value) -> Result<Value, String> {
-        let (which, oscillator) = match command["oscillator"].as_u64() {
-            Some(0) => (0, Oscillator::A),
-            Some(1) => (1, Oscillator::B),
-            _ => return Err("no such oscillator".into()),
-        };
+        let which = command["oscillator"].as_u64();
+        let oscillator = *Oscillator::ALL
+            .iter()
+            .find(|o| which == Some(**o as u64))
+            .ok_or("no such oscillator")?;
         let text = command["table"].as_str().ok_or("no table")?;
         let table = OwnTable::from_text(text).map_err(|e| e.to_string())?;
-        self.shared.own_tables().set(which, Some(Arc::new(table)));
+        self.shared
+            .own_tables()
+            .set(oscillator as usize, Some(Arc::new(table)));
         let own = ParamId::osc(oscillator, OscParam::OwnTable);
         self.params.change(own, 1.0);
         Ok(json!({}))

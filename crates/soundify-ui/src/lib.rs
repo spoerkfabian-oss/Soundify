@@ -3,6 +3,8 @@
 
 pub use egui;
 
+mod arp_panel;
+mod choice_menu;
 mod editor;
 mod effects_panel;
 mod envelope_view;
@@ -10,8 +12,11 @@ mod filter_panel;
 mod keyboard;
 mod knob;
 mod lfo_view;
-mod matrix_window;
+mod matrix_panel;
 mod meter;
+mod mixer;
+mod number;
+mod sample_panel;
 mod sources;
 mod table_editor;
 pub mod theme;

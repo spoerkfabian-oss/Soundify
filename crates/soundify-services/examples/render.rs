@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use soundify_dsp::{
-    factory_library, Engine, ModSource, Patch, WarpMode, MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS,
+    factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch, Sample,
+    WarpMode, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS, SELF_TEST_SECONDS,
 };
 use soundify_model::{patch, Instrument, OscParam, Oscillator, ParamId, SharedState};
 
@@ -28,7 +29,7 @@ fn main() -> anyhow::Result<()> {
     println!("wrote {path}");
 
     // The heaviest load the synth allows: every voice with full unison on both oscillators.
-    for oscillator in &mut patch.oscillators {
+    for oscillator in &mut patch.oscillators[..2] {
         oscillator.enabled = true;
         oscillator.unison = MAX_UNISON;
     }
@@ -44,10 +45,11 @@ fn main() -> anyhow::Result<()> {
         let load = start.elapsed().as_secs_f32() / seconds * 100.0;
         println!("{name}: {load:.0} % of one core");
     };
-    patch.filter.drive = 0.5;
+    patch.filters[0].drive = 0.5;
+    let two = patch;
     println!("{MAX_VOICES} voices, 2 oscillators x {MAX_UNISON} unison, sub and noise");
     measure("no warp", patch);
-    patch.filter.enabled = true;
+    patch.filters[0].enabled = true;
     measure("no warp, filter", patch);
     patch.oscillators[0].warp = WarpMode::Fm;
     patch.oscillators[0].warp_amount = 0.5;
@@ -59,6 +61,57 @@ fn main() -> anyhow::Result<()> {
         oscillator.unison = 5;
     }
     measure("both with FM, filter, 5 unison", patch);
+
+    let mut three = two;
+    three.oscillators[2] = OscillatorSettings {
+        enabled: true,
+        ..two.oscillators[1]
+    };
+    three.filters = [true, true].map(|enabled| FilterSettings {
+        enabled,
+        drive: 0.5,
+        ..Default::default()
+    });
+    measure("3 oscillators, 2 filters", three);
+
+    for oscillator in &mut three.oscillators {
+        oscillator.warp = WarpMode::Fm;
+        oscillator.warp_amount = 0.5;
+    }
+    measure("all three with FM, 2 filters", three);
+    three.oscillators = three
+        .oscillators
+        .map(|o| OscillatorSettings { unison: 5, ..o });
+    measure("the same, 5 unison", three);
+    three.filters = three.filters.map(|f| FilterSettings { kind: 13, ..f });
+    measure("the same with vowel filters", three);
+
+    // Recordings; the engine is the same, only the sound differs.
+    let recording: Vec<[f32; 2]> = (0..10 * RATE)
+        .map(|i| [(i as f32 * 0.05).sin(), (i as f32 * 0.051).sin()])
+        .collect();
+    let recording = Arc::new(Sample::new(&recording, RATE as f32));
+    for (kind, name) in OSCILLATOR_KINDS.iter().enumerate().skip(1) {
+        for unison in [1, 5, 16] {
+            let mut p = patch;
+            for o in &mut p.oscillators {
+                (o.kind, o.unison) = (kind, unison);
+                (o.sample.loop_mode, o.sample.grain_rate) = (1, 200.0);
+            }
+            let mut engine = Engine::new(factory_library(), RATE as f32, p);
+            engine.set_own_samples(&std::array::from_fn(|_| Some(recording.clone())));
+            for i in 0..MAX_VOICES {
+                engine.note_on(36 + 3 * i as u8, 1.0);
+            }
+            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+            let start = Instant::now();
+            for _ in 0..400 {
+                engine.process(&mut l, &mut r);
+            }
+            let load = start.elapsed().as_secs_f32() / (102_400.0 / RATE as f32) * 100.0;
+            println!("2 x {name}, {unison} unison: {load:.0} % of one core");
+        }
+    }
 
     let effects = patch.effects.enabled;
     patch.effects.enabled = effects.map(|_| true);
@@ -81,6 +134,8 @@ fn main() -> anyhow::Result<()> {
         }
         let full = |id: ParamId| match id {
             UNISON_A | UNISON_B => 1.0,
+            // It would play one note instead of all.
+            _ if id == ParamId::arpeggiator().enabled => 0.0,
             _ if id.spec().key.ends_with("_enabled") => 1.0,
             _ => id.spec().default,
         };

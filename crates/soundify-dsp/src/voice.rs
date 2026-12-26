@@ -2,26 +2,28 @@
 
 use crate::controls::{ControlInput, Controls, OwnControls};
 use crate::envelope::{Envelope, EnvelopeRates};
-use crate::filter::{Filter, FilterBlock};
+use crate::filter::{pass_on, route, Filter, FilterBlock};
 use crate::modulation::{
     BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation,
 };
 use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
-use crate::patch::{Patch, OSCILLATOR_COUNT};
+use crate::patch::{
+    Patch, FILTER_COUNT, MODULATORS, NOISE_PLACE, OSCILLATOR_COUNT, OSCILLATOR_PLACES, SUB_PLACE,
+};
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
 #[derive(Debug, Clone, Copy)]
 pub struct VoiceBlock {
-    /// Oscillators A and B.
+    /// Oscillators A, B and C.
     pub oscillators: [OscillatorBlock; OSCILLATOR_COUNT],
     /// Sub oscillator.
     pub sub: OscillatorBlock,
     /// Noise source.
     pub noise: NoiseBlock,
-    /// Filter.
-    pub filter: FilterBlock,
+    /// Filters.
+    pub filters: [FilterBlock; FILTER_COUNT],
     /// Factor for the pitch of all notes: pitch bend and vibrato.
     pub pitch_factor: f32,
     /// Rates of the volume envelope.
@@ -29,7 +31,7 @@ pub struct VoiceBlock {
 }
 
 /// A slot that plays one note at a time.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Voice {
     note: u8,
     velocity: f32,
@@ -45,12 +47,30 @@ pub struct Voice {
     oscillators: [Oscillator; OSCILLATOR_COUNT],
     sub: Oscillator,
     noise: Noise,
-    filter: Filter,
+    filters: [Filter; FILTER_COUNT],
     modulation: NoteModulation,
     controls: OwnControls,
 }
 
 impl Voice {
+    /// A silent slot. Allocates.
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            filters: std::array::from_fn(|_| Filter::new(sample_rate)),
+            ..Self::default()
+        }
+    }
+
+    /// Ends the note at once.
+    pub fn silence(&mut self) {
+        let mut filters = std::mem::take(&mut self.filters);
+        filters.iter_mut().for_each(Filter::clear);
+        *self = Self {
+            filters,
+            ..Self::default()
+        };
+    }
+
     /// Starts a note. If the slot still sounds, the new note takes over its phases and
     /// levels, which avoids a click.
     pub fn press(&mut self, note: u8, velocity: f32, sample_rate: f32, age: u64) {
@@ -60,6 +80,9 @@ impl Voice {
             // The other envelopes stood still in silence.
             self.modulation = NoteModulation::default();
         }
+        self.oscillators
+            .iter_mut()
+            .for_each(Oscillator::press_again);
         self.note = note;
         self.velocity = velocity;
         self.sustained = false;
@@ -193,41 +216,51 @@ impl Voice {
         }
         let pitch = self.pitch * block.pitch_factor;
         let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
-        let mut wet = raw;
+        let mut wet = [raw; FILTER_COUNT];
         if self.fresh {
-            self.filter = Filter::default();
+            self.filters.iter_mut().for_each(Filter::clear);
         }
         let velocity = self.velocity;
-        // Every oscillator can be modulated by the other one.
-        let others = block.oscillators.iter().rev();
-        let blocks = block.oscillators.iter().zip(others);
-        let mut source = 0;
-        for (oscillator, (osc_block, other)) in self.oscillators.iter_mut().zip(blocks) {
-            if self.fresh {
-                oscillator.start(osc_block, pitch, self.velocity, &mut *random);
+        for (i, oscillator) in self.oscillators.iter_mut().enumerate() {
+            let own = &block.oscillators[i];
+            let other = &block.oscillators[MODULATORS[i]];
+            if self.fresh && i < 2 {
+                oscillator.start(own, pitch, velocity, &mut *random);
+            } else if self.fresh {
+                // Came later: with numbers of its own it leaves A and B as they were.
+                oscillator.start(own, pitch, velocity, numbers(self.age));
             }
-            block.filter.route(source, len, &mut raw, &mut wet, |out| {
-                oscillator.render(osc_block, other, waves, pitch, velocity, len, out);
+            let place = OSCILLATOR_PLACES[i];
+            route(&block.filters, place, len, &mut raw, &mut wet, |out| {
+                oscillator.render(own, other, waves, pitch, velocity, len, out);
             });
-            source += 1;
         }
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
-            self.sub.start(&block.sub, pitch, self.velocity, || 0);
-            self.noise.start(&block.noise, self.velocity, self.age);
+            self.sub.start(&block.sub, pitch, velocity, || 0);
+            self.noise.start(&block.noise, velocity, self.age);
         }
         let sub = &mut self.sub;
-        block.filter.route(source, len, &mut raw, &mut wet, |out| {
+        route(&block.filters, SUB_PLACE, len, &mut raw, &mut wet, |out| {
             sub.render(&block.sub, &block.sub, waves, pitch, velocity, len, out);
         });
         let noise = &mut self.noise;
-        block
-            .filter
-            .route(source + 1, len, &mut raw, &mut wet, |out| {
+        route(
+            &block.filters,
+            NOISE_PLACE,
+            len,
+            &mut raw,
+            &mut wet,
+            |out| {
                 noise.render(&block.noise, velocity, len, out);
-            });
-        let (filter, halfband) = (&mut self.filter, waves.halfband);
-        filter.render(&block.filter, halfband, pitch, &wet, len, &mut raw);
+            },
+        );
+        let ([first, second], halfband) = (&mut self.filters, waves.halfband);
+        let ([to_first, to_second], [block_1, block_2]) = (&mut wet, &block.filters);
+        pass_on(block_2, len, &mut raw, to_second, |out| {
+            first.render(block_1, halfband, pitch, to_first, len, out);
+        });
+        second.render(block_2, halfband, pitch, to_second, len, &mut raw);
         self.fresh = false;
         let [raw_left, raw_right] = &raw;
         let [left, right] = out;
@@ -242,5 +275,17 @@ impl Voice {
             *l += rl * level;
             *r += rr * level;
         }
+    }
+}
+
+/// A row of random numbers that depends only on `seed`.
+fn numbers(seed: u64) -> impl FnMut() -> u32 {
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    move || {
+        // xorshift64
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 32) as u32
     }
 }

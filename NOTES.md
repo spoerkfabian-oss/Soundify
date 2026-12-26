@@ -59,8 +59,24 @@
 | 2026-12-24 | The audio thread no longer allocates its buffer for Timesaver itself | the client can prepare it now; replaces the exception of 2026-12-23 |
 | 2026-12-24 | Buffers for Timesaver take 0.5 MB per thread instead of 2 MB | enough for a second of sound; it is emptied every 10 ms |
 | 2026-12-24 | Settings of the app are in `settings.json` in the user's folder for settings (`%APPDATA%\soundify`, `~/.config/soundify`) | first setting that has to survive a restart |
+| 2026-12-26 | Oscillator C and the second filter stand at the end of the parameter list | the released order stays as it is |
+| 2026-12-26 | The first filter keeps the name "Filter" for DAWs, only our window calls it 1 | Musiton addresses parameters by name |
+| 2026-12-26 | Oscillator C takes its start phases from the number of the note | A and B sound exactly as before |
+| 2026-12-26 | Octave, semitones, fine and unison are number fields instead of knobs; the matrix is a page instead of a window | room for three oscillators in the same window |
+| 2026-12-26 | Owner: the range of functions of Serum 2, a similar layout, but our own look and names | its design belongs to its maker |
+| 2026-12-26 | The arpeggiator's settings are not part of `Patch` and cannot be modulated | every modulated note copies the patch |
+| 2026-12-26 | Later built-in wavetables have 17 frames instead of 64 | all 40 take about 100 MB and 70 ms (4 cores); neighbours are blended anyway |
+| 2026-12-26 | Recordings are saved inside the DAW project in 16 bit, at most 30 seconds | as the owner decided for own wavetables; longer ones would make projects and memory large |
+| 2026-12-26 | A recording begins again when its key is repeated, a wavetable goes on | otherwise a recording that has ended would stay silent |
+| 2026-12-26 | Kind and loop mode have room for 16 names | names can be added without changing a released range |
+| 2026-12-26 | The wavetable display is the largest part of an oscillator; detune, blend, width and pan became number fields | owner: an oscillator view like Serum's; the colours and drawing are our own |
+| 2026-12-26 | A loop over a whole recording whose ends fit joins without a blend; otherwise it goes back to 10 ms at the earliest | a blend needs the sound in front of the loop |
 
 ## Open issues
+- **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.
+- `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
+- Recordings are read from WAV files only; MP3, FLAC, OGG and AIFF are missing.
+- **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
 - Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.

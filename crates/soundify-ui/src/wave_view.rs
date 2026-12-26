@@ -1,23 +1,31 @@
-//! Display of a wavetable: the current waveform (2D) or all frames behind each other (3D).
+//! Display of a wavetable: the current waveform (2D) or the whole table as a landscape (3D).
 
-use egui::{pos2, vec2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
+use egui::{pos2, vec2, Color32, CursorIcon, Mesh, Pos2, Rect, Rgba, Sense, Shape, Stroke, Ui};
+use egui::{Painter, Vec2};
 use soundify_dsp::{draw_oscillator, OscillatorSettings, Tables, OSCILLATOR_COUNT};
+use soundify_model::{OscParam, Oscillator, ParamId};
 
+use crate::knob::respond;
+use crate::sources::{take_dropped, Sound};
 use crate::theme;
 
 /// Points of the current waveform.
 const CYCLE_POINTS: usize = 256;
-/// Frames drawn in the 3D view, whatever the table has.
-const STACK_FRAMES: usize = 28;
-const STACK_POINTS: usize = 96;
-/// Part of the 3D view that the depth takes up.
-const DEPTH: Vec2 = vec2(0.28, 0.5);
+/// Frames of the landscape, whatever the table has.
+const STACK_FRAMES: usize = 40;
+const STACK_POINTS: usize = 128;
+/// Every so many frames have a line.
+const LINE_EVERY: usize = 3;
+/// Part of the view that the depth takes up.
+const DEPTH: Vec2 = vec2(0.24, 0.52);
+/// How much narrower the last frame is than the first.
+const PERSPECTIVE: f32 = 0.14;
 
-/// Wavetable display with a cache of the 3D view's frames.
+/// Wavetable display with a cache of the frames.
 #[derive(Debug, Default)]
 pub struct WaveView {
     flat: bool,
-    /// The settings of both oscillators it was made for, and the frames.
+    /// The settings of all oscillators it was made for, and the frames.
     stack: Option<(Oscillators, Vec<Vec<f32>>)>,
 }
 
@@ -29,59 +37,73 @@ impl WaveView {
         self.stack = None;
     }
 
-    /// Draws oscillator `which` as it sounds, warp included. A click switches between 2D and
-    /// 3D.
+    /// Draws an oscillator as it sounds, warp and movement included. Dragging changes the
+    /// position in the table, a click switches between 2D and 3D.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
         size: Vec2,
+        sound: &Sound,
         tables: &Tables,
         oscillators: &Oscillators,
-        which: usize,
+        which: Oscillator,
         accent: Color32,
     ) {
-        let position = oscillators.get(which).map_or(0.0, |o| o.position);
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let id = ParamId::osc(which, OscParam::Position);
+        let movement = -response.drag_delta().y / rect.height();
+        respond(ui, &response, sound.params, id, movement);
+        take_dropped(ui, &response, sound, id);
         if response.clicked() {
             self.flat = !self.flat;
         }
+        let which = which as usize;
+        let set = oscillators.get(which).map_or(0.0, |o| o.position);
+        // Where a note really is, if something moves it.
+        let moved = sound.shared.modulated_position(id);
+        let position = moved.map_or(set, |p| id.spec().curve.value(p));
+
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 4.0, theme::WELL);
         let mut cycle = [0.0; CYCLE_POINTS];
         draw_oscillator(tables, oscillators, which, position, &mut cycle);
-        if self.flat {
-            let area = rect.shrink2(vec2(8.0, 12.0));
-            let zero = area.center().y;
-            painter.hline(area.x_range(), zero, Stroke::new(1.0_f32, theme::LINE));
-            let points = curve(&cycle, area);
-            painter.add(fill(&points, zero, theme::faded(accent, 0.25)));
-            painter.add(Shape::line(points, Stroke::new(2.0_f32, accent)));
+        let area = if self.flat {
+            let area = rect.shrink2(vec2(8.0, 16.0));
+            painter.hline(
+                area.x_range(),
+                area.center().y,
+                Stroke::new(1.0_f32, theme::LINE),
+            );
+            area
         } else {
-            for (i, frame) in self
-                .frames(tables, oscillators, which)
-                .iter()
-                .enumerate()
-                .rev()
-            {
-                let depth = i as f32 / (STACK_FRAMES - 1) as f32;
-                let color = theme::faded(accent, 0.35 - 0.2 * depth);
-                let points = curve(frame, layer(rect, depth));
-                painter.add(Shape::line(points, Stroke::new(1.0_f32, color)));
-            }
-            let points = curve(&cycle, layer(rect, position));
-            painter.add(Shape::line(points, Stroke::new(2.5_f32, accent)));
-        }
+            let frames = self.frames(tables, oscillators, which);
+            landscape(&painter, rect, frames, accent);
+            layer(rect, position)
+        };
+        let points = curve(&cycle, area);
+        painter.add(fill(&points, area.center().y, theme::faded(accent, 0.22)));
+        // A wide faint line below the thin bright one glows.
+        painter.add(Shape::line(
+            points.clone(),
+            Stroke::new(5.0_f32, theme::faded(accent, 0.25)),
+        ));
+        let bright = mix(accent, Color32::WHITE, 0.45);
+        painter.add(Shape::line(points, Stroke::new(2.0_f32, bright)));
+        let mode = if self.flat { "2D" } else { "3D" };
         painter.text(
             rect.right_top() + vec2(-6.0, 4.0),
             egui::Align2::RIGHT_TOP,
-            if self.flat { "2D" } else { "3D" },
+            mode,
             theme::small_font(),
             theme::TEXT_DIM,
         );
-        response.on_hover_text("Click to switch between 2D and 3D");
+        response
+            .on_hover_cursor(CursorIcon::ResizeVertical)
+            .on_hover_text("Drag up or down = WT POS, click = 2D or 3D");
     }
 
-    /// The frames of the 3D view, computed again only when the settings change.
+    /// The frames of the landscape, computed again only when the table or its shape changes.
     fn frames(&mut self, tables: &Tables, oscillators: &Oscillators, which: usize) -> &[Vec<f32>] {
         if self.stack.as_ref().is_none_or(|(o, _)| o != oscillators) {
             let frames = (0..STACK_FRAMES)
@@ -98,13 +120,56 @@ impl WaveView {
     }
 }
 
-/// Where a frame is drawn in the 3D view; the first frame (depth 0) is in front.
+/// A surface through all frames, the first in front, with a line on some of them.
+fn landscape(painter: &Painter, rect: Rect, frames: &[Vec<f32>], accent: Color32) {
+    let depth = |i: usize| i as f32 / (frames.len().max(2) - 1) as f32;
+    let rows: Vec<Vec<Pos2>> = frames
+        .iter()
+        .enumerate()
+        .map(|(i, frame)| curve(frame, layer(rect, depth(i))))
+        .collect();
+    // From back to front, so that hills hide what lies behind them.
+    for i in (0..rows.len().saturating_sub(1)).rev() {
+        let mut mesh = Mesh::default();
+        for (row, frame) in [(i, &frames[i]), (i + 1, &frames[i + 1])] {
+            let away = 1.0 - 0.6 * depth(row);
+            for (at, s) in rows[row].iter().zip(frame.iter().cycle()) {
+                // High places are bright.
+                let light = (0.06 + 0.4 * (0.5 + 0.5 * s).clamp(0.0, 1.0)) * away;
+                mesh.colored_vertex(*at, mix(theme::WELL, accent, light));
+            }
+        }
+        let n = rows[i].len() as u32;
+        for k in 1..n {
+            mesh.add_triangle(k - 1, k, n + k - 1);
+            mesh.add_triangle(k, n + k, n + k - 1);
+        }
+        painter.add(Shape::mesh(mesh));
+        // Its far edge, which the surface would otherwise cover half; the nearest frame has
+        // nothing in front.
+        for line in [Some(i + 1), (i == 0).then_some(0)].into_iter().flatten() {
+            if line % LINE_EVERY == 0 {
+                let color = mix(theme::WELL, accent, 0.75 - 0.5 * depth(line));
+                let stroke = Stroke::new(1.0_f32, color);
+                painter.add(Shape::line(rows[line].clone(), stroke));
+            }
+        }
+    }
+}
+
+/// From `a` to `b` by a part of the way.
+fn mix(a: Color32, b: Color32, part: f32) -> Color32 {
+    (Rgba::from(a) * (1.0 - part) + Rgba::from(b) * part).into()
+}
+
+/// Where a frame is drawn in the landscape; the first frame (depth 0) is in front.
 fn layer(rect: Rect, depth: f32) -> Rect {
-    let area = rect.shrink(8.0);
-    let size = area.size() * (Vec2::splat(1.0) - DEPTH);
-    let front = area.left_bottom() - vec2(0.0, size.y);
+    let area = rect.shrink2(vec2(10.0, 9.0));
+    let front = area.size() * (Vec2::splat(1.0) - DEPTH);
+    let size = front * (1.0 - PERSPECTIVE * depth);
     let shift = area.size() * DEPTH * depth;
-    Rect::from_min_size(front + vec2(shift.x, -shift.y), size)
+    let bottom_left = area.left_bottom() + vec2(shift.x, -shift.y);
+    Rect::from_min_size(bottom_left - vec2(0.0, size.y), size)
 }
 
 /// Screen points of samples from -1 to 1, closed so that the cycle ends where it starts.

@@ -4,19 +4,24 @@
 //! Everything reachable from [`Engine::process`] runs on the audio thread and follows the
 //! real-time rules in `CLAUDE.md`.
 
+mod arpeggiator;
 mod controls;
 mod effects;
 mod engine;
 mod envelope;
 mod factory;
 mod filter;
+mod filter_kinds;
 mod fm;
 mod halfband;
 mod modulation;
+mod more_tables;
 mod noise;
 mod oscillator;
 mod patch;
 mod pitch;
+mod sample;
+mod sampler;
 mod self_test;
 mod smoothing;
 mod tables;
@@ -24,6 +29,7 @@ mod voice;
 mod warp;
 mod wavetable;
 
+pub use arpeggiator::{ArpSettings, ARP_MODES, ARP_STEPS};
 pub use effects::{
     effect_order, BandSettings, ChorusSettings, CompressorSettings, DelaySettings,
     DistortionSettings, EffectSettings, EqualizerSettings, FlangerSettings, HyperSettings,
@@ -42,11 +48,13 @@ pub use modulation::{
 pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
 pub use patch::{
-    FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FILTER_SOURCES,
-    OSCILLATOR_COUNT, SUB_SHAPES,
+    FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FILTER_COUNT,
+    FILTER_SOURCES, OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES,
 };
+pub use sample::{Sample, MAX_SAMPLE_SECONDS};
+pub use sampler::{SampleSettings, LOOP_MODES};
 pub use self_test::SELF_TEST_SECONDS;
-pub use tables::{OwnWavetables, Tables};
+pub use tables::{OwnSamples, OwnWavetables, Tables};
 pub use warp::{draw_oscillator, WarpMode, WARP_MODES};
 pub use wavetable::{cycle_of, spectrum_of, Spectrum, Wavetable};
 

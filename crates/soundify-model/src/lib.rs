@@ -1,23 +1,29 @@
 //! What a sound consists of and every way to change it: the parameters, their ranges and
 //! names, and the state that the interface and the audio thread share.
 
+mod choices;
 mod effect_params;
 mod instrument;
 mod matrix;
 mod midi;
+mod own_sample;
+mod own_store;
 mod own_table;
-mod own_tables;
 mod params;
 mod shared;
 mod store;
 mod value;
 
+pub use choices::{shared_warps, Choice};
 pub use instrument::Instrument;
 pub use matrix::{source_key, source_name, Assignment, ModMatrix};
 pub use midi::{MidiMessage, MidiSource};
+pub use own_sample::OwnSample;
+pub use own_store::{OwnSamples, OwnSound, OwnStore, OwnTables, Ready};
 pub use own_table::{draw_line, set_harmonic, smooth, LoadError, OwnTable, FRAME_LEN, MAX_FRAMES};
-pub use own_tables::OwnTables;
-pub use params::{patch, LfoParams, OscParam, Oscillator, ParamId, ParamSpec};
+pub use params::{
+    patch, ArpParams, FilterParams, LfoParams, OscParam, Oscillator, ParamId, ParamSpec,
+};
 pub use shared::{Keys, SharedState};
 pub use store::{ParamAccess, ParamStore};
 pub use value::{Curve, Format};

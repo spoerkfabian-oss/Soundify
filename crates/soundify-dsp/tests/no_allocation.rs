@@ -37,6 +37,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         position: 0.3,
         warp: WarpMode::Off,
         warp_amount: 0.0,
+        warp_2: WarpMode::Off,
+        warp_2_amount: 0.0,
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
@@ -46,9 +48,11 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         width: 1.0,
         pan: 0.0,
         level: 0.7,
+        kind: 0,
+        sample: SampleSettings::default(),
     };
     let mut patch = Patch {
-        oscillators: [oscillator; 2],
+        oscillators: [oscillator; 3],
         sub: SubSettings {
             enabled: true,
             shape: 0,
@@ -60,15 +64,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             kind: 0,
             level: 1.0,
         },
-        filter: FilterSettings {
-            enabled: true,
-            kind: 0,
-            cutoff_hz: 1_000.0,
-            resonance: 0.0,
-            drive: 0.0,
-            key_tracking: 0.0,
-            sources: [true; 4],
-        },
+        filters: Default::default(),
+        filters_in_series: false,
         amp_envelope: EnvelopeSettings {
             attack: 0.01,
             decay: 0.1,
@@ -85,6 +82,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         let cycle = cycle_of(&[(level, 0.0), (0.1, 0.0)], 2048);
         Arc::new(Wavetable::from_cycles_as_loud("", &[cycle]))
     });
+    let recordings = [0.1, 0.4].map(|level| Arc::new(Sample::new(&[[level; 2]; 9_000], 44_100.0)));
     let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
 
     let before = CALLS.with(Cell::get);
@@ -106,18 +104,30 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[0].own_table = i % 3 != 0;
         patch.oscillators[1].own_table = i % 5 != 0;
         let choose = |i: usize| (i % 3 != 2).then(|| own[i % 2].clone());
-        engine.set_own_tables(&[choose(i), choose(i / 2)]);
+        engine.set_own_tables(&[choose(i), choose(i / 2), choose(i / 3)]);
+        let choose = |i: usize| (i % 5 != 2).then(|| recordings[i % 2].clone());
+        engine.set_own_samples(&[choose(i / 9), choose(i / 7), choose(i / 11)]);
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
-        patch.filter = FilterSettings {
-            enabled: i % 50 < 35,
-            kind: i / 5 % FILTER_TYPES.len(),
+        patch.oscillators[2].enabled = i % 7 != 0;
+        patch.oscillators[2].warp = WarpMode::from_index(i / 15 % 8);
+        for (o, oscillator) in patch.oscillators.iter_mut().enumerate() {
+            oscillator.warp_2 = WarpMode::from_index((i / 7 + 5 * o) % WARP_MODES.len());
+            oscillator.warp_2_amount = (i % 9) as f32 / 8.0;
+            oscillator.kind = (i / 14 + o) % OSCILLATOR_KINDS.len();
+            oscillator.sample.loop_mode = i / 5 % LOOP_MODES.len();
+            oscillator.sample.grain_rate = 10.0 * (i % 20) as f32;
+        }
+        patch.filters = std::array::from_fn(|f| FilterSettings {
+            enabled: (i + 20 * f) % 50 < 35,
+            kind: (i / 5 + f) % FILTER_TYPES.len(),
             cutoff_hz: 20.0 * (i % 60) as f32 * 5.0,
             resonance: (i % 11) as f32 / 10.0,
             drive: (i % 4) as f32 / 3.0,
             key_tracking: (i % 3) as f32 / 2.0,
-            sources: std::array::from_fn(|s| i / 6 % 5 != s),
-        };
+            sources: std::array::from_fn(|s| (i / 6 + f) % 6 != s),
+        });
+        patch.filters_in_series = i / 8 % 2 == 0;
         let effects = &mut patch.effects;
         effects.enabled = std::array::from_fn(|e| (i / 12 + e) % 4 != 0);
         effects.order = std::array::from_fn(|e| (i / 30 + 2 * e) % EFFECTS);
@@ -128,6 +138,17 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);
         engine.set_patch(patch);
+        engine.set_arpeggiator(ArpSettings {
+            enabled: i % 40 < 30,
+            mode: i / 3 % ARP_MODES.len(),
+            beats: 0.02 * (i % 5) as f32,
+            octaves: i % 5,
+            gate: (i % 7) as f32 / 6.0,
+            swing: (i % 4) as f32 / 3.0,
+            hold: i / 60 % 2 == 0,
+            steps: i % 18,
+            ..ArpSettings::default()
+        });
         engine.process(&mut l, &mut r);
     }
     engine.release_all();

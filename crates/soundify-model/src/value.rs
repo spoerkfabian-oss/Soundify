@@ -86,6 +86,8 @@ pub enum Format {
     Seconds,
     /// "4.0 : 1", of a compressor.
     Ratio,
+    /// Name of a key: 60 is "C4".
+    Key,
     /// A plain whole number.
     Count,
     /// "On" or "Off".
@@ -93,6 +95,11 @@ pub enum Format {
     /// Name from a list, by its place.
     Choice(&'static [&'static str]),
 }
+
+/// Names of the keys of an octave.
+const KEYS: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 impl Format {
     /// Text for `value`.
@@ -119,6 +126,10 @@ impl Format {
             Format::Seconds if value < 0.9995 => format!("{:.0} ms", value * 1000.0),
             Format::Seconds => format!("{value:.2} s"),
             Format::Ratio => format!("{value:.1} : 1"),
+            Format::Key => {
+                let key = value.clamp(0.0, 127.0) as usize;
+                format!("{}{}", KEYS[key % 12], key as i32 / 12 - 1)
+            }
             Format::Count => format!("{value:.0}"),
             Format::Switch => if value >= 0.5 { "On" } else { "Off" }.into(),
             // Places that are kept for later names do the same as the last one.
@@ -150,6 +161,15 @@ impl Format {
             },
             Format::Decibels if text.starts_with("-inf") => 0.0,
             Format::Decibels => 10.0_f32.powf(number.ok()? / 20.0),
+            // Also the number of the key.
+            Format::Key if number.is_err() => {
+                let letters = text
+                    .find(|c: char| c == '-' || c.is_ascii_digit())
+                    .unwrap_or(text.len());
+                let (name, octave) = text.split_at(letters);
+                let place = KEYS.iter().position(|k| k.eq_ignore_ascii_case(name))?;
+                (octave.parse::<i8>().ok()? as f32 + 1.0) * 12.0 + place as f32
+            }
             Format::Seconds if unit == "ms" => number.ok()? / 1000.0,
             Format::Hertz if unit.starts_with('k') => number.ok()? * 1000.0,
             Format::Switch => match text.as_str() {
@@ -187,6 +207,8 @@ mod tests {
             (CHOICE, 1.0, "Saw to Square"),
             (CHOICE, 99.0, "Saw to Square"),
             (Format::Ratio, 4.0, "4.0 : 1"),
+            (Format::Key, 60.0, "C4"),
+            (Format::Key, 1.0, "C#-1"),
         ] {
             assert_eq!(format.text(value), text);
         }
@@ -194,7 +216,13 @@ mod tests {
 
     #[test]
     fn nonsense_is_not_a_value() {
-        for f in [Format::Percent, Format::Pan, Format::Seconds, CHOICE] {
+        for f in [
+            Format::Percent,
+            Format::Pan,
+            Format::Seconds,
+            Format::Key,
+            CHOICE,
+        ] {
             assert_eq!(f.parse("banana"), None, "{f:?}");
             assert_eq!(f.parse(""), None, "{f:?}");
         }

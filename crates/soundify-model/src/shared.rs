@@ -2,7 +2,7 @@
 
 use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
-use crate::own_tables::OwnTables;
+use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
 use soundify_dsp::{Transport, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -57,11 +57,14 @@ pub struct SharedState {
     peak: AtomicU32,
     voices: AtomicU32,
     own_tables: OwnTables,
+    own_samples: OwnSamples,
     midi: MidiState,
     matrix: ModMatrix,
     /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
     tempo: AtomicU32,
     modulated: Modulated,
+    /// The step of the arpeggiator that sounds, counted from 1; 0 for none.
+    arp_step: AtomicU32,
 }
 
 /// Where the modulation of the newest note stands, as `f32` bits. NaN if there is none.
@@ -84,6 +87,11 @@ impl SharedState {
     /// The own wavetables. Not for the audio thread.
     pub fn own_tables(&self) -> &OwnTables {
         &self.own_tables
+    }
+
+    /// The recordings of the oscillators.
+    pub fn own_samples(&self) -> &OwnSamples {
+        &self.own_samples
     }
 
     /// The modulation matrix. Not for the audio thread.
@@ -120,6 +128,17 @@ impl SharedState {
     pub(crate) fn report_position(&self, id: ParamId, position: Option<f32>) {
         let bits = position.unwrap_or(f32::NAN).to_bits();
         self.modulated.positions[id.index()].store(bits, Ordering::Relaxed);
+    }
+
+    /// Interface: the step of the arpeggiator that sounds, if it plays.
+    pub fn arp_step(&self) -> Option<usize> {
+        (self.arp_step.load(Ordering::Relaxed) as usize).checked_sub(1)
+    }
+
+    /// Audio thread: reports the step of the arpeggiator.
+    pub(crate) fn report_arp_step(&self, step: Option<usize>) {
+        let step = step.map_or(0, |s| s as u32 + 1);
+        self.arp_step.store(step, Ordering::Relaxed);
     }
 
     /// Audio thread: reports where the LFOs stand.
