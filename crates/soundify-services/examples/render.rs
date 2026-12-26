@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use soundify_dsp::{
-    factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch, WarpMode,
-    MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS,
+    factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch, Sample,
+    WarpMode, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS, SELF_TEST_SECONDS,
 };
 use soundify_model::{patch, Instrument, OscParam, Oscillator, ParamId, SharedState};
 
@@ -85,6 +85,33 @@ fn main() -> anyhow::Result<()> {
     measure("the same, 5 unison", three);
     three.filters = three.filters.map(|f| FilterSettings { kind: 13, ..f });
     measure("the same with vowel filters", three);
+
+    // Recordings; the engine is the same, only the sound differs.
+    let recording: Vec<[f32; 2]> = (0..10 * RATE)
+        .map(|i| [(i as f32 * 0.05).sin(), (i as f32 * 0.051).sin()])
+        .collect();
+    let recording = Arc::new(Sample::new(&recording, RATE as f32));
+    for (kind, name) in OSCILLATOR_KINDS.iter().enumerate().skip(1) {
+        for unison in [1, 5, 16] {
+            let mut p = patch;
+            for o in &mut p.oscillators {
+                (o.kind, o.unison) = (kind, unison);
+                (o.sample.loop_mode, o.sample.grain_rate) = (1, 200.0);
+            }
+            let mut engine = Engine::new(factory_library(), RATE as f32, p);
+            engine.set_own_samples(&std::array::from_fn(|_| Some(recording.clone())));
+            for i in 0..MAX_VOICES {
+                engine.note_on(36 + 3 * i as u8, 1.0);
+            }
+            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+            let start = Instant::now();
+            for _ in 0..400 {
+                engine.process(&mut l, &mut r);
+            }
+            let load = start.elapsed().as_secs_f32() / (102_400.0 / RATE as f32) * 100.0;
+            println!("2 x {name}, {unison} unison: {load:.0} % of one core");
+        }
+    }
 
     let effects = patch.effects.enabled;
     patch.effects.enabled = effects.map(|_| true);

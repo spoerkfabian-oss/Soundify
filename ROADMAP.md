@@ -46,7 +46,7 @@ The owner wants its range of functions with a similar way of working, in a look 
 - [x] Oscillator C; a second filter, side by side or in series; pages OSC, MIX, FX, MATRIX
 - [x] Arpeggiator: eight orders, octaves, gate, swing, hold, pattern of 16 steps with loudness and semitones
 - [x] 40 wavetables; filter types peak, ladder, comb, vowel, phaser; 12 more warps and a second warp for every oscillator
-- [ ] Oscillators that play samples, and grains of them
+- [x] Oscillators that play samples, and grains of them
 - [ ] More envelopes and LFOs
 - [ ] **Accepted when**: every new source and mode has an aliasing and a click test, and 16 notes with the usual settings stay below 50 % of a core
 

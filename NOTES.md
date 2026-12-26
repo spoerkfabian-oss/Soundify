@@ -66,8 +66,13 @@
 | 2026-12-26 | Owner: the range of functions of Serum 2, a similar layout, but our own look and names | its design belongs to its maker |
 | 2026-12-26 | The arpeggiator's settings are not part of `Patch` and cannot be modulated | every modulated note copies the patch |
 | 2026-12-26 | Later built-in wavetables have 17 frames instead of 64 | all 40 take about 100 MB and 70 ms (4 cores); neighbours are blended anyway |
+| 2026-12-26 | Recordings are saved inside the DAW project in 16 bit, at most 30 seconds | as the owner decided for own wavetables; longer ones would make projects and memory large |
+| 2026-12-26 | A recording begins again when its key is repeated, a wavetable goes on | otherwise a recording that has ended would stay silent |
+| 2026-12-26 | Kind and loop mode have room for 16 names | names can be added without changing a released range |
 
 ## Open issues
+- `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
+- Recordings are read from WAV files only; MP3, FLAC, OGG and AIFF are missing.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
 - Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.

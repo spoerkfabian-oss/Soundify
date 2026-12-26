@@ -407,6 +407,9 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
             0.0,
         ));
     }
+    for oscillator in Oscillator::ALL {
+        specs.extend(SAMPLE_PARAMS.map(|p| oscillator_spec(oscillator, p)));
+    }
     specs
 });
 
@@ -951,6 +954,9 @@ impl ParamId {
                     | OscParam::MoreTables
                     | OscParam::MoreWarps
                     | OscParam::Warp2
+                    | OscParam::Kind
+                    | OscParam::Root
+                    | OscParam::LoopMode
                     | OscParam::Unison,
                 ) => return None,
                 (which, _) => Part::Oscillator(which),
