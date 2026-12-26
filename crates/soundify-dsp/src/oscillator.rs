@@ -2,7 +2,7 @@
 
 use crate::fm::{fm_depth, Fm, FmInput, Ramp};
 use crate::halfband::Halfband;
-use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
+use crate::patch::{OscillatorSettings, MODULATORS, OSCILLATOR_COUNT};
 use crate::smoothing::Smoother;
 use crate::tables::{TableRef, Tables};
 use crate::warp::{WarpMode, WarpedCycle};
@@ -23,7 +23,7 @@ pub type Gains = [f32; 2];
 pub enum Wave {
     /// A wavetable as it is.
     Table(TableRef),
-    /// The reshaped cycle of oscillator A (0) or B (1).
+    /// The reshaped cycle of an oscillator.
     Warped(usize),
 }
 
@@ -42,8 +42,9 @@ impl Source {
         oscillators: &[OscillatorSettings; OSCILLATOR_COUNT],
         tables: &Tables,
     ) -> Self {
-        let [a, b] = oscillators;
-        let (own, other) = if which == 0 { (a, b) } else { (b, a) };
+        let which = which.min(OSCILLATOR_COUNT - 1);
+        let modulator = MODULATORS[which];
+        let (own, other) = (&oscillators[which], &oscillators[modulator]);
         let wave = |which: usize, s: &OscillatorSettings| {
             if s.warp.reshapes_cycle() {
                 Wave::Warped(which)
@@ -53,7 +54,7 @@ impl Source {
         };
         Self {
             wave: wave(which, own),
-            modulator: (own.warp == WarpMode::Fm).then(|| wave(1 - which.min(1), other)),
+            modulator: (own.warp == WarpMode::Fm).then(|| wave(modulator, other)),
         }
     }
 
@@ -71,7 +72,7 @@ impl Source {
 pub struct Waves<'a> {
     /// All wavetables.
     pub tables: &'a Tables,
-    /// The reshaped cycles of oscillators A and B.
+    /// The reshaped cycles of the oscillators.
     pub warped: &'a [WarpedCycle; OSCILLATOR_COUNT],
     /// Filter for the double sample rate.
     pub halfband: &'a Halfband,

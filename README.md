@@ -2,7 +2,7 @@
 
 A wavetable synthesizer for Windows 10/11 and Linux: a desktop app that updates itself, and a VST3/CLAP plugin.
 
-Now: two wavetable oscillators with up to 16 unison voices and warp modes (Bend, Asym, PWM, Sync, FM), sub oscillator, noise, 16 notes, four built-in wavetables with 2D/3D display, own wavetables (import WAV files, draw, set harmonics), filter (low, high, band, notch) with drive, three envelopes, four LFOs with shapes you draw, four macros, on-screen piano, nine effects in any order (Hyper/Dimension, distortion, flanger, phaser, chorus, delay, compressor with multiband, reverb, EQ). Coming: presets — see [ROADMAP.md](ROADMAP.md).
+Now: three wavetable oscillators with up to 16 unison voices and warp modes (Bend, Asym, PWM, Sync, FM), sub oscillator, noise, 16 notes, four built-in wavetables with 2D/3D display, own wavetables (import WAV files, draw, set harmonics), two filters (low, high, band, notch) with drive, side by side or in series, three envelopes, four LFOs with shapes you draw, four macros, on-screen piano, nine effects in any order (Hyper/Dimension, distortion, flanger, phaser, chorus, delay, compressor with multiband, reverb, EQ). Coming: presets — see [ROADMAP.md](ROADMAP.md).
 
 ## Install on Windows
 
@@ -33,9 +33,11 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
-- Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Right-click the knob to change or remove it; **Matrix** lists everything.
+- Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Right-click the knob to change or remove it; the page **MATRIX** lists everything.
 - LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
 - Click a waveform to switch between 2D and 3D.
+- **MIX** shows loudness, place and filters of all sources. In the filter section, **1** and **2** choose the filter; **1 ➡ 2** puts them in series.
+- Small number fields (OCT, SEMI, FINE, UNISON) work like knobs: drag up/down.
 - Effects: click **FX** below the name (**OSC** goes back). Click an effect to switch it on, drag it up or down to change the order. ENV, LFO and macros can be dragged onto its knobs too.
 
 ## With Claude Code or in a terminal

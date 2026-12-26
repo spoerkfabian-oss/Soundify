@@ -276,6 +276,7 @@ impl TableEditor {
         let (name, accent) = match self.oscillator {
             Oscillator::A => ("OSC A – own wavetable", theme::ACCENT_A),
             Oscillator::B => ("OSC B – own wavetable", theme::ACCENT_B),
+            Oscillator::C => ("OSC C – own wavetable", theme::ACCENT_C),
         };
         let mut open = true;
         egui::Window::new(name)

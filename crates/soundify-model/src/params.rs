@@ -17,12 +17,23 @@ use crate::value::{Curve, Format};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParamId(usize);
 
-/// The two wavetable oscillators.
+/// The wavetable oscillators.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(missing_docs)]
 pub enum Oscillator {
     A,
     B,
+    C,
+}
+
+impl Oscillator {
+    /// All of them.
+    pub const ALL: [Self; OSCILLATOR_COUNT] = [Self::A, Self::B, Self::C];
+
+    /// Its letter.
+    pub fn letter(self) -> &'static str {
+        ["A", "B", "C"][self as usize]
+    }
 }
 
 /// The parameters each oscillator has.
@@ -65,17 +76,26 @@ const OSC_PARAMS: [OscParam; 15] = [
     OscParam::OwnTable,
 ];
 
-const AFTER_OSCILLATORS: usize = OSCILLATOR_COUNT * OSC_PARAMS.len();
+/// Oscillators A and B. C came later and stands further down.
+const AFTER_OSCILLATORS: usize = 2 * OSC_PARAMS.len();
 
 /// The sub oscillator has 4 parameters, the noise source 3.
 const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
 /// Volume envelope, master, bend range and filter.
 const AFTER_FILTER: usize = AFTER_SOURCES + 16;
+const FILTER_1: usize = AFTER_SOURCES + 6;
+const FILTER_2: usize = AFTER_OSC_C + 1;
 const AFTER_ENVELOPES: usize = AFTER_FILTER + 4 * EXTRA_ENVELOPES;
 const AFTER_LFOS: usize = AFTER_ENVELOPES + 4 * LFO_COUNT;
 const AFTER_MACROS: usize = AFTER_LFOS + MACRO_COUNT;
 const AFTER_EFFECTS: usize = AFTER_MACROS + ROWS.len();
 const AFTER_ORDER: usize = AFTER_EFFECTS + EFFECTS;
+const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
+/// The button that sends oscillator C through the first filter, the second filter and the
+/// button that puts the filters in series.
+const AFTER_FILTER_2: usize = AFTER_OSC_C + 1 + FILTER_PARAMS + 1;
+/// Parameters of a filter. The first one has the last of them further down.
+const FILTER_PARAMS: usize = 6 + FILTER_SOURCES;
 
 /// Everything there is to know about a parameter except its current value.
 #[derive(Debug, Clone, PartialEq)]
@@ -232,56 +252,12 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         Format::Semitones,
         2.0,
     ));
-    // After the others, because they came later.
-    let cutoff = Curve::Exponential {
-        min: 20.0,
-        max: 20_000.0,
-    };
-    let types = steps(0, last(&FILTER_TYPES));
     let (amount, switch) = (Curve::Linear { min: 0.0, max: 1.0 }, steps(0, 1));
-    for (key, name, label, curve, format, default) in [
-        ("enabled", "On", "ON", switch, Format::Switch, 0.0),
-        (
-            "type",
-            "Type",
-            "TYPE",
-            types,
-            Format::Choice(&FILTER_TYPES),
-            1.0,
-        ),
-        ("cutoff", "Cutoff", "CUTOFF", cutoff, Format::Hertz, 1_000.0),
-        (
-            "resonance",
-            "Resonance",
-            "RES",
-            amount,
-            Format::Percent,
-            0.0,
-        ),
-        ("drive", "Drive", "DRIVE", amount, Format::Percent, 0.0),
-        (
-            "key_tracking",
-            "Key Tracking",
-            "KEYS",
-            amount,
-            Format::Percent,
-            0.0,
-        ),
-        ("osc_a", "Osc A", "A", switch, Format::Switch, 1.0),
-        ("osc_b", "Osc B", "B", switch, Format::Switch, 1.0),
-        ("sub", "Sub", "SUB", switch, Format::Switch, 1.0),
-        ("noise", "Noise", "NOISE", switch, Format::Switch, 1.0),
-    ] {
-        specs.push(spec(
-            format!("filter_{key}"),
-            format!("Filter {name}"),
-            label,
-            "Filter",
-            curve,
-            format,
-            default,
-        ));
-    }
+    let [mut filter_1, filter_2] = [("filter", "Filter"), ("filter_2", "Filter 2")]
+        .map(|(key, name)| filter_specs(key, name).to_vec());
+    // This source came later.
+    let from_c = filter_1.pop();
+    specs.append(&mut filter_1);
     for (number, group) in (2..).zip(ENVELOPES) {
         for (key, label, curve, format, default) in [
             ("attack", "ATTACK", time(10.0), Format::Seconds, 0.003),
@@ -352,6 +328,18 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     }
     specs.extend(ROWS.iter().map(|row| row.spec()));
     specs.extend((0..EFFECTS).map(slot_spec));
+    specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::C, p)));
+    specs.extend(from_c);
+    specs.extend(filter_2);
+    specs.push(spec(
+        "filter_2_series".into(),
+        "Filters In Series".into(),
+        "SERIES",
+        "Filter 2",
+        switch,
+        Format::Switch,
+        0.0,
+    ));
     specs
 });
 
@@ -386,6 +374,35 @@ fn spec(
         format,
         default: curve.position(default),
     }
+}
+
+fn filter_specs(key_prefix: &str, group: &'static str) -> [ParamSpec; FILTER_PARAMS] {
+    let cutoff = Curve::Exponential {
+        min: 20.0,
+        max: 20_000.0,
+    };
+    let steps = |max| Curve::Steps { min: 0, max };
+    let types = steps(FILTER_TYPES.len() as i32 - 1);
+    let (amount, switch) = (Curve::Linear { min: 0.0, max: 1.0 }, steps(1));
+    let (type_names, percent) = (Format::Choice(&FILTER_TYPES), Format::Percent);
+    [
+        ("enabled", "On", "ON", switch, Format::Switch, 0.0),
+        ("type", "Type", "TYPE", types, type_names, 1.0),
+        ("cutoff", "Cutoff", "CUTOFF", cutoff, Format::Hertz, 1_000.0),
+        ("resonance", "Resonance", "RES", amount, percent, 0.0),
+        ("drive", "Drive", "DRIVE", amount, percent, 0.0),
+        ("key_tracking", "Key Tracking", "KEYS", amount, percent, 0.0),
+        ("osc_a", "Osc A", "A", switch, Format::Switch, 1.0),
+        ("osc_b", "Osc B", "B", switch, Format::Switch, 1.0),
+        ("sub", "Sub", "SUB", switch, Format::Switch, 1.0),
+        ("noise", "Noise", "NOISE", switch, Format::Switch, 1.0),
+        ("osc_c", "Osc C", "C", switch, Format::Switch, 1.0),
+    ]
+    .map(|(key, name, label, curve, format, default)| {
+        let key = format!("{key_prefix}_{key}");
+        let name = format!("{group} {name}");
+        spec(key, name, label, group, curve, format, default)
+    })
 }
 
 fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
@@ -501,10 +518,10 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
         OscParam::Pan => ("pan", "Pan", "PAN", linear(-1.0, 1.0), Format::Pan, 0.0),
         OscParam::Level => ("level", "Level", "LEVEL", LEVEL, Format::Decibels, 0.75),
     };
-    let (key_prefix, name_prefix, group) = if is_a {
-        ("osc_a", "A", "Oscillator A")
-    } else {
-        ("osc_b", "B", "Oscillator B")
+    let (key_prefix, name_prefix, group) = match oscillator {
+        Oscillator::A => ("osc_a", "A", "Oscillator A"),
+        Oscillator::B => ("osc_b", "B", "Oscillator B"),
+        Oscillator::C => ("osc_c", "C", "Oscillator C"),
     };
     spec(
         format!("{key_prefix}_{key}"),
@@ -519,7 +536,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_ORDER;
+    pub const COUNT: usize = AFTER_FILTER_2;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -546,29 +563,62 @@ impl ParamId {
     pub const MASTER: Self = Self(AFTER_SOURCES + 4);
     /// How far pitch bend goes.
     pub const BEND_RANGE: Self = Self(AFTER_SOURCES + 5);
-    /// Filter on or off.
-    pub const FILTER_ENABLED: Self = Self(AFTER_SOURCES + 6);
-    /// Kind and slope of the filter.
-    pub const FILTER_TYPE: Self = Self(AFTER_SOURCES + 7);
-    /// Cutoff frequency.
-    pub const FILTER_CUTOFF: Self = Self(AFTER_SOURCES + 8);
-    /// Peak at the cutoff frequency.
-    pub const FILTER_RESONANCE: Self = Self(AFTER_SOURCES + 9);
-    /// Distortion in front of the filter.
-    pub const FILTER_DRIVE: Self = Self(AFTER_SOURCES + 10);
-    /// How far the cutoff follows the keys.
-    pub const FILTER_KEY_TRACKING: Self = Self(AFTER_SOURCES + 11);
-    /// Which sources go through the filter: oscillators A and B, sub oscillator, noise.
-    pub const FILTER_SOURCES: [Self; FILTER_SOURCES] = [
-        Self(AFTER_SOURCES + 12),
-        Self(AFTER_SOURCES + 13),
-        Self(AFTER_SOURCES + 14),
-        Self(AFTER_SOURCES + 15),
-    ];
+    /// First filter on or off.
+    pub const FILTER_ENABLED: Self = Self(FILTER_1);
+    /// Cutoff frequency of the first filter.
+    pub const FILTER_CUTOFF: Self = Self(FILTER_1 + 2);
+    /// Peak at the cutoff frequency of the first filter.
+    pub const FILTER_RESONANCE: Self = Self(FILTER_1 + 3);
+    /// Everything that leaves the first filter goes through the second one.
+    pub const FILTER_SERIES: Self = Self(AFTER_FILTER_2 - 1);
+
+    /// The parameters of a filter.
+    pub fn filter(which: usize) -> FilterParams {
+        let first = if which == 0 { FILTER_1 } else { FILTER_2 };
+        let mut sources = std::array::from_fn(|i| Self(first + 6 + i));
+        if which == 0 {
+            sources[FILTER_SOURCES - 1] = Self(AFTER_OSC_C);
+        }
+        FilterParams {
+            enabled: Self(first),
+            kind: Self(first + 1),
+            cutoff: Self(first + 2),
+            resonance: Self(first + 3),
+            drive: Self(first + 4),
+            key_tracking: Self(first + 5),
+            sources,
+        }
+    }
+
+    /// The filter it belongs to and its place there, except for the sources.
+    fn filter_place(self) -> Option<(usize, usize)> {
+        [FILTER_1, FILTER_2]
+            .iter()
+            .enumerate()
+            .find_map(|(which, first)| {
+                let place = self.0.checked_sub(*first)?;
+                (place < 6).then_some((which, place))
+            })
+    }
+
+    /// The oscillator it belongs to.
+    fn osc_param(self) -> Option<(usize, OscParam)> {
+        let place = match self.0 {
+            i if i < AFTER_OSCILLATORS => i,
+            i => i.checked_sub(AFTER_ORDER)? + AFTER_OSCILLATORS,
+        };
+        let which = place / OSC_PARAMS.len();
+        (which < OSCILLATOR_COUNT).then(|| (which, OSC_PARAMS[place % OSC_PARAMS.len()]))
+    }
 
     /// A parameter of an oscillator.
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
-        Self(oscillator as usize * OSC_PARAMS.len() + param as usize)
+        let first = match oscillator {
+            Oscillator::A => 0,
+            Oscillator::B => OSC_PARAMS.len(),
+            Oscillator::C => AFTER_ORDER,
+        };
+        Self(first + param as usize)
     }
 
     /// Attack, decay, sustain and release of an envelope. The first one shapes the volume.
@@ -642,20 +692,21 @@ impl ParamId {
             Self::NOISE_LEVEL => Part::Noise,
             Self::AMP_ATTACK | Self::AMP_DECAY | Self::AMP_SUSTAIN | Self::AMP_RELEASE => Part::Amp,
             Self::MASTER => Part::Master,
-            Self::FILTER_CUTOFF
-            | Self::FILTER_RESONANCE
-            | Self::FILTER_DRIVE
-            | Self::FILTER_KEY_TRACKING => Part::Filter,
-            Self(index) if index < AFTER_OSCILLATORS => {
-                match OSC_PARAMS[index % OSC_PARAMS.len()] {
+            _ if self.osc_param().is_some() => match self.osc_param()? {
+                (
+                    _,
                     OscParam::Enabled
                     | OscParam::Table
                     | OscParam::OwnTable
                     | OscParam::Warp
-                    | OscParam::Unison => return None,
-                    _ => Part::Oscillator(index / OSC_PARAMS.len()),
-                }
-            }
+                    | OscParam::Unison,
+                ) => return None,
+                (which, _) => Part::Oscillator(which),
+            },
+            _ if self.filter_place().is_some() => match self.filter_place()? {
+                (_, 0 | 1) => return None,
+                (which, _) => Part::Filter(which),
+            },
             _ => {
                 let row = self.effect_row()?;
                 return row.can_be_modulated().then_some(Part::Effects);
@@ -712,6 +763,25 @@ pub(crate) const SYNC_NAMES: [&str; SYNC_RATES.len()] = {
 };
 /// Names of the LFO modes. The order is part of saved sounds: never change it.
 const LFO_MODES: [&str; 3] = ["Free", "Trigger", "Envelope"];
+
+/// The parameters of a filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FilterParams {
+    /// On or off.
+    pub enabled: ParamId,
+    /// Kind and slope.
+    pub kind: ParamId,
+    /// Cutoff frequency.
+    pub cutoff: ParamId,
+    /// Peak at the cutoff frequency.
+    pub resonance: ParamId,
+    /// Distortion in front of it.
+    pub drive: ParamId,
+    /// How far the cutoff follows the keys.
+    pub key_tracking: ParamId,
+    /// Which sources go through it: oscillators A and B, sub oscillator, noise, oscillator C.
+    pub sources: [ParamId; FILTER_SOURCES],
+}
 
 /// The parameters of an LFO.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -774,7 +844,6 @@ fn value_of(id: ParamId, position: f32) -> f32 {
 pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
     let id = ParamId(target.min(ParamId::COUNT - 1));
     let value = value_of(id, position);
-    let filter = &mut patch.filter;
     let amp = &mut patch.amp_envelope;
     match id {
         ParamId::SUB_OCTAVE => patch.sub.octave = value as i32,
@@ -785,21 +854,25 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
         ParamId::AMP_SUSTAIN => amp.sustain = value,
         ParamId::AMP_RELEASE => amp.release = value,
         ParamId::MASTER => patch.master_gain = value,
-        ParamId::FILTER_CUTOFF => filter.cutoff_hz = value,
-        ParamId::FILTER_RESONANCE => filter.resonance = value,
-        ParamId::FILTER_DRIVE => filter.drive = value,
-        ParamId::FILTER_KEY_TRACKING => filter.key_tracking = value,
-        ParamId(index) if index >= AFTER_MACROS => {
+        _ => {
             if let Some(row) = id.effect_row().filter(|r| r.can_be_modulated()) {
                 (row.set)(&mut patch.effects, value);
             }
-        }
-        ParamId(index) => {
-            let which = index / OSC_PARAMS.len();
-            let Some(osc) = patch.oscillators.get_mut(which) else {
+            if let Some((which, place)) = id.filter_place() {
+                let filter = &mut patch.filters[which];
+                match place {
+                    2 => filter.cutoff_hz = value,
+                    3 => filter.resonance = value,
+                    4 => filter.drive = value,
+                    5 => filter.key_tracking = value,
+                    _ => {}
+                }
+            }
+            let Some((which, param)) = id.osc_param() else {
                 return;
             };
-            match OSC_PARAMS[index % OSC_PARAMS.len()] {
+            let osc = &mut patch.oscillators[which];
+            match param {
                 OscParam::Position => osc.position = value,
                 OscParam::WarpAmount => osc.warp_amount = value,
                 OscParam::Octave => osc.octave = value as i32,
@@ -852,7 +925,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
     effects.order = effect_order(&places);
     Patch {
         effects,
-        oscillators: [oscillator(Oscillator::A), oscillator(Oscillator::B)],
+        oscillators: Oscillator::ALL.map(oscillator),
         sub: SubSettings {
             enabled: value(ParamId::SUB_ENABLED) >= 0.5,
             shape: value(ParamId::SUB_SHAPE) as usize,
@@ -864,15 +937,19 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             kind: value(ParamId::NOISE_KIND) as usize,
             level: value(ParamId::NOISE_LEVEL),
         },
-        filter: FilterSettings {
-            enabled: value(ParamId::FILTER_ENABLED) >= 0.5,
-            kind: value(ParamId::FILTER_TYPE) as usize,
-            cutoff_hz: value(ParamId::FILTER_CUTOFF),
-            resonance: value(ParamId::FILTER_RESONANCE),
-            drive: value(ParamId::FILTER_DRIVE),
-            key_tracking: value(ParamId::FILTER_KEY_TRACKING),
-            sources: ParamId::FILTER_SOURCES.map(|id| value(id) >= 0.5),
-        },
+        filters: std::array::from_fn(|which| {
+            let p = ParamId::filter(which);
+            FilterSettings {
+                enabled: value(p.enabled) >= 0.5,
+                kind: value(p.kind) as usize,
+                cutoff_hz: value(p.cutoff),
+                resonance: value(p.resonance),
+                drive: value(p.drive),
+                key_tracking: value(p.key_tracking),
+                sources: p.sources.map(|id| value(id) >= 0.5),
+            }
+        }),
+        filters_in_series: value(ParamId::FILTER_SERIES) >= 0.5,
         amp_envelope: EnvelopeSettings {
             attack: value(ParamId::AMP_ATTACK),
             decay: value(ParamId::AMP_DECAY),
@@ -919,9 +996,23 @@ mod tests {
         assert_eq!(key(ParamId::MASTER), "master");
         assert_eq!(key(ParamId::BEND_RANGE), "bend_range");
         assert_eq!(key(ParamId::FILTER_ENABLED), "filter_enabled");
-        assert_eq!(key(ParamId::FILTER_KEY_TRACKING), "filter_key_tracking");
-        let sources = ["filter_osc_a", "filter_osc_b", "filter_sub", "filter_noise"];
-        assert_eq!(ParamId::FILTER_SOURCES.map(key), sources);
+        assert_eq!(key(ParamId::FILTER_CUTOFF), "filter_cutoff");
+        assert_eq!(key(ParamId::FILTER_RESONANCE), "filter_resonance");
+        assert_eq!(key(ParamId::FILTER_SERIES), "filter_2_series");
+        for (which, prefix) in ["filter", "filter_2"].iter().enumerate() {
+            let p = ParamId::filter(which);
+            let sources = ["osc_a", "osc_b", "sub", "noise", "osc_c"];
+            assert_eq!(p.sources.map(key), sources.map(|s| format!("{prefix}_{s}")));
+            assert_eq!(key(p.enabled), format!("{prefix}_enabled"));
+            assert_eq!(key(p.kind), format!("{prefix}_type"));
+            assert_eq!(key(p.cutoff), format!("{prefix}_cutoff"));
+            assert_eq!(key(p.key_tracking), format!("{prefix}_key_tracking"));
+        }
+        let c = Oscillator::C;
+        assert_eq!(key(ParamId::osc(c, OscParam::Enabled)), "osc_c_enabled");
+        assert_eq!(key(ParamId::osc(c, OscParam::OwnTable)), "osc_c_own_table");
+        // What was released keeps its place.
+        assert_eq!(key(ParamId(AFTER_ORDER - 1)), "fx_order_9");
         assert_eq!(ParamId::envelope(0)[3], ParamId::AMP_RELEASE);
         assert_eq!(key(ParamId::envelope(1)[0]), "env_2_attack");
         assert_eq!(key(ParamId::envelope(2)[3]), "env_3_release");

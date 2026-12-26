@@ -18,12 +18,16 @@ pub const TEXT_DIM: Color32 = Color32::from_rgb(0x9a, 0xa1, 0xb0);
 pub const ACCENT_A: Color32 = Color32::from_rgb(0x3d, 0xd6, 0xc4);
 /// Oscillator B.
 pub const ACCENT_B: Color32 = Color32::from_rgb(0xff, 0x9f, 0x4a);
+/// Oscillator C.
+pub const ACCENT_C: Color32 = Color32::from_rgb(0x5f, 0xa8, 0xff);
 /// Sub oscillator.
 pub const ACCENT_SUB: Color32 = Color32::from_rgb(0xf2, 0x6d, 0x9b);
 /// Noise source.
 pub const ACCENT_NOISE: Color32 = Color32::from_rgb(0xc9, 0xd1, 0x5a);
-/// Filter.
+/// The first filter.
 pub const ACCENT_FILTER: Color32 = Color32::from_rgb(0x7f, 0xd9, 0x6a);
+/// The filters.
+pub const ACCENT_FILTERS: [Color32; 2] = [ACCENT_FILTER, Color32::from_rgb(0xc7, 0x8b, 0xf0)];
 /// Envelopes.
 pub const ACCENT_ENV: Color32 = Color32::from_rgb(0x9d, 0x8c, 0xff);
 /// LFOs.

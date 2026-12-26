@@ -59,6 +59,11 @@
 | 2026-12-24 | The audio thread no longer allocates its buffer for Timesaver itself | the client can prepare it now; replaces the exception of 2026-12-23 |
 | 2026-12-24 | Buffers for Timesaver take 0.5 MB per thread instead of 2 MB | enough for a second of sound; it is emptied every 10 ms |
 | 2026-12-24 | Settings of the app are in `settings.json` in the user's folder for settings (`%APPDATA%\soundify`, `~/.config/soundify`) | first setting that has to survive a restart |
+| 2026-12-26 | Oscillator C and the second filter stand at the end of the parameter list | the released order stays as it is |
+| 2026-12-26 | The first filter keeps the name "Filter" for DAWs, only our window calls it 1 | Musiton addresses parameters by name |
+| 2026-12-26 | Oscillator C takes its start phases from the number of the note | A and B sound exactly as before |
+| 2026-12-26 | Octave, semitones, fine and unison are number fields instead of knobs; the matrix is a page instead of a window | room for three oscillators in the same window |
+| 2026-12-26 | Owner: the range of functions of Serum 2, a similar layout, but our own look and names | its design belongs to its maker |
 
 ## Open issues
 - Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).

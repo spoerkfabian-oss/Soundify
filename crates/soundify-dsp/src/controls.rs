@@ -1,12 +1,12 @@
 //! Turns settings into what the parts of a note do during one control block.
 
 use crate::envelope::EnvelopeRates;
-use crate::filter::FilterControl;
+use crate::filter::{FilterBlock, FilterControl};
 use crate::fm::Ramp;
 use crate::modulation::Part;
 use crate::noise::NoiseControl;
 use crate::oscillator::{OscillatorControl, Source};
-use crate::patch::{Patch, OSCILLATOR_COUNT};
+use crate::patch::{Patch, FILTER_COUNT, OSCILLATOR_COUNT};
 use crate::tables::Tables;
 use crate::voice::VoiceBlock;
 
@@ -32,18 +32,16 @@ pub struct Controls {
     oscillators: [OscillatorControl; OSCILLATOR_COUNT],
     sub: OscillatorControl,
     noise: NoiseControl,
-    filter: FilterControl,
+    filters: [FilterControl; FILTER_COUNT],
 }
 
 impl Controls {
     /// Prepares the next block of all parts.
     pub fn next_block(&mut self, patch: &Patch, input: &ControlInput) -> VoiceBlock {
-        let [a, b] = &mut self.oscillators;
         VoiceBlock {
-            oscillators: [
-                next_oscillator(a, 0, patch, input),
-                next_oscillator(b, 1, patch, input),
-            ],
+            oscillators: std::array::from_fn(|i| {
+                next_oscillator(&mut self.oscillators[i], i, patch, input)
+            }),
             sub: self.sub.next_block(
                 &patch.sub.as_oscillator(),
                 Source::table(0),
@@ -51,9 +49,7 @@ impl Controls {
                 input.coefficient,
             ),
             noise: self.noise.next_block(&patch.noise, input.coefficient),
-            filter: self
-                .filter
-                .next_block(&patch.filter, input.sample_rate, input.coefficient),
+            filters: std::array::from_fn(|i| next_filter(&mut self.filters[i], i, patch, input)),
             pitch_factor: input.pitch_factor,
             envelope: EnvelopeRates::new(&patch.amp_envelope, input.sample_rate),
         }
@@ -79,11 +75,9 @@ impl Controls {
                 block.sub = self.sub.next_block(&settings, source, ramp, coefficient);
             }
             Part::Noise => block.noise = self.noise.next_block(&patch.noise, coefficient),
-            Part::Filter => {
-                let filter = &patch.filter;
-                block.filter = self
-                    .filter
-                    .next_block(filter, input.sample_rate, coefficient);
+            Part::Filter(i) => {
+                let i = i.min(FILTER_COUNT - 1);
+                block.filters[i] = next_filter(&mut self.filters[i], i, patch, input);
             }
             Part::Amp => {
                 block.envelope = EnvelopeRates::new(&patch.amp_envelope, input.sample_rate);
@@ -91,6 +85,20 @@ impl Controls {
             Part::Master | Part::Effects => {}
         }
     }
+}
+
+fn next_filter(
+    control: &mut FilterControl,
+    which: usize,
+    patch: &Patch,
+    input: &ControlInput,
+) -> FilterBlock {
+    control.next_block(
+        &patch.filters[which],
+        &patch.filter_inputs(which),
+        input.sample_rate,
+        input.coefficient,
+    )
 }
 
 fn next_oscillator(
@@ -115,12 +123,14 @@ pub struct OwnControls {
 }
 
 /// The parts that every note has.
-const NOTE_PARTS: [Part; 6] = [
+const NOTE_PARTS: [Part; 8] = [
     Part::Oscillator(0),
     Part::Oscillator(1),
+    Part::Oscillator(2),
     Part::Sub,
     Part::Noise,
-    Part::Filter,
+    Part::Filter(0),
+    Part::Filter(1),
     Part::Amp,
 ];
 
@@ -146,7 +156,10 @@ impl OwnControls {
                 }
                 Part::Sub => own.sub = shared.sub,
                 Part::Noise => own.noise = shared.noise,
-                Part::Filter => own.filter = shared.filter,
+                Part::Filter(i) => {
+                    let i = i.min(FILTER_COUNT - 1);
+                    own.filters[i] = shared.filters[i];
+                }
                 Part::Amp | Part::Master | Part::Effects => {}
             }
         }

@@ -8,9 +8,12 @@ use std::f32::consts::{FRAC_1_SQRT_2, PI};
 
 use crate::halfband::{Decimator, Halfband, Interpolator, DOUBLE_BLOCK};
 use crate::oscillator::StereoBlock;
-use crate::patch::{FilterSettings, FILTER_SOURCES};
+use crate::patch::{FilterSettings, FILTER_COUNT, FILTER_SOURCES};
 use crate::smoothing::Smoother;
 use crate::CONTROL_BLOCK;
+
+/// All sources, and the first filter.
+const INPUTS: usize = FILTER_SOURCES + 1;
 
 /// Names of the filter types; the number is the slope in dB per octave. The order is part of
 /// saved sounds: never reorder.
@@ -123,8 +126,8 @@ pub struct FilterBlock {
     /// At the start and the end of the block.
     stages: [[Stage; STAGES]; 2],
     drive: [f32; 2],
-    /// Share of every source that goes through the filter, at the start and the end.
-    routes: [[f32; 2]; FILTER_SOURCES],
+    /// Share of every input that goes through the filter, at the start and the end.
+    routes: [[f32; 2]; INPUTS],
 }
 
 /// Follows the filter settings without steps.
@@ -135,15 +138,16 @@ pub struct FilterControl {
     key_tracking: Smoother,
     stages: [Stage; STAGES],
     drive: f32,
-    routes: [f32; FILTER_SOURCES],
+    routes: [f32; INPUTS],
 }
 
 impl FilterControl {
     /// Prepares the next block. `coefficient` is how far to move towards the settings
-    /// (1 = jump).
+    /// (1 = jump), `inputs` what goes through the filter.
     pub fn next_block(
         &mut self,
         s: &FilterSettings,
+        inputs: &[bool; INPUTS],
         sample_rate: f32,
         coefficient: f32,
     ) -> FilterBlock {
@@ -170,7 +174,7 @@ impl FilterControl {
             stages: [starts, ends],
             drive: [if jump { drive } else { self.drive }, drive],
             routes: std::array::from_fn(|i| {
-                let target = f32::from(u8::from(s.enabled && s.sources[i]));
+                let target = f32::from(u8::from(inputs[i]));
                 let end = next(self.routes[i], target);
                 let start = if jump { end } else { self.routes[i] };
                 self.routes[i] = end;
@@ -184,37 +188,71 @@ impl FilterControl {
 }
 
 impl FilterBlock {
-    /// Lets `render` add a source to the filter's input `wet`, to `dry`, or to both while
-    /// its button was just clicked.
-    pub fn route(
-        &self,
-        source: usize,
-        len: usize,
-        dry: &mut StereoBlock,
-        wet: &mut StereoBlock,
-        render: impl FnOnce(&mut StereoBlock),
-    ) {
-        match self.routes.get(source) {
-            None | Some([0.0, 0.0]) => render(dry),
-            Some([1.0, 1.0]) => render(wet),
-            Some([start, end]) => {
-                let mut sound = [[0.0; CONTROL_BLOCK]; 2];
-                render(&mut sound);
-                let step = (end - start) / len.max(1) as f32;
-                for ((dry, wet), sound) in dry.iter_mut().zip(wet).zip(&sound) {
-                    let mut share = *start;
-                    for ((d, w), s) in dry.iter_mut().zip(wet).zip(sound).take(len) {
-                        *d += s * (1.0 - share);
-                        *w += s * share;
-                        share += step;
-                    }
-                }
-            }
-        }
-    }
-
     fn is_used(&self) -> bool {
         self.routes.iter().any(|r| *r != [0.0, 0.0])
+    }
+}
+
+/// Lets `render` add a source to the inputs `wet` of the filters, to `dry`, or to several of
+/// them. What goes through both filters is shared between them.
+pub fn route(
+    filters: &[FilterBlock; FILTER_COUNT],
+    source: usize,
+    len: usize,
+    dry: &mut StereoBlock,
+    wet: &mut [StereoBlock; FILTER_COUNT],
+    render: impl FnOnce(&mut StereoBlock),
+) {
+    let shares = filters
+        .each_ref()
+        .map(|f| f.routes.get(source).copied().unwrap_or_default());
+    match shares {
+        [[0.0, 0.0], [0.0, 0.0]] => render(dry),
+        [[1.0, 1.0], [0.0, 0.0]] => render(&mut wet[0]),
+        [[0.0, 0.0], [1.0, 1.0]] => render(&mut wet[1]),
+        [first, second] => {
+            let mut sound = [[0.0; CONTROL_BLOCK]; 2];
+            render(&mut sound);
+            let total = [0, 1].map(|i| (first[i] + second[i]).max(1.0));
+            let [first, second] = [first, second].map(|s| [s[0] / total[0], s[1] / total[1]]);
+            let past = [0, 1].map(|i| 1.0 - first[i] - second[i]);
+            let [wet_1, wet_2] = wet;
+            add_share(&sound, past, len, dry);
+            add_share(&sound, first, len, wet_1);
+            add_share(&sound, second, len, wet_2);
+        }
+    }
+}
+
+/// Lets the sound of the first filter go on to the second one, as far as they are in series.
+pub fn pass_on(
+    second: &FilterBlock,
+    len: usize,
+    dry: &mut StereoBlock,
+    wet: &mut StereoBlock,
+    render: impl FnOnce(&mut StereoBlock),
+) {
+    let share = second.routes[FILTER_SOURCES];
+    if share == [0.0, 0.0] {
+        render(dry);
+    } else if share == [1.0, 1.0] {
+        render(wet);
+    } else {
+        let mut sound = [[0.0; CONTROL_BLOCK]; 2];
+        render(&mut sound);
+        add_share(&sound, share.map(|s| 1.0 - s), len, dry);
+        add_share(&sound, share, len, wet);
+    }
+}
+
+fn add_share(sound: &StereoBlock, [start, end]: [f32; 2], len: usize, out: &mut StereoBlock) {
+    let step = (end - start) / len.max(1) as f32;
+    for (out, sound) in out.iter_mut().zip(sound) {
+        let mut share = start;
+        for (o, s) in out.iter_mut().zip(sound).take(len) {
+            *o += s * share;
+            share += step;
+        }
     }
 }
 

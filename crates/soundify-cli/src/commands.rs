@@ -81,7 +81,7 @@ pub struct Command {
     action: fn(&mut Session, &Value) -> Result<Done>,
 }
 
-const OSCILLATOR: Argument = needed("oscillator", "string", "A or B");
+const OSCILLATOR: Argument = needed("oscillator", "string", "A, B or C");
 const OVERWRITE: Argument = optional("overwrite", "boolean", "Replace an existing file");
 
 /// All commands.
@@ -127,7 +127,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "set_sound",
         description: "Sets a whole sound: the given parameters, and all others to their default. \
-            Own wavetables stay loaded and play where osc_a_own_table or osc_b_own_table is On. The \
+            Own wavetables stay loaded and play where osc_a_own_table, osc_b_own_table or osc_c_own_table is On. The \
             modulation stays too.",
         read_only: false,
         arguments: &[needed("parameters", "object", VALUES)],
@@ -149,7 +149,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "make_wavetable",
         description: "Gives an oscillator an own wavetable from harmonics or drawn cycles. It \
-            replaces the oscillator's own wavetable. The knob osc_a_position or osc_b_position moves through the frames.",
+            replaces the oscillator's own wavetable. The knob osc_a_position (or b, c) moves through the frames.",
         read_only: false,
         arguments: &[
             OSCILLATOR,
@@ -401,7 +401,10 @@ fn get_sound(session: &mut Session, arguments: &Value) -> Result<Done> {
         "parameters": parameters,
         "modulation": modulation::describe(&sound)?,
     });
-    for (which, name) in ["own_wavetable_a", "own_wavetable_b"].iter().enumerate() {
+    for (which, name) in ["own_wavetable_a", "own_wavetable_b", "own_wavetable_c"]
+        .iter()
+        .enumerate()
+    {
         if let Some(table) = sound.table(which)? {
             answer[name] = json!({"name": table.name(), "frames": table.frames().len()});
         }
@@ -513,12 +516,13 @@ fn apply(session: &Session, values: &[(ParamId, f32)]) -> Result<Done> {
 
 /// Changes that cannot be heard because their oscillator is off.
 fn hints(sound: &Sound, values: &[(ParamId, f32)]) -> Vec<String> {
-    [(Oscillator::A, "osc_a_"), (Oscillator::B, "osc_b_")]
+    Oscillator::ALL
+        .map(|o| (o, format!("osc_{}_", o.letter().to_lowercase())))
         .iter()
         .filter(|(oscillator, prefix)| {
             let off = sound.position(ParamId::osc(*oscillator, OscParam::Enabled)) < 0.5;
             let touched = values.iter().any(|(id, position)| {
-                id.spec().key.starts_with(prefix) && *position != id.spec().default
+                id.spec().key.starts_with(prefix.as_str()) && *position != id.spec().default
             });
             off && touched
         })
@@ -541,7 +545,8 @@ fn oscillator(arguments: &Value) -> Result<usize> {
     match arguments["oscillator"].as_str() {
         Some("A" | "a") => Ok(0),
         Some("B" | "b") => Ok(1),
-        _ => bail!("oscillator must be A or B"),
+        Some("C" | "c") => Ok(2),
+        _ => bail!("oscillator must be A, B or C"),
     }
 }
 
@@ -553,7 +558,7 @@ fn use_table(session: &Session, which: usize, table: &OwnTable) -> Result<Done> 
     let replaced = replaced.transpose()?;
     let command = json!({"cmd": "set_table", "oscillator": which, "table": table.to_text()});
     let place = session.change(command)?;
-    let enabled = ParamId::osc([Oscillator::A, Oscillator::B][which], OscParam::Enabled);
+    let enabled = ParamId::osc(Oscillator::ALL[which], OscParam::Enabled);
     let mut answer = json!({"in": place, "name": table.name(), "frames": table.frames().len()});
     if let Some(file) = replaced {
         answer["replaced_wavetable_kept_in"] = json!(file);
@@ -879,7 +884,7 @@ mod tests {
             ),
             (
                 "make_wavetable",
-                json!({"oscillator": "C", "frames": [{"harmonics": [1]}]}),
+                json!({"oscillator": "D", "frames": [{"harmonics": [1]}]}),
             ),
         ] {
             assert!(

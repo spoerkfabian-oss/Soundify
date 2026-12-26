@@ -29,14 +29,12 @@ fn oscillator() -> OscillatorSettings {
 
 /// One plain saw oscillator that holds its level.
 fn patch() -> Patch {
+    let off = OscillatorSettings {
+        enabled: false,
+        ..oscillator()
+    };
     Patch {
-        oscillators: [
-            oscillator(),
-            OscillatorSettings {
-                enabled: false,
-                ..oscillator()
-            },
-        ],
+        oscillators: [oscillator(), off, off],
         sub: SubSettings {
             enabled: false,
             shape: 0,
@@ -48,15 +46,8 @@ fn patch() -> Patch {
             kind: 0,
             level: 1.0,
         },
-        filter: FilterSettings {
-            enabled: false,
-            kind: 0,
-            cutoff_hz: 1_000.0,
-            resonance: 0.0,
-            drive: 0.0,
-            key_tracking: 0.0,
-            sources: [true; 4],
-        },
+        filters: Default::default(),
+        filters_in_series: false,
         amp_envelope: EnvelopeSettings {
             attack: 0.001,
             decay: 0.1,
@@ -117,7 +108,7 @@ fn worst_alias_db(patch: Patch, note: u8) -> f32 {
 /// The same with an own table for oscillator A.
 fn worst_alias(patch: Patch, own: &Option<Arc<Wavetable>>, note: u8) -> f32 {
     let mut e = engine(patch);
-    e.set_own_tables(&[own.clone(), None]);
+    e.set_own_tables(&[own.clone(), None, None]);
     worst_alias_of(&mut e, note, note)
 }
 
@@ -256,6 +247,7 @@ fn notes_are_in_tune() {
                     ..oscillator()
                 },
                 patch().oscillators[1],
+                patch().oscillators[2],
             ],
             ..patch()
         });
@@ -598,7 +590,7 @@ fn with_own_table(mut p: Patch) -> Patch {
 fn an_own_table_replaces_the_built_in_one_only_when_there_is_one() {
     let play = |p: Patch, table: Option<Arc<Wavetable>>| {
         let mut e = engine(p);
-        assert!(e.set_own_tables(&[table, None]));
+        assert!(e.set_own_tables(&[table, None, None]));
         e.note_on(57, 1.0);
         render(&mut e, 4_800).0
     };
@@ -637,14 +629,14 @@ fn exchanging_own_tables_while_a_note_plays_does_not_click() {
             p.oscillators[0].warp = warp;
             p.oscillators[0].warp_amount = 0.2;
             e.set_patch(p);
-            assert!(e.set_own_tables(&[a.clone(), a.clone()]));
+            assert!(e.set_own_tables(&[a.clone(), a.clone(), None]));
         });
         let mut e = engine(with_own_table(smooth_patch()));
-        e.set_own_tables(&[a.clone(), None]);
+        e.set_own_tables(&[a.clone(), None, None]);
         e.note_on(45, 1.0);
         let normal = largest_step(&render(&mut e, 4_800).0);
         for table in [&b, &a, &None, &b] {
-            assert!(e.set_own_tables(&[table.clone(), None]));
+            assert!(e.set_own_tables(&[table.clone(), None, None]));
             let step = largest_step(&render(&mut e, 1_003).0);
             assert!(step < normal * 1.5, "step {step}, normal {normal}");
         }
@@ -657,13 +649,13 @@ fn a_table_that_notes_still_read_is_not_taken_away() {
     let mut e = engine(with_own_table(smooth_patch()));
     e.note_on(45, 1.0);
     render(&mut e, 100);
-    assert!(e.set_own_tables(&[a.clone(), None]));
+    assert!(e.set_own_tables(&[a.clone(), None, None]));
     assert!(
-        !e.set_own_tables(&[b.clone(), None]),
+        !e.set_own_tables(&[b.clone(), None, None]),
         "notes have to leave first"
     );
     render(&mut e, 1);
-    assert!(e.set_own_tables(&[b.clone(), None]));
+    assert!(e.set_own_tables(&[b.clone(), None, None]));
 }
 
 #[test]
@@ -845,10 +837,10 @@ fn nothing_hangs_on_the_pedal_after_release_all_and_the_self_test() {
 
 fn filtered(kind: &str, cutoff_hz: f32, resonance: f32) -> Patch {
     let mut p = patch();
-    p.filter.enabled = true;
-    p.filter.kind = FILTER_TYPES.iter().position(|k| *k == kind).unwrap();
-    p.filter.cutoff_hz = cutoff_hz;
-    p.filter.resonance = resonance;
+    p.filters[0].enabled = true;
+    p.filters[0].kind = FILTER_TYPES.iter().position(|k| *k == kind).unwrap();
+    p.filters[0].cutoff_hz = cutoff_hz;
+    p.filters[0].resonance = resonance;
     p
 }
 
@@ -863,7 +855,7 @@ fn measured_gain(mut p: Patch, note: u8) -> f32 {
         (l.iter().map(|s| s * s).sum::<f32>() / l.len() as f32).sqrt()
     };
     let with = level(p);
-    p.filter.enabled = false;
+    p.filters.iter_mut().for_each(|f| f.enabled = false);
     with / level(p)
 }
 
@@ -875,7 +867,7 @@ fn every_filter_type_has_the_calculated_curve() {
             let p = filtered(kind, cutoff, resonance);
             for note in (24..=128).step_by(8).filter(|n| *n < 128) {
                 let measured = db(measured_gain(p, note));
-                let wanted = db(filter_gain(&p.filter, hz(note), RATE));
+                let wanted = db(filter_gain(&p.filters[0], hz(note), RATE));
                 // Very quiet tones drown in the rounding of the test itself.
                 if wanted > -70.0 {
                     let error = (measured - wanted).abs();
@@ -891,7 +883,7 @@ fn every_filter_type_has_the_calculated_curve() {
 fn slopes_and_cutoff_are_as_named() {
     let db = |kind: &str, hz: f32| {
         let p = filtered(kind, 1_000.0, 0.0);
-        20.0 * filter_gain(&p.filter, hz, RATE).log10()
+        20.0 * filter_gain(&p.filters[0], hz, RATE).log10()
     };
     for (kind, slope) in [("Low 12", 12.0), ("Low 24", 24.0)] {
         assert!((db(kind, 1_000.0) + 3.0).abs() < 0.1, "{kind}");
@@ -913,27 +905,82 @@ fn slopes_and_cutoff_are_as_named() {
 #[test]
 fn the_cutoff_follows_the_keys() {
     let mut p = filtered("Low 24", 1_000.0, 0.0);
-    p.filter.key_tracking = 1.0;
+    p.filters[0].key_tracking = 1.0;
     let low = measured_gain(p, 60 + 12);
     let high = measured_gain(p, 60 + 36);
     assert!((low / high - 1.0).abs() < 0.02, "{low} {high}");
-    p.filter.key_tracking = 0.0;
+    p.filters[0].key_tracking = 0.0;
     assert!(measured_gain(p, 60 + 36) < 0.5 * high);
+}
+
+#[test]
+fn filters_work_in_series_and_side_by_side() {
+    // In dB.
+    let gain = |p: Patch, note: u8| 20.0 * measured_gain(p, note).log10();
+    let one = filtered("Low 12", 600.0, 0.3);
+    let mut two = one;
+    two.filters[1] = one.filters[0];
+    for note in [57, 81, 93] {
+        let single = gain(one, note);
+        assert!((gain(two, note) - single).abs() < 0.1, "equal ones share");
+        let mut series = two;
+        series.filters_in_series = true;
+        assert!((gain(series, note) - 2.0 * single).abs() < 0.3);
+        // Only the second one is on: the source goes straight into it.
+        series.filters[0].enabled = false;
+        assert!((gain(series, note) - single).abs() < 0.1);
+        // The source goes only into the first one and still reaches the second one.
+        series.filters[0].enabled = true;
+        series.filters[1].sources = [false; 5];
+        assert!((gain(series, note) - 2.0 * single).abs() < 0.3);
+        series.filters_in_series = false;
+        assert!((gain(series, note) - single).abs() < 0.1);
+    }
+}
+
+#[test]
+fn oscillator_c_plays_like_the_others() {
+    let [a, off, _] = patch().oscillators;
+    let sound = |oscillators, sources| {
+        let mut p = filtered("Low 24", 500.0, 0.2);
+        p.oscillators = oscillators;
+        p.filters[0].sources = sources;
+        let mut e = engine(p);
+        e.note_on(50, 0.7);
+        render(&mut e, 4_800).0
+    };
+    let [with_a, with_c] = [
+        ([a, off, off], [true, false, false, false, false]),
+        ([off, off, a], [false, false, false, false, true]),
+    ]
+    .map(|(oscillators, sources)| sound(oscillators, sources));
+    assert!(peak(&with_a) > 0.05);
+    assert_eq!(with_a, with_c);
+    // A modulates it.
+    let fm = OscillatorSettings {
+        warp: WarpMode::Fm,
+        warp_amount: 0.5,
+        ..a
+    };
+    assert_ne!(
+        sound([off, off, fm], [false; 5]),
+        sound([off, off, a], [false; 5])
+    );
 }
 
 #[test]
 fn fast_sweeps_at_full_resonance_stay_stable() {
     for kind in FILTER_TYPES {
         let mut p = filtered(kind, 20.0, 1.0);
-        p.filter.drive = 1.0;
-        p.filter.key_tracking = 1.0;
+        p.filters[0].drive = 1.0;
+        p.filters[0].key_tracking = 1.0;
         let mut e = engine(p);
         for note in [12, 60, 127] {
             e.note_on(note, 1.0);
         }
         let mut worst = 0.0_f32;
         for i in 0..3_000 {
-            p.filter.cutoff_hz = if i % 2 == 0 { 20.0 } else { 20_000.0 };
+            p.filters[0].cutoff_hz = if i % 2 == 0 { 20.0 } else { 20_000.0 };
             e.set_patch(p);
             let (l, _) = render(&mut e, 1 + i % 90);
             assert!(l.iter().all(|s| s.is_finite()));
@@ -956,37 +1003,48 @@ fn only_chosen_sources_go_through_the_filter() {
         render(&mut e, 4_800).0
     };
     let filtered = peak(&sound(p));
-    p.filter.sources[0] = false;
+    p.filters[0].sources[0] = false;
     let past = sound(p);
     assert!(filtered < 0.05 * peak(&past), "{filtered}");
-    p.filter.enabled = false;
+    p.filters[0].enabled = false;
     assert_eq!(sound(p), past, "a filter without sources changes nothing");
-    p.filter.enabled = true;
+    p.filters[0].enabled = true;
     p.oscillators[0].enabled = false;
     p.sub.enabled = true;
     p.sub.shape = 2;
     let through = peak(&sound(p));
-    p.filter.sources[2] = false;
+    p.filters[0].sources[2] = false;
     assert!(through < 0.05 * peak(&sound(p)));
     p.sub.enabled = false;
     p.noise.enabled = true;
     let through = peak(&sound(p));
-    p.filter.sources[3] = false;
+    p.filters[0].sources[3] = false;
     assert!(through < 0.3 * peak(&sound(p)));
 }
 
 #[test]
 fn the_filter_does_not_click_when_it_changes() {
     type Change = (&'static str, fn(&mut Patch, usize));
-    let changes: [Change; 6] = [
-        ("cutoff", |p, i| {
-            p.filter.cutoff_hz = [300.0, 3_000.0][i % 2]
+    let changes: [Change; 9] = [
+        ("second filter", |p, i| p.filters[1].enabled = i % 2 == 0),
+        ("in series", |p, i| {
+            p.filters[1].enabled = true;
+            p.filters_in_series = i % 2 == 0;
         }),
-        ("resonance", |p, i| p.filter.resonance = (i % 2) as f32),
-        ("type", |p, i| p.filter.kind = i * 3 % FILTER_TYPES.len()),
-        ("drive", |p, i| p.filter.drive = (i % 2) as f32),
-        ("on and off", |p, i| p.filter.enabled = i % 2 == 0),
-        ("source", |p, i| p.filter.sources[0] = i % 2 == 0),
+        ("source of the second filter", |p, i| {
+            p.filters[1].enabled = true;
+            p.filters[1].sources[0] = i % 2 == 0;
+        }),
+        ("cutoff", |p, i| {
+            p.filters[0].cutoff_hz = [300.0, 3_000.0][i % 2]
+        }),
+        ("resonance", |p, i| p.filters[0].resonance = (i % 2) as f32),
+        ("type", |p, i| {
+            p.filters[0].kind = i * 3 % FILTER_TYPES.len()
+        }),
+        ("drive", |p, i| p.filters[0].drive = (i % 2) as f32),
+        ("on and off", |p, i| p.filters[0].enabled = i % 2 == 0),
+        ("source", |p, i| p.filters[0].sources[0] = i % 2 == 0),
     ];
     for (name, change) in changes {
         let mut p = filtered("Low 24", 800.0, 0.3);
@@ -1022,7 +1080,7 @@ fn the_drive_has_little_aliasing() {
         for position in [0.0, 2.0 / 3.0] {
             let mut p = filtered("Low 12", 20_000.0, 0.0);
             p.oscillators[0].position = position;
-            p.filter.drive = 1.0;
+            p.filters[0].drive = 1.0;
             let worst = worst_alias_db(p, note);
             println!("note {note}, position {position}: {worst:.1} dB");
             assert!(
@@ -1046,7 +1104,7 @@ fn the_filter_and_fm_do_not_delay_the_sound() {
     };
     let mut p = filtered("Low 12", 20_000.0, 0.0);
     let with = start(p);
-    p.filter.enabled = false;
+    p.filters[0].enabled = false;
     let without = start(p);
     assert!(with < without + 0.015, "{with}, without {without}");
     p.oscillators[0].warp = WarpMode::Fm;
@@ -1065,9 +1123,9 @@ fn filtered_and_unfiltered_sources_stay_together() {
         render(&mut e, 4_800);
         peak(&render(&mut e, 4_800).0)
     };
-    p.filter.sources = [true, false, false, false];
+    p.filters[0].sources = [true, false, false, false, false];
     let one = level(p);
-    p.filter.sources = [false; 4];
+    p.filters[0].sources = [false; 5];
     let both_past = level(p);
     assert!(one > 0.9 * both_past, "{one}, not {both_past}");
 }

@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 is built**; an imported WAV still has to be played in the plugin by the owner. Phases 3 and 4 are built.
+Status: **phase 1 is built**; its last criterion needs the owner's ears on Windows. **Phase 2 is built**; an imported WAV still has to be played in the plugin by the owner. Phases 3 to 5 are built, 5b is in progress.
 
 Each phase ends with something that can be heard or clicked, and with `cargo xtask check` green.
 
@@ -41,7 +41,17 @@ Each phase ends with something that can be heard or clicked, and with `cargo xta
 - [x] Effect parameters can be modulated
 - [x] **Accepted when**: reordering while playing does not click
 
+## Phase 5b — The range of Serum 2
+The owner wants its range of functions with a similar way of working, in a look of our own.
+- [x] Oscillator C; a second filter, side by side or in series; pages OSC, MIX, FX, MATRIX
+- [ ] Arpeggiator
+- [ ] Many more wavetables; filter types comb, ladder, formant; a second warp for every oscillator
+- [ ] Oscillators that play samples, and grains of them
+- [ ] More envelopes and LFOs
+- [ ] **Accepted when**: every new source and mode has an aliasing and a click test, and 16 notes with the usual settings stay below 50 % of a core
+
 ## Phase 6 — Presets
+Begun in another session (28 December: ask before building).
 - [ ] JSON presets (parameters by key, tables, modulation, curves) with a version number
 - [ ] Browser with categories, search, favourites; A/B compare, undo
 - [ ] The app remembers its last sound

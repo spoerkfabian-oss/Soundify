@@ -48,7 +48,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         level: 0.7,
     };
     let mut patch = Patch {
-        oscillators: [oscillator; 2],
+        oscillators: [oscillator; 3],
         sub: SubSettings {
             enabled: true,
             shape: 0,
@@ -60,15 +60,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             kind: 0,
             level: 1.0,
         },
-        filter: FilterSettings {
-            enabled: true,
-            kind: 0,
-            cutoff_hz: 1_000.0,
-            resonance: 0.0,
-            drive: 0.0,
-            key_tracking: 0.0,
-            sources: [true; 4],
-        },
+        filters: Default::default(),
+        filters_in_series: false,
         amp_envelope: EnvelopeSettings {
             attack: 0.01,
             decay: 0.1,
@@ -106,18 +99,21 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[0].own_table = i % 3 != 0;
         patch.oscillators[1].own_table = i % 5 != 0;
         let choose = |i: usize| (i % 3 != 2).then(|| own[i % 2].clone());
-        engine.set_own_tables(&[choose(i), choose(i / 2)]);
+        engine.set_own_tables(&[choose(i), choose(i / 2), choose(i / 3)]);
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
-        patch.filter = FilterSettings {
-            enabled: i % 50 < 35,
-            kind: i / 5 % FILTER_TYPES.len(),
+        patch.oscillators[2].enabled = i % 7 != 0;
+        patch.oscillators[2].warp = WarpMode::from_index(i / 15 % 8);
+        patch.filters = std::array::from_fn(|f| FilterSettings {
+            enabled: (i + 20 * f) % 50 < 35,
+            kind: (i / 5 + f) % FILTER_TYPES.len(),
             cutoff_hz: 20.0 * (i % 60) as f32 * 5.0,
             resonance: (i % 11) as f32 / 10.0,
             drive: (i % 4) as f32 / 3.0,
             key_tracking: (i % 3) as f32 / 2.0,
-            sources: std::array::from_fn(|s| i / 6 % 5 != s),
-        };
+            sources: std::array::from_fn(|s| (i / 6 + f) % 6 != s),
+        });
+        patch.filters_in_series = i / 8 % 2 == 0;
         let effects = &mut patch.effects;
         effects.enabled = std::array::from_fn(|e| (i / 12 + e) % 4 != 0);
         effects.order = std::array::from_fn(|e| (i / 30 + 2 * e) % EFFECTS);

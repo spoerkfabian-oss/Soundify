@@ -42,8 +42,8 @@ pub use modulation::{
 pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
 pub use patch::{
-    FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FILTER_SOURCES,
-    OSCILLATOR_COUNT, SUB_SHAPES,
+    FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FILTER_COUNT,
+    FILTER_SOURCES, OSCILLATOR_COUNT, SUB_SHAPES,
 };
 pub use self_test::SELF_TEST_SECONDS;
 pub use tables::{OwnWavetables, Tables};

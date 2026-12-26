@@ -62,14 +62,14 @@ impl ModSource {
 /// The part of a note that a target belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// Oscillator A or B.
+    /// Oscillator A, B or C.
     Oscillator(usize),
     /// Sub oscillator.
     Sub,
     /// Noise source.
     Noise,
-    /// Filter.
-    Filter,
+    /// One of the filters.
+    Filter(usize),
     /// Volume envelope.
     Amp,
     /// What all notes share; it follows the newest note.

@@ -78,8 +78,12 @@ pub struct SynthParams {
     dragged: AtomicUsize,
 }
 
-/// Names of the own wavetables of oscillators A and B in DAW projects. Never change them.
-const OWN_TABLES: [&str; OSCILLATOR_COUNT] = ["osc_a_own_table_data", "osc_b_own_table_data"];
+/// Names of the own wavetables of the oscillators in DAW projects. Never change them.
+const OWN_TABLES: [&str; OSCILLATOR_COUNT] = [
+    "osc_a_own_table_data",
+    "osc_b_own_table_data",
+    "osc_c_own_table_data",
+];
 
 /// Name of the modulation matrix in DAW projects. Never change it.
 const MATRIX: &str = "modulation_data";

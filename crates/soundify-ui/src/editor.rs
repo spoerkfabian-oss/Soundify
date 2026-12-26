@@ -5,18 +5,20 @@ use std::sync::Arc;
 
 use soundify_dsp::{
     EnvelopeSettings, LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT,
-    LFO_SHAPES, MACRO_COUNT,
+    LFO_SHAPES, MACRO_COUNT, OSCILLATOR_COUNT,
 };
 use soundify_model::{patch, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
 
 use crate::effects_panel::EffectsPanel;
 use crate::envelope_view::envelope_view;
-use crate::filter_panel::{choose_type, filter_panel};
+use crate::filter_panel::FilterPanel;
 use crate::keyboard::Keyboard;
 use crate::knob::{knob, KNOB_WIDTH};
 use crate::lfo_view::LfoView;
-use crate::matrix_window::MatrixWindow;
+use crate::matrix_panel::MatrixPanel;
 use crate::meter::Meter;
+use crate::mixer::mixer;
+use crate::number::number;
 use crate::sources::{chip_at, label_rect, source_chip, Sound};
 use crate::table_editor::TableEditor;
 use crate::theme;
@@ -29,28 +31,32 @@ pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
 const FILTER_WIDTH: f32 = 252.0;
 /// Height of what the tabs exchange.
 const TAB_HEIGHT: f32 = 338.0;
-const WAVE_HEIGHT: f32 = 128.0;
+const WAVE_HEIGHT: f32 = 98.0;
+const CURVE_HEIGHT: f32 = 126.0;
 const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
 const ENVELOPES_WIDTH: f32 = 396.0;
 const LFO_HEIGHT: f32 = 70.0;
 const METER: Vec2 = vec2(110.0, 10.0);
 const KEYBOARD_HEIGHT: f32 = 72.0;
-const KNOB_ROWS: [&[OscParam]; 2] = [
-    &[
+/// Settings with small numbers, in a row of their own.
+const NUMBERS: [OscParam; 4] = [
+    OscParam::Octave,
+    OscParam::Semitones,
+    OscParam::Fine,
+    OscParam::Unison,
+];
+const KNOB_ROWS: [[OscParam; 4]; 2] = [
+    [
         OscParam::Position,
         OscParam::Warp,
         OscParam::WarpAmount,
-        OscParam::Octave,
-        OscParam::Semitones,
-        OscParam::Fine,
+        OscParam::Level,
     ],
-    &[
-        OscParam::Unison,
+    [
         OscParam::Detune,
         OscParam::Blend,
         OscParam::Width,
         OscParam::Pan,
-        OscParam::Level,
     ],
 ];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
@@ -61,15 +67,18 @@ const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
 enum Tab {
     #[default]
     Oscillators,
+    Mixer,
     Effects,
+    Matrix,
 }
 
 /// What the screen remembers that is not part of the sound.
 #[derive(Debug)]
 pub struct Editor {
     tables: Tables,
-    waves: [WaveView; 2],
-    table_editors: [TableEditor; 2],
+    waves: [WaveView; OSCILLATOR_COUNT],
+    table_editors: [TableEditor; OSCILLATOR_COUNT],
+    filters: FilterPanel,
     keyboard: Keyboard,
     meter: Meter,
     hint: &'static str,
@@ -77,7 +86,7 @@ pub struct Editor {
     envelope: usize,
     lfo: usize,
     lfo_view: LfoView,
-    matrix: MatrixWindow,
+    matrix: MatrixPanel,
     tab: Tab,
     effects: EffectsPanel,
 }
@@ -89,14 +98,15 @@ impl Editor {
     pub fn new(computer_keys: bool, library: Arc<[Wavetable]>) -> Self {
         Self {
             tables: Tables::new(library),
-            table_editors: [Oscillator::A, Oscillator::B].map(TableEditor::new),
+            table_editors: Oscillator::ALL.map(TableEditor::new),
+            filters: FilterPanel::default(),
             waves: Default::default(),
             keyboard: Keyboard::new(computer_keys),
             meter: Meter::default(),
             envelope: 0,
             lfo: 0,
             lfo_view: LfoView::default(),
-            matrix: MatrixWindow::default(),
+            matrix: MatrixPanel::default(),
             tab: Tab::default(),
             effects: EffectsPanel::default(),
             hint: if computer_keys {
@@ -123,7 +133,6 @@ impl Editor {
             assignments: &assignments,
         };
         self.header(ui, sound, extra);
-        self.matrix.show(ui.ctx(), sound);
         // The DAW can change them too, when it loads a project.
         if self.tables.set_own(&shared.own_tables().playable()) {
             self.waves.iter_mut().for_each(WaveView::refresh);
@@ -133,7 +142,9 @@ impl Editor {
         }
         match self.tab {
             Tab::Oscillators => self.oscillators(ui, sound),
+            Tab::Mixer => mixer(ui, sound, TAB_HEIGHT),
             Tab::Effects => self.effects.show(ui, sound, TAB_HEIGHT),
+            Tab::Matrix => self.matrix.show(ui, sound, TAB_HEIGHT),
         }
         ui.horizontal_top(|ui| {
             small_source(
@@ -166,13 +177,19 @@ impl Editor {
     /// Chooses what the large area in the middle shows.
     fn tabs(&mut self, ui: &mut Ui) {
         for (tab, name, hint) in [
-            (Tab::Oscillators, "OSC", "Oscillators and filter"),
+            (Tab::Oscillators, "OSC", "Oscillators and filters"),
+            (Tab::Mixer, "MIX", "Loudness and way of all sources"),
             (Tab::Effects, "FX", "Effects"),
+            (
+                Tab::Matrix,
+                "MATRIX",
+                "Everything that moves knobs, in a list",
+            ),
         ] {
             let text = RichText::new(name).font(theme::title_font());
             let button = egui::Button::new(text)
                 .selected(self.tab == tab)
-                .min_size(vec2(48.0, 28.0));
+                .min_size(vec2(44.0, 28.0));
             if ui.add(button).on_hover_text(hint).clicked() {
                 self.tab = tab;
             }
@@ -182,7 +199,7 @@ impl Editor {
     fn oscillators(&mut self, ui: &mut Ui, sound: &Sound) {
         ui.horizontal_top(|ui| {
             let gap = ui.spacing().item_spacing.x;
-            let width = (ui.available_width() - FILTER_WIDTH) / 2.0 - gap;
+            let width = (ui.available_width() - FILTER_WIDTH) / OSCILLATOR_COUNT as f32 - gap;
             let top_down = egui::Layout::top_down(egui::Align::Min);
             for (wave, editor) in self.waves.iter_mut().zip(&mut self.table_editors) {
                 ui.allocate_ui_with_layout(vec2(width, 0.0), top_down, |ui| {
@@ -190,7 +207,7 @@ impl Editor {
                 });
             }
             ui.allocate_ui_with_layout(vec2(FILTER_WIDTH, 0.0), top_down, |ui| {
-                filter(ui, sound);
+                section(ui, |ui| self.filters.show(ui, sound, CURVE_HEIGHT));
             });
         });
     }
@@ -199,22 +216,14 @@ impl Editor {
         let shared = sound.shared;
         ui.horizontal(|ui| {
             let layout = egui::Layout::top_down(egui::Align::Min);
-            ui.allocate_ui_with_layout(vec2(112.0, 74.0), layout, |ui| {
-                ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
+            ui.allocate_ui_with_layout(vec2(212.0, 74.0), layout, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
+                    self_test(ui, shared);
+                });
                 ui.horizontal(|ui| self.tabs(ui));
             });
             ui.add_space(12.0);
-            let running = shared.self_test_is_running();
-            let text = if running { "⏹ Stop" } else { "▶ Self-test" };
-            let button = egui::Button::new(RichText::new(text).font(theme::title_font()))
-                .min_size(vec2(96.0, 28.0));
-            if ui
-                .add(button)
-                .on_hover_text("Plays a short phrase with the current sound: bass, arpeggio, very high notes, chord")
-                .clicked()
-            {
-                shared.click_self_test();
-            }
             extra(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 knob(ui, sound, ParamId::MASTER, theme::ACCENT_MAIN);
@@ -262,9 +271,6 @@ impl Editor {
                             .color(theme::TEXT_DIM),
                     );
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.matrix.button(ui, sound);
-                });
             });
             ui.horizontal(|ui| {
                 let knobs = ParamId::envelope(self.envelope);
@@ -331,6 +337,19 @@ impl Editor {
     }
 }
 
+/// The button that plays the self-test phrase.
+fn self_test(ui: &mut Ui, shared: &SharedState) {
+    let running = shared.self_test_is_running();
+    let text = if running { "⏹ Stop" } else { "▶ Self-test" };
+    let button =
+        egui::Button::new(RichText::new(text).font(theme::title_font())).min_size(vec2(96.0, 28.0));
+    let hint =
+        "Plays a short phrase with the current sound: bass, arpeggio, very high notes, chord";
+    if ui.add(button).on_hover_text(hint).clicked() {
+        shared.click_self_test();
+    }
+}
+
 /// Names of sources of the same kind: a click shows one, dragging assigns it.
 fn choose(ui: &mut Ui, kind: &str, sources: impl Iterator<Item = ModSource>, chosen: &mut usize) {
     for (i, source) in sources.enumerate() {
@@ -381,6 +400,7 @@ fn oscillator(
     let (name, accent) = match which {
         Oscillator::A => ("OSC A", theme::ACCENT_A),
         Oscillator::B => ("OSC B", theme::ACCENT_B),
+        Oscillator::C => ("OSC C", theme::ACCENT_C),
     };
     let on = params.get(id(OscParam::Enabled)) >= 0.5;
     let accent = if on { accent } else { theme::TEXT_DIM };
@@ -395,38 +415,23 @@ fn oscillator(
         let size = vec2(ui.available_width(), WAVE_HEIGHT);
         let oscillators = patch(|id| params.get(id)).oscillators;
         wave.show(ui, size, tables, &oscillators, which as usize, accent);
+        ui.horizontal(|ui| {
+            for param in NUMBERS {
+                number(ui, sound, id(param), KNOB_WIDTH, accent);
+            }
+        });
         for row in KNOB_ROWS {
-            ui.columns(row.len(), |columns| {
-                for (column, param) in columns.iter_mut().zip(row) {
-                    column.vertical_centered(|ui| knob(ui, sound, id(*param), accent));
+            ui.horizontal(|ui| {
+                for param in row {
+                    knob(ui, sound, id(param), accent);
                 }
             });
         }
     });
 }
 
-fn filter(ui: &mut Ui, sound: &Sound) {
-    let params = sound.params;
-    let on = params.get(ParamId::FILTER_ENABLED) >= 0.5;
-    let accent = if on {
-        theme::ACCENT_FILTER
-    } else {
-        theme::TEXT_DIM
-    };
-    section(ui, |ui| {
-        ui.horizontal(|ui| {
-            switch(ui, params, ParamId::FILTER_ENABLED);
-            title(ui, "FILTER", accent);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                choose_type(ui, params);
-            });
-        });
-        filter_panel(ui, sound, WAVE_HEIGHT, accent);
-    });
-}
-
 /// Checkbox that switches a section on or off.
-fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
+pub(crate) fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
     let mut on = params.get(id) >= 0.5;
     let response = ui.checkbox(&mut on, "");
     if response.on_hover_text("Switch on or off").changed() {
@@ -475,10 +480,11 @@ mod tests {
             shared.matrix().assign(source, ParamId::FILTER_CUTOFF);
         }
         let mut editor = Editor::new(true, factory_library());
-        editor.matrix = MatrixWindow::opened();
+        let tabs = [Tab::Oscillators, Tab::Mixer, Tab::Effects, Tab::Matrix];
         for size in [vec2(1.0, 1.0), vec2(300.0, 200.0), EDITOR_SIZE] {
             let ctx = Context::default();
-            for lfo in 0..LFO_COUNT {
+            for (lfo, tab) in tabs.into_iter().enumerate() {
+                editor.tab = tab;
                 editor.lfo = lfo;
                 editor.envelope = lfo % 3;
                 let input = RawInput {

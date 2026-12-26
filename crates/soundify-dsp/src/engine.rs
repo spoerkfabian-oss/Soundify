@@ -321,9 +321,9 @@ impl Engine {
 
         let settings = &lead.oscillators;
         let (tables, rate) = (&self.tables, self.sample_rate);
-        // The oscillators take turns with new warped cycles, so that never both fall into the
+        // The oscillators take turns with new warped cycles, so that never two fall into the
         // same block.
-        self.turn = 1 - self.turn.min(1);
+        self.turn = (self.turn + 1) % OSCILLATOR_COUNT;
         let turn = self.turn;
         let warped: &mut [WarpedCycle; OSCILLATOR_COUNT] = &mut self.warped;
         let warped = std::array::from_fn(|i| {

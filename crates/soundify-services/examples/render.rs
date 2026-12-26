@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use soundify_dsp::{
-    factory_library, Engine, ModSource, Patch, WarpMode, MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS,
+    factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch, WarpMode,
+    MAX_UNISON, MAX_VOICES, SELF_TEST_SECONDS,
 };
 use soundify_model::{patch, Instrument, OscParam, Oscillator, ParamId, SharedState};
 
@@ -28,7 +29,7 @@ fn main() -> anyhow::Result<()> {
     println!("wrote {path}");
 
     // The heaviest load the synth allows: every voice with full unison on both oscillators.
-    for oscillator in &mut patch.oscillators {
+    for oscillator in &mut patch.oscillators[..2] {
         oscillator.enabled = true;
         oscillator.unison = MAX_UNISON;
     }
@@ -44,10 +45,11 @@ fn main() -> anyhow::Result<()> {
         let load = start.elapsed().as_secs_f32() / seconds * 100.0;
         println!("{name}: {load:.0} % of one core");
     };
-    patch.filter.drive = 0.5;
+    patch.filters[0].drive = 0.5;
+    let two = patch;
     println!("{MAX_VOICES} voices, 2 oscillators x {MAX_UNISON} unison, sub and noise");
     measure("no warp", patch);
-    patch.filter.enabled = true;
+    patch.filters[0].enabled = true;
     measure("no warp, filter", patch);
     patch.oscillators[0].warp = WarpMode::Fm;
     patch.oscillators[0].warp_amount = 0.5;
@@ -59,6 +61,18 @@ fn main() -> anyhow::Result<()> {
         oscillator.unison = 5;
     }
     measure("both with FM, filter, 5 unison", patch);
+
+    let mut three = two;
+    three.oscillators[2] = OscillatorSettings {
+        enabled: true,
+        ..two.oscillators[1]
+    };
+    three.filters = [true, true].map(|enabled| FilterSettings {
+        enabled,
+        drive: 0.5,
+        ..Default::default()
+    });
+    measure("3 oscillators, 2 filters", three);
 
     let effects = patch.effects.enabled;
     patch.effects.enabled = effects.map(|_| true);

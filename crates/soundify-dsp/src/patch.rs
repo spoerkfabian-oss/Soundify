@@ -4,8 +4,11 @@ use crate::effects::EffectSettings;
 use crate::envelope::EnvelopeSettings;
 use crate::warp::WarpMode;
 
-/// Number of wavetable oscillators (A and B).
-pub const OSCILLATOR_COUNT: usize = 2;
+/// Number of wavetable oscillators (A, B and C).
+pub const OSCILLATOR_COUNT: usize = 3;
+
+/// The oscillator whose wave modulates each oscillator with FM: B modulates A, A the others.
+pub const MODULATORS: [usize; OSCILLATOR_COUNT] = [1, 0, 0];
 
 /// Settings of one wavetable oscillator.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,13 +115,20 @@ pub struct NoiseSettings {
     pub level: f32,
 }
 
-/// Sources that can go through the filter: oscillators A and B, sub oscillator, noise.
+/// Sources that can go through the filters: oscillators A and B, sub oscillator, noise,
+/// oscillator C.
 pub const FILTER_SOURCES: usize = OSCILLATOR_COUNT + 2;
+/// Place of each oscillator among the sources of the filters.
+pub(crate) const OSCILLATOR_PLACES: [usize; OSCILLATOR_COUNT] = [0, 1, 4];
+pub(crate) const SUB_PLACE: usize = 2;
+pub(crate) const NOISE_PLACE: usize = 3;
+/// Number of filters.
+pub const FILTER_COUNT: usize = 2;
 
-/// Settings of the filter.
+/// Settings of a filter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FilterSettings {
-    /// Off means that all sources go past it; free of cost.
+    /// Off means that nothing goes through it; free of cost.
     pub enabled: bool,
     /// Index into [`FILTER_TYPES`](crate::FILTER_TYPES).
     pub kind: usize,
@@ -134,17 +144,34 @@ pub struct FilterSettings {
     pub sources: [bool; FILTER_SOURCES],
 }
 
+impl Default for FilterSettings {
+    /// Off, and open for all sources.
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            kind: 0,
+            cutoff_hz: 1_000.0,
+            resonance: 0.0,
+            drive: 0.0,
+            key_tracking: 0.0,
+            sources: [true; FILTER_SOURCES],
+        }
+    }
+}
+
 /// All settings of a sound.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Patch {
-    /// Oscillators A and B.
+    /// Oscillators A, B and C.
     pub oscillators: [OscillatorSettings; OSCILLATOR_COUNT],
     /// Sub oscillator.
     pub sub: SubSettings,
     /// Noise source.
     pub noise: NoiseSettings,
-    /// The filter of every note.
-    pub filter: FilterSettings,
+    /// The filters of every note. A source that goes through both is shared between them.
+    pub filters: [FilterSettings; FILTER_COUNT],
+    /// Everything that leaves the first filter goes through the second one.
+    pub filters_in_series: bool,
     /// The envelope that shapes the volume of every note.
     pub amp_envelope: EnvelopeSettings,
     /// The effects that all notes go through together.
@@ -153,4 +180,22 @@ pub struct Patch {
     pub master_gain: f32,
     /// How far pitch bend goes, in semitones.
     pub bend_range: f32,
+}
+
+impl Patch {
+    /// What goes into a filter: the sources, and in the last place the first filter.
+    pub(crate) fn filter_inputs(&self, which: usize) -> [bool; FILTER_SOURCES + 1] {
+        let [first, second] = &self.filters;
+        let takes = |f: &FilterSettings, i: usize| f.enabled && f.sources.get(i) == Some(&true);
+        std::array::from_fn(|i| {
+            if which == 0 {
+                takes(first, i)
+            } else if i == FILTER_SOURCES {
+                second.enabled && self.filters_in_series
+            } else {
+                // In series, the sources of the first filter arrive through it.
+                takes(second, i) && !(self.filters_in_series && takes(first, i))
+            }
+        })
+    }
 }

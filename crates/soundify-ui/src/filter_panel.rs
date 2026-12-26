@@ -1,26 +1,25 @@
-//! The filter: its curve, knobs and the buttons that send sources through it.
+//! The filters: their curve, knobs and the buttons that send sources through them.
 
 use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
-use soundify_dsp::{filter_gain, FilterSettings, FILTER_SOURCES, FILTER_TYPES};
+use soundify_dsp::{filter_gain, FilterSettings, FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES};
 use soundify_model::{patch, ParamAccess, ParamId};
 
+use crate::editor::{switch, title};
 use crate::knob::{knob, respond};
+use crate::mixer::toggle;
 use crate::sources::Sound;
 use crate::theme;
 
-const KNOBS: [ParamId; 4] = [
-    ParamId::FILTER_CUTOFF,
-    ParamId::FILTER_RESONANCE,
-    ParamId::FILTER_DRIVE,
-    ParamId::FILTER_KEY_TRACKING,
-];
 /// Colours of the sources' buttons.
 const COLORS: [Color32; FILTER_SOURCES] = [
     theme::ACCENT_A,
     theme::ACCENT_B,
     theme::ACCENT_SUB,
     theme::ACCENT_NOISE,
+    theme::ACCENT_C,
 ];
+/// The order of the buttons.
+const BUTTONS: [usize; FILTER_SOURCES] = [0, 1, 4, 2, 3];
 /// Frequencies at the edges of the curve, in Hz.
 const RANGE_HZ: (f32, f32) = (20.0, 20_000.0);
 /// Loudness at the lower and the upper edge, in decibels.
@@ -28,13 +27,81 @@ const RANGE_DB: (f32, f32) = (-42.0, 27.0);
 /// The curve hardly depends on the sample rate, so the display uses a usual one.
 const SAMPLE_RATE: f32 = 48_000.0;
 
+/// The section with both filters. It shows the knobs of one of them.
+#[derive(Debug, Default)]
+pub struct FilterPanel {
+    shown: usize,
+}
+
+impl FilterPanel {
+    /// Draws the section; `curve_height` is the height of the display.
+    pub fn show(&mut self, ui: &mut Ui, sound: &Sound, curve_height: f32) {
+        let params = sound.params;
+        ui.horizontal(|ui| {
+            switch(ui, params, ParamId::filter(self.shown).enabled);
+            title(ui, "FILTER", accent(params, self.shown));
+            for which in 0..FILTER_COUNT {
+                let name = (which + 1).to_string();
+                let text = RichText::new(name).font(theme::title_font());
+                let text = text.color(accent(params, which));
+                let button = ui.selectable_label(self.shown == which, text);
+                if button.on_hover_text("Show this filter").clicked() {
+                    self.shown = which;
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                choose_type(ui, params, self.shown);
+            });
+        });
+        let size = vec2(ui.available_width(), curve_height);
+        curve(ui, sound, size, self.shown);
+        let p = ParamId::filter(self.shown);
+        let accent = accent(params, self.shown);
+        ui.horizontal(|ui| {
+            for id in [p.cutoff, p.resonance, p.drive] {
+                knob(ui, sound, id, accent);
+            }
+        });
+        ui.horizontal_top(|ui| {
+            knob(ui, sound, p.key_tracking, accent);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                let (first, second) = BUTTONS.split_at(3);
+                for row in [first, second] {
+                    ui.horizontal(|ui| {
+                        for place in row {
+                            source_button(ui, params, p.sources[*place], COLORS[*place]);
+                        }
+                    });
+                }
+                ui.horizontal(|ui| series_button(ui, params));
+            });
+        });
+    }
+}
+
+fn accent(params: &dyn ParamAccess, which: usize) -> Color32 {
+    if params.get(ParamId::filter(which).enabled) >= 0.5 {
+        theme::ACCENT_FILTERS[which]
+    } else {
+        theme::TEXT_DIM
+    }
+}
+
+/// The button that puts the filters in series.
+pub fn series_button(ui: &mut Ui, params: &dyn ParamAccess) {
+    let hint = "On: what leaves filter 1 goes through filter 2\nOff: both work side by side";
+    let id = ParamId::FILTER_SERIES;
+    toggle(ui, params, id, "1 ➡ 2", hint, theme::ACCENT_FILTERS[1]);
+}
+
 /// The menu with the filter types.
-pub fn choose_type(ui: &mut Ui, params: &dyn ParamAccess) {
-    let id = ParamId::FILTER_TYPE;
-    let chosen = patch(|id| params.get(id)).filter.kind;
+fn choose_type(ui: &mut Ui, params: &dyn ParamAccess, which: usize) {
+    let id = ParamId::filter(which).kind;
+    let chosen = id.spec().curve.value(params.get(id)) as usize;
     egui::ComboBox::from_id_salt("filter type")
         .selected_text(*FILTER_TYPES.get(chosen).unwrap_or(&"?"))
-        .width(92.0)
+        .width(80.0)
         .height(300.0)
         .show_ui(ui, |ui| {
             for (i, name) in FILTER_TYPES.iter().enumerate() {
@@ -44,42 +111,6 @@ pub fn choose_type(ui: &mut Ui, params: &dyn ParamAccess) {
                 }
             }
         });
-}
-
-/// Curve, knobs and buttons.
-pub fn filter_panel(ui: &mut Ui, sound: &Sound, height: f32, accent: Color32) {
-    let size = vec2(ui.available_width(), height);
-    let params = sound.params;
-    curve(ui, sound, size, accent);
-    let (first, second) = KNOBS.split_at(3);
-    ui.columns(first.len(), |columns| {
-        for (column, id) in columns.iter_mut().zip(first) {
-            column.vertical_centered(|ui| knob(ui, sound, *id, accent));
-        }
-    });
-    ui.horizontal(|ui| {
-        // Below the first knob of the row above.
-        ui.add_space(5.0);
-        for id in second {
-            knob(ui, sound, *id, accent);
-        }
-        ui.add_space(8.0);
-        ui.vertical(|ui| {
-            ui.add_space(6.0);
-            egui::Grid::new("filter sources")
-                .spacing(vec2(6.0, 6.0))
-                .show(ui, |ui| {
-                    for (i, (id, color)) in
-                        ParamId::FILTER_SOURCES.into_iter().zip(COLORS).enumerate()
-                    {
-                        source_button(ui, params, id, color);
-                        if i % 2 == 1 {
-                            ui.end_row();
-                        }
-                    }
-                });
-        });
-    });
 }
 
 fn source_button(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, color: Color32) {
@@ -92,24 +123,26 @@ fn source_button(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, color: Colo
     });
     let button = egui::Button::new(text)
         .fill(if on { color } else { theme::WELL })
-        .min_size(vec2(62.0, 24.0));
-    let name = match label {
-        "A" | "B" => format!("oscillator {label}"),
+        .min_size(vec2(if label.len() == 1 { 44.0 } else { 69.0 }, 20.0));
+    let name = match label.len() {
+        1 => format!("oscillator {label}"),
         _ => label.to_lowercase(),
     };
-    let hint = format!("Send {name} through the filter");
+    let hint = format!("Send {name} through this filter");
     if ui.add(button).on_hover_text(hint).clicked() {
         params.change(id, if on { 0.0 } else { 1.0 });
     }
 }
 
 /// Draws the curve; dragging sideways moves the cutoff.
-fn curve(ui: &mut Ui, sound: &Sound, size: Vec2, accent: Color32) {
+fn curve(ui: &mut Ui, sound: &Sound, size: Vec2, which: usize) {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let (params, cutoff) = (sound.params, ParamId::FILTER_CUTOFF);
+    let params = sound.params;
+    let p = ParamId::filter(which);
+    let cutoff = p.cutoff;
     let movement = response.drag_delta().x / rect.width();
     respond(ui, &response, params, cutoff, movement);
-    let settings = patch(|id| params.get(id)).filter;
+    let filters = patch(|id| params.get(id)).filters;
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 4.0, theme::WELL);
     let line = Stroke::new(1.0_f32, theme::faded(theme::LINE, 0.6));
@@ -122,22 +155,25 @@ fn curve(ui: &mut Ui, sound: &Sound, size: Vec2, accent: Color32) {
     }
     painter.hline(rect.x_range(), y_of(rect, 0.0), line);
     // Where the newest note has the filter now.
-    let knobs = [
-        cutoff,
-        ParamId::FILTER_RESONANCE,
-        ParamId::FILTER_KEY_TRACKING,
-    ];
+    let knobs = [cutoff, p.resonance, p.key_tracking];
     let moved = |id: ParamId| {
         let now = sound.shared.modulated_position(id);
         now.filter(|_| sound.assigned(id).any(|(_, a)| a.enabled))
     };
     if knobs.iter().any(|id| moved(*id).is_some()) {
-        let now = patch(|id| moved(id).unwrap_or_else(|| params.get(id))).filter;
+        let now = patch(|id| moved(id).unwrap_or_else(|| params.get(id))).filters[which];
         let line = Stroke::new(1.5_f32, theme::faded(theme::TEXT, 0.6));
         painter.add(Shape::line(shape(&now, rect), line));
     }
-    let points = shape(&settings, rect);
-    painter.add(Shape::line(points, Stroke::new(2.0_f32, accent)));
+    // The other filter stays visible behind this one.
+    let other = (which + 1) % FILTER_COUNT;
+    if filters[other].enabled {
+        let line = Stroke::new(1.5_f32, theme::faded(accent(params, other), 0.45));
+        painter.add(Shape::line(shape(&filters[other], rect), line));
+    }
+    let points = shape(&filters[which], rect);
+    let line = Stroke::new(2.0_f32, accent(params, which));
+    painter.add(Shape::line(points, line));
     response
         .on_hover_text("Drag sideways to move the cutoff, Shift = fine, double-click = default");
 }
@@ -181,7 +217,7 @@ mod tests {
                         kind,
                         cutoff_hz,
                         resonance,
-                        ..patch(|id| id.spec().default).filter
+                        ..FilterSettings::default()
                     };
                     let points = shape(&settings, rect);
                     let top = points.iter().fold(f32::MAX, |t, p| t.min(p.y));

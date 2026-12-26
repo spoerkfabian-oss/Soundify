@@ -192,7 +192,7 @@ fn follows_newest_note(params: &dyn ParamAccess, id: ParamId) -> bool {
         let in_wave = [OscParam::Position, OscParam::WarpAmount].map(|p| ParamId::osc(osc, p));
         in_wave.contains(&id) && !matches!(mode, WarpMode::Off | WarpMode::Fm)
     };
-    id == ParamId::MASTER || shared_wave(Oscillator::A) || shared_wave(Oscillator::B)
+    id == ParamId::MASTER || Oscillator::ALL.into_iter().any(shared_wave)
 }
 
 /// Source, depth and direction of an assignment. Returns whether something changed.

@@ -10,7 +10,7 @@ use realfft::num_complex::Complex32;
 use realfft::{RealFftPlanner, RealToComplex};
 
 use crate::fm::{fm_depth, Ramp};
-use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
+use crate::patch::{OscillatorSettings, MODULATORS, OSCILLATOR_COUNT};
 use crate::tables::{TableRef, Tables};
 use crate::wavetable::{LevelWriter, TableView, Wavetable};
 
@@ -277,14 +277,15 @@ pub fn draw_oscillator(
     out: &mut [f32],
 ) {
     out.fill(0.0);
-    let [a, b] = oscillators;
-    let (own, other) = if which == 0 { (a, b) } else { (b, a) };
+    let which = which.min(OSCILLATOR_COUNT - 1);
+    let modulator = MODULATORS[which];
+    let (own, other) = (&oscillators[which], &oscillators[modulator]);
     let Some(table) = tables.get(tables.choose(which, own)) else {
         return;
     };
     let (view, frame) = displayed(table, position);
     let modulator = tables
-        .get(tables.choose(1 - which.min(1), other))
+        .get(tables.choose(modulator, other))
         .filter(|_| own.warp == WarpMode::Fm)
         .map(|t| displayed(t, other.position));
     let ratio = (other.semitone_shift() - own.semitone_shift()) / 12.0;
@@ -343,7 +344,7 @@ mod tests {
             assert_eq!(at.from, at.to);
             let (mut heard, mut shown) = ([0.0; 512], [0.0; 512]);
             warped.table().draw_cycle(at.to, &mut heard);
-            draw_oscillator(&tables, &[s, s], 0, s.position, &mut shown);
+            draw_oscillator(&tables, &[s; 3], 0, s.position, &mut shown);
             // The played cycle has no constant offset.
             let mean = shown.iter().sum::<f32>() / 512.0;
             let error = heard

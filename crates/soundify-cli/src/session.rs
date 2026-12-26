@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
-use soundify_model::{ModMatrix, OwnTable, ParamId, ParamStore, SharedState};
+use soundify_model::{ModMatrix, Oscillator, OwnTable, ParamId, ParamStore, SharedState};
 use soundify_remote::{default_file, send, Control, RemoteError};
 
 /// Knob positions, own wavetables and modulation of a sound at one moment.
@@ -15,7 +15,7 @@ pub struct Sound {
     /// In the order of [`ParamId::all`].
     pub positions: Vec<f32>,
     /// As text, by oscillator.
-    pub tables: [Option<String>; 2],
+    pub tables: [Option<String>; Oscillator::ALL.len()],
     /// The modulation matrix as text; nothing if it is empty.
     pub matrix: Option<String>,
     /// Quarter notes per minute.
@@ -100,7 +100,8 @@ impl Session {
         };
         Sound {
             positions: ParamId::all().map(position).collect(),
-            tables: [0, 1].map(|i| answer["tables"][i].as_str().map(str::to_owned)),
+            tables: Oscillator::ALL
+                .map(|o| answer["tables"][o as usize].as_str().map(str::to_owned)),
             matrix: answer["matrix"].as_str().map(str::to_owned),
             tempo: answer["tempo"]
                 .as_f64()
