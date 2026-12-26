@@ -34,8 +34,8 @@ pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
 const FILTER_WIDTH: f32 = 252.0;
 /// Height of what the tabs exchange.
 const TAB_HEIGHT: f32 = 338.0;
-const WAVE_HEIGHT: f32 = 122.0;
-const MENU_HEIGHT: f32 = 20.0;
+const WAVE_HEIGHT: f32 = 120.0;
+const MENU_HEIGHT: f32 = 22.0;
 const CURVE_HEIGHT: f32 = 126.0;
 const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
 const ENVELOPES_WIDTH: f32 = 396.0;
@@ -459,8 +459,12 @@ fn oscillator(
         }
         for row in NUMBERS {
             ui.horizontal(|ui| {
+                let gap = 4.0;
+                ui.spacing_mut().item_spacing.x = gap;
+                let count = row.len() as f32;
+                let width = (ui.available_width() + gap) / count - gap;
                 for param in row {
-                    number(ui, sound, id(param), KNOB_WIDTH, accent);
+                    number(ui, sound, id(param), width, accent);
                 }
             });
         }
