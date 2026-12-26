@@ -8,10 +8,11 @@ mod midi_button;
 mod monitor;
 mod sound;
 mod update_window;
+mod window_bar;
 
-use app::App;
+use app::{App, WINDOW_SIZE};
 use eframe::egui;
-use soundify_ui::EDITOR_SIZE;
+use soundify_services::settings::{default_file, Settings};
 
 /// In debug builds the audio callback ends the program if it allocates memory.
 #[cfg(debug_assertions)]
@@ -19,12 +20,14 @@ use soundify_ui::EDITOR_SIZE;
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 fn main() -> eframe::Result {
+    let settings = default_file().map_or_else(Settings::default, |f| Settings::load(&f));
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png"));
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Soundify")
         .with_app_id("soundify")
-        .with_inner_size(EDITOR_SIZE)
-        .with_min_inner_size(EDITOR_SIZE);
+        .with_decorations(settings.system_frame)
+        .with_inner_size(WINDOW_SIZE)
+        .with_min_inner_size(WINDOW_SIZE);
     // Without the icon the app works just as well.
     if let Ok(icon) = icon {
         viewport = viewport.with_icon(icon);
@@ -36,6 +39,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Soundify",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
+        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx, settings)))),
     )
 }

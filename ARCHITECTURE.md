@@ -14,7 +14,7 @@ Dependencies point only upwards in this table.
 | Services | `soundify-services` | sound output (cpal), MIDI keyboards (midir), finding and downloading updates, saved settings |
 | Services | `soundify-remote` | control of the running app by other programs on the same computer |
 | Interface | `soundify-ui` | the screen: knobs, waveform display, piano, meter (egui) |
-| App | `soundify-app` | the desktop app `soundify` (eframe), update window, Windows installer |
+| App | `soundify-app` | the desktop app `soundify` (eframe), its title row with window buttons, settings menu, update window, Windows installer |
 | App | `soundify-cli` | the command line and the MCP server for AI assistants |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
 | Tools | `soundify-profiling` | measuring points for the Timesaver profiler; part of the app, empty in the plugin |

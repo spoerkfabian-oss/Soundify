@@ -5,19 +5,25 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-/// Name of the entry in the file.
+/// Names of the entries in the file.
 const TIMESAVER: &str = "timesaver";
+const SYSTEM_FRAME: &str = "system_frame";
 
 /// The settings. Anything missing or damaged in the file gets its default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     /// Let the profiler Timesaver watch the app while it is open.
     pub timesaver: bool,
+    /// The system draws the title bar and not the app.
+    pub system_frame: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { timesaver: true }
+        Self {
+            timesaver: true,
+            system_frame: false,
+        }
     }
 }
 
@@ -29,6 +35,9 @@ impl Settings {
         let default = Self::default();
         Self {
             timesaver: value[TIMESAVER].as_bool().unwrap_or(default.timesaver),
+            system_frame: value[SYSTEM_FRAME]
+                .as_bool()
+                .unwrap_or(default.system_frame),
         }
     }
 
@@ -37,10 +46,11 @@ impl Settings {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(
-            file,
-            format!("{:#}\n", json!({ TIMESAVER: self.timesaver })),
-        )
+        let entries = json!({
+            TIMESAVER: self.timesaver,
+            SYSTEM_FRAME: self.system_frame,
+        });
+        std::fs::write(file, format!("{entries:#}\n"))
     }
 }
 
@@ -66,8 +76,11 @@ mod tests {
     fn settings_survive_a_restart_and_a_damaged_file() {
         let folder = std::env::temp_dir().join(format!("soundify-settings-{}", std::process::id()));
         let file = folder.join("new").join("settings.json");
-        assert_eq!(Settings::load(&file), Settings { timesaver: true });
-        let off = Settings { timesaver: false };
+        assert_eq!(Settings::load(&file), Settings::default());
+        let off = Settings {
+            timesaver: false,
+            system_frame: true,
+        };
         off.save(&file).unwrap();
         assert_eq!(Settings::load(&file), off);
         for damaged in ["", "{", "[1]", r#"{"timesaver": 3}"#] {

@@ -71,12 +71,14 @@
 | 2026-12-26 | Kind and loop mode have room for 16 names | names can be added without changing a released range |
 | 2026-12-26 | The wavetable display is the largest part of an oscillator; detune, blend, width and pan became number fields | owner: an oscillator view like Serum's; the colours and drawing are our own |
 | 2026-12-26 | A loop over a whole recording whose ends fit joins without a blend; otherwise it goes back to 10 ms at the earliest | a blend needs the sound in front of the loop |
+| 2026-12-26 | The app draws its own title row and window buttons, taken over from Musiton (`window_bar.rs`); **⚙** → "Title bar of the system" brings back the system's. The app's own settings moved from the editor's header into that row, so the editor is the same in app and plugin | owner's wish for all their apps |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
 - Recordings are read from WAV files only; MP3, FLAC, OGG and AIFF are missing.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
+- The app's own window buttons were tried on Linux (X11, openbox) only; on Windows and Wayland, moving, resizing and snapping to screen edges are untested.
 - Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.

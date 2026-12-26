@@ -136,14 +136,8 @@ impl Editor {
         }
     }
 
-    /// Draws the whole screen and applies all input. `extra` adds items to the header.
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        params: &dyn ParamAccess,
-        shared: &SharedState,
-        extra: impl FnOnce(&mut Ui),
-    ) {
+    /// Draws the whole screen and applies all input.
+    pub fn show(&mut self, ui: &mut Ui, params: &dyn ParamAccess, shared: &SharedState) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let assignments = shared.matrix().assignments();
         let sound = &Sound {
@@ -151,7 +145,7 @@ impl Editor {
             shared,
             assignments: &assignments,
         };
-        self.header(ui, sound, extra);
+        self.header(ui, sound);
         // The DAW can change them too, when it loads a project.
         if self.tables.set_own(&shared.own_tables().playable()) {
             self.waves.iter_mut().for_each(WaveView::refresh);
@@ -242,7 +236,7 @@ impl Editor {
         });
     }
 
-    fn header(&mut self, ui: &mut Ui, sound: &Sound, extra: impl FnOnce(&mut Ui)) {
+    fn header(&mut self, ui: &mut Ui, sound: &Sound) {
         let shared = sound.shared;
         ui.horizontal(|ui| {
             let layout = egui::Layout::top_down(egui::Align::Min);
@@ -254,7 +248,6 @@ impl Editor {
                 ui.horizontal(|ui| self.tabs(ui));
             });
             ui.add_space(12.0);
-            extra(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 knob(ui, sound, ParamId::MASTER, theme::ACCENT_MAIN);
                 knob(ui, sound, ParamId::BEND_RANGE, theme::ACCENT_MAIN);
@@ -614,8 +607,7 @@ mod tests {
                     ..RawInput::default()
                 };
                 let _ = ctx.run(input, |ctx| {
-                    egui::CentralPanel::default()
-                        .show(ctx, |ui| editor.show(ui, &params, &shared, |_| {}));
+                    egui::CentralPanel::default().show(ctx, |ui| editor.show(ui, &params, &shared));
                 });
             }
         }

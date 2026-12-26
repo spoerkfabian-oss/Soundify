@@ -1,4 +1,4 @@
-//! Lets the profiler Timesaver watch the app, and the menu to switch that off.
+//! The settings menu, and the profiler Timesaver that it switches on and off.
 
 use std::path::Path;
 
@@ -20,8 +20,7 @@ pub struct Monitor {
 impl Monitor {
     /// Starts on the thread of the window, before the sound: threads can only join a recording
     /// that runs. If something fails, the app works as usual.
-    pub fn start() -> Self {
-        let settings = default_file().map_or_else(Settings::default, |f| Settings::load(&f));
+    pub fn start(settings: Settings) -> Self {
         let file = std::env::args().skip_while(|a| a != "--profile").nth(1);
         let file = file.filter(|f| f != "live");
         let mut monitor = Self {
@@ -64,6 +63,11 @@ impl Monitor {
         }
     }
 
+    /// Whether the system draws the title bar.
+    pub fn system_frame(&self) -> bool {
+        self.settings.system_frame
+    }
+
     /// Draws the menu. True if the sound has to be opened again, so that its thread can join.
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut joined = false;
@@ -71,6 +75,18 @@ impl Monitor {
             if let Some(problem) = &self.problem {
                 ui.set_max_width(300.0);
                 ui.colored_label(theme::WARNING, problem);
+            }
+            let mut system = self.settings.system_frame;
+            if ui
+                .checkbox(&mut system, "Title bar of the system")
+                .on_hover_text("If moving or resizing the window does not work here")
+                .changed()
+            {
+                self.settings.system_frame = system;
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Decorations(system));
+                self.problem = None;
+                self.save();
             }
             if self.to_file {
                 ui.label("Recording into a file until the app is closed");
@@ -106,6 +122,10 @@ impl Monitor {
             self.join(Recording::live());
         }
         self.settings.timesaver = on;
+        self.save();
+    }
+
+    fn save(&mut self) {
         let saved = default_file().map(|f| self.settings.save(&f));
         if let Some(Err(problem)) = saved {
             self.report(format!("The settings could not be saved: {problem}"));

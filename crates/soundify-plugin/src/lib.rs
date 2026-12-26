@@ -72,7 +72,7 @@ impl Plugin for Soundify {
                         params: &params,
                         setter,
                     };
-                    screen.show(ui, &access, &shared, |_| {});
+                    screen.show(ui, &access, &shared);
                 });
             },
         )?;

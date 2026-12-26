@@ -6,12 +6,19 @@ use eframe::egui;
 use soundify_dsp::factory_library;
 use soundify_model::{ParamStore, SharedState};
 use soundify_remote::{Control, Server};
-use soundify_ui::{theme, Editor};
+use soundify_services::settings::Settings;
+use soundify_ui::{theme, Editor, EDITOR_SIZE};
 
 use crate::midi_button::MidiButton;
 use crate::monitor::Monitor;
 use crate::sound::Sound;
 use crate::update_window::{build_name, Updater};
+use crate::window_bar::{self, rest_of_row};
+
+/// The top row with the app's own settings and the window buttons.
+const ROW_HEIGHT: f32 = 28.0;
+/// Size of the window without the system's title bar.
+pub const WINDOW_SIZE: egui::Vec2 = egui::vec2(EDITOR_SIZE.x, EDITOR_SIZE.y + ROW_HEIGHT);
 
 /// Everything the window needs.
 pub struct App {
@@ -28,9 +35,9 @@ pub struct App {
 
 impl App {
     /// Starts the sound and looks for updates.
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(ctx: &egui::Context, settings: Settings) -> Self {
         theme::apply(ctx);
-        let monitor = Monitor::start();
+        let monitor = Monitor::start(settings);
         let params = Arc::new(ParamStore::default());
         let shared = Arc::new(SharedState::default());
         let mut updater = Updater::default();
@@ -76,21 +83,14 @@ impl eframe::App for App {
         let monitor = &mut self.monitor;
         let mut reopen = false;
         let shared = &self.shared;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let extra = |ui: &mut egui::Ui| {
-                if ui
-                    .button("Check for updates")
-                    .on_hover_text(build_name())
-                    .clicked()
-                {
-                    updater.check_now(ctx);
-                }
-                match &status {
-                    Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
-                    Err(problem) => ui
-                        .colored_label(theme::WARNING, "No sound")
-                        .on_hover_text(problem),
-                };
+        let row = egui::TopBottomPanel::top("window row")
+            .exact_height(ROW_HEIGHT)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(theme::PANEL));
+        row.show(ctx, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.add_space(8.0);
+                reopen = monitor.show(ui);
                 midi.show(ui);
                 let mut tempo = shared.tempo();
                 let field = egui::DragValue::new(&mut tempo)
@@ -105,10 +105,30 @@ impl eframe::App for App {
                 {
                     shared.set_tempo(tempo);
                 }
-                reopen = monitor.show(ui);
-            };
+                if ui
+                    .button("Check for updates")
+                    .on_hover_text(build_name())
+                    .clicked()
+                {
+                    updater.check_now(ctx);
+                }
+                match &status {
+                    Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
+                    Err(problem) => ui
+                        .colored_label(theme::WARNING, "No sound")
+                        .on_hover_text(problem),
+                };
+                if !monitor.system_frame() {
+                    rest_of_row(ui, "Soundify");
+                }
+            });
+        });
+        egui::CentralPanel::default().show(ctx, |ui| {
             soundify_profiling::zone!("Editor");
-            self.editor.show(ui, &*self.params, &self.shared, extra);
+            self.editor.show(ui, &*self.params, &self.shared);
+            if !monitor.system_frame() {
+                window_bar::frame(ui);
+            }
         });
         if reopen {
             self.sound.reopen();
