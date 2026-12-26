@@ -71,6 +71,7 @@
 | 2026-12-26 | Kind and loop mode have room for 16 names | names can be added without changing a released range |
 
 ## Open issues
+- **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
 - Recordings are read from WAV files only; MP3, FLAC, OGG and AIFF are missing.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.

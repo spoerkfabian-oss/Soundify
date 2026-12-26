@@ -6,7 +6,7 @@ use realfft::RealFftPlanner;
 /// Longest recording in seconds; the rest is cut.
 pub const MAX_SAMPLE_SECONDS: f32 = 30.0;
 /// Silence around every level, so that reading at the edges needs no decisions.
-const GUARD: usize = 4;
+const GUARD: usize = 8;
 /// Shortest level.
 const MIN_LEN: usize = 64;
 
@@ -117,21 +117,22 @@ impl Sample {
 }
 
 /// Weights of the six samples around a place, as polynomials of the way between the two in
-/// the middle: one row per power. Calculated for the smallest error with tones up to a
-/// quarter of the rate, which is all a level holds: 58 dB below a tone there, more below
-/// lower ones.
-const CURVE: [[f32; 6]; 5] = [
-    [-0.000058, 0.000272, 0.999467, 0.000544, -0.000290, 0.000066],
+/// the middle: one row per power, with two zeros because eight are computed at once.
+/// Calculated for the smallest error with tones up to a quarter of the rate, which is all a
+/// level holds: 58 dB below a tone in the middle of that range, more below lower ones.
+const CURVE: [[f32; 8]; 4] = [
     [
-        0.090347, -0.607351, -0.230713, 0.988198, -0.295242, 0.058731,
+        -0.000694, 0.001939, 0.998414, -0.000509, 0.001377, -0.000570, 0.0, 0.0,
     ],
     [
-        -0.075717, 0.797498, -1.471184, 0.865622, -0.135456, 0.018383,
+        0.103356, -0.641460, -0.209171, 1.00974, -0.329351, 0.071740, 0.0, 0.0,
     ],
     [
-        -0.060377, -0.070432, 0.627012, -0.930858, 0.551537, -0.123111,
+        -0.134598, 0.951883, -1.568688, 0.768119, 0.018929, -0.040497, 0.0, 0.0,
     ],
-    [0.045872, -0.120276, 0.075961, 0.075961, -0.120276, 0.045872],
+    [
+        0.031367, -0.310985, 0.778935, -0.778935, 0.310985, -0.031367, 0.0, 0.0,
+    ],
 ];
 
 /// One level, read at places counted in samples of the recording.
@@ -147,20 +148,31 @@ impl LevelView<'_> {
     #[inline]
     pub fn read(&self, place: f64) -> [f32; 2] {
         let at = place * self.scale + GUARD as f64;
-        if !(2.0..(self.samples.len() as f64 - 3.0)).contains(&at) {
-            return [0.0; 2];
-        }
-        let i = at as usize;
-        let t = (at - i as f64) as f32;
-        let Some(near) = self.samples.get(i - 2..i + 4) else {
+        // Far too large, too small or "not a number" is no place in the sound.
+        let i = at as i32;
+        let near = usize::try_from(i.max(0) - 2)
+            .ok()
+            .and_then(|first| self.samples.get(first..))
+            .and_then(|near| near.first_chunk::<8>());
+        let Some(near) = near else {
             return [0.0; 2];
         };
-        let mut out = [0.0; 2];
-        for (tap, sound) in near.iter().enumerate() {
-            let weight = CURVE.iter().rev().fold(0.0, |sum, row| sum * t + row[tap]);
-            out[0] += weight * sound[0];
-            out[1] += weight * sound[1];
+        let t = (at - f64::from(i)) as f32;
+        let mut weights = CURVE[3];
+        for row in CURVE[..3].iter().rev() {
+            for (w, c) in weights.iter_mut().zip(row) {
+                *w = *w * t + c;
+            }
         }
+        // Two pairs of sides at a time.
+        let mut sums = [[0.0_f32; 2]; 2];
+        for (pair, w) in near.chunks_exact(2).zip(weights.chunks_exact(2)) {
+            for ((sum, sound), w) in sums.iter_mut().zip(pair).zip(w) {
+                sum[0] += sound[0] * w;
+                sum[1] += sound[1] * w;
+            }
+        }
+        let out = [0, 1].map(|side| sums[0][side] + sums[1][side]);
         out.map(|s| s * self.audible)
     }
 }
