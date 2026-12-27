@@ -93,6 +93,8 @@ impl Spectral {
         let s = block.settings();
         let seconds = len as f32 / sample_rate.max(1.0);
         let fresh = std::mem::take(&mut self.fresh);
+        // In the middle of a note the sound before was just faded out: fade in.
+        let from_silence = fresh && voices.from.iter().any(|g| *g != [0.0; 2]);
         self.advance(sample, block, seconds, fresh);
         let partials = sample.partials();
         let Some((before, after, part)) = partials.at(self.place) else {
@@ -149,7 +151,7 @@ impl Spectral {
                 to[0][p] = self.left[p] * gains[0] * audible;
                 to[1][p] = self.right[p] * gains[1] * audible;
             }
-            if fresh {
+            if from_silence {
                 self.gains[copy] = to;
             }
             let from = std::mem::replace(&mut self.gains[copy], to);
@@ -168,7 +170,9 @@ impl Spectral {
         let b = block.bounds(sample);
         if fresh {
             self.loop_mode = s.loop_mode;
-            self.place = if s.loop_mode == 3 { b.end } else { b.start };
+            // From the end that lies behind it.
+            let backwards = (s.loop_mode == 3) != (s.scan < 0.0);
+            self.place = if backwards { b.end } else { b.start };
             self.start = b.start;
             return;
         }

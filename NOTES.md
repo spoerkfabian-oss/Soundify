@@ -92,7 +92,7 @@
 | 2026-12-27 | "Send to Musiton" sends the last played key held for four beats, or one round of the pattern, as 32-bit float WAV at 48 kHz (`outbox.rs`, `bounce.rs`; contract in the owner's Knowledge vault). Only in the app, and only shown with `--send-to-musiton` until a released Musiton takes the files in | the plugin runs inside a music program already; whole bars fit onto a track |
 | 2026-12-27 | MIDI files are read with `midly` (Unlicense) | small, without dependencies, made for damaged files too |
 ## Open issues
-- **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are taken apart in about 0.3 s.
+- **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
 - `soundify-cli` has no command for the patterns of the sequencer yet; the app's connection has (`set_clips`).
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
 - The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.

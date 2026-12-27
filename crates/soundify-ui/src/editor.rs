@@ -601,7 +601,7 @@ fn kind_menu(
             if ui.selectable_label(i == chosen, *kind).clicked() {
                 params.change(id, id.spec().curve.position(i as f32));
                 // Standing still is a surprise for who has not heard the recording yet.
-                if i == 3 && params.get(scan) == scan.spec().default {
+                if i == 3 && chosen != 3 && params.get(scan) == scan.spec().default {
                     params.change(scan, scan.spec().curve.position(1.0));
                 }
                 ui.close_menu();

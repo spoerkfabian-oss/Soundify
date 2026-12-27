@@ -175,6 +175,37 @@ fn nothing_folds_back_and_nothing_clicks() {
 }
 
 #[test]
+fn pressing_a_key_again_does_not_click() {
+    let sine = |i: usize| [0.5 * (i as f32 * 220.0 / RATE * std::f32::consts::TAU).sin(); 2];
+    let sine: Vec<_> = (0..48_000).map(sine).collect();
+    let mut engine = Engine::new(factory_library(), RATE, patch(|o| o.sample.loop_mode = 1));
+    engine.set_own_samples(&[Some(Arc::new(Sample::new(&sine, RATE))), None, None]);
+    let (mut sound, mut other) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+    for (left, right) in sound.chunks_mut(3_000).zip(other.chunks_mut(3_000)) {
+        engine.note_on(57, 1.0);
+        engine.process(left, right);
+    }
+    let sound = &sound[1_000..];
+    let peak = sound.iter().fold(0.0_f32, |p, x| p.max(x.abs()));
+    let step = sound
+        .windows(2)
+        .fold(0.0_f32, |p, w| p.max((w[1] - w[0]).abs()));
+    // A fade within one control block is steeper than the tone, but no jump.
+    assert!(peak > 0.05 && step < 0.12 * peak, "{step} of {peak}");
+}
+
+#[test]
+fn time_can_also_run_backwards() {
+    let sound = recording();
+    for mode in [0, 3] {
+        let settings = patch(|o| (o.sample.scan, o.sample.loop_mode) = (-1.0, mode));
+        let out = play(&sound, settings, 69, 0.45);
+        let first = if mode == 0 { 660.0 } else { 440.0 };
+        assert!(tone(part(&out, 0.1, 0.4), first) > 0.05, "{mode}");
+    }
+}
+
+#[test]
 fn wild_settings_stay_harmless() {
     let sound = recording();
     for (i, unison) in [1, 2, 3, 16].into_iter().enumerate() {

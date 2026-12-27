@@ -12,8 +12,8 @@ const HOP_SECONDS: f32 = 0.0107;
 /// Below this, tones are told apart with a long window, above it with a short one that follows
 /// quick changes better.
 const SPLIT_HERTZ: f32 = 1_500.0;
-/// Lengths of the two windows.
-const WINDOW_SECONDS: [f32; 2] = [0.0854, 0.0427];
+/// Lengths of the two windows, as near as powers of two allow.
+const WINDOW_SECONDS: [f32; 2] = [0.085, 0.0425];
 /// Softer tones than this part of the recording's loudest are left out (-90 dB).
 const FLOOR: f32 = 3.0e-5;
 /// How far a tone may move between two pictures and still be the same one, in octaves.
@@ -148,6 +148,11 @@ fn follow(last: Option<&Picture>, tones: &[Tone]) -> Picture {
     next
 }
 
+fn window_len(rate: f32, seconds: f32) -> usize {
+    let octaves = (seconds * rate).max(64.0).log2().round();
+    1 << octaves as usize
+}
+
 /// Finds tones of a range with one length of window.
 struct Finder {
     transform: std::sync::Arc<dyn realfft::RealToComplex<f32>>,
@@ -162,7 +167,7 @@ struct Finder {
 
 impl Finder {
     fn new(rate: f32, seconds: f32, range: std::ops::Range<f32>) -> Self {
-        let len = ((seconds * rate) as usize).next_power_of_two().max(64);
+        let len = window_len(rate, seconds);
         let transform = RealFftPlanner::<f32>::new().plan_fft_forward(len);
         let window = |i: usize| 0.5 - 0.5 * (TAU * i as f32 / len as f32).cos();
         Self {
@@ -269,6 +274,13 @@ mod tests {
         }
         let loud = (0..PARTIALS).filter(|p| one.left[*p] > 0.003).count();
         assert_eq!(loud, 3);
+    }
+
+    #[test]
+    fn windows_last_as_long_at_every_rate() {
+        for (rate, len) in [(44_100.0, 4_096), (48_000.0, 4_096), (96_000.0, 8_192)] {
+            assert_eq!(WINDOW_SECONDS.map(|s| window_len(rate, s)), [len, len / 2]);
+        }
     }
 
     #[test]
