@@ -74,6 +74,9 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             ..Default::default()
         },
         effects: EffectSettings::default(),
+        side_chains: Default::default(),
+        split: SplitSettings::default(),
+        outputs: [0; OUTPUTS],
         master_gain: 1.0,
         bend_range: 12.0,
     };
@@ -145,6 +148,13 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         // Quiet every now and then, or no other room would be taken.
         effects.convolver.mix = if i / 25 % 2 == 0 { 0.5 } else { 0.0 };
         engine.set_room(&(i / 60 % 3 != 2).then(|| rooms[i / 60 % 2].clone()));
+        patch.outputs = std::array::from_fn(|o| (i / 17 + o) % (CHAINS + 1));
+        patch.split.mode = i / 45 % SPLIT_MODES.len();
+        for (c, chain) in patch.side_chains.iter_mut().enumerate() {
+            chain.effects = patch.effects;
+            chain.effects.enabled = std::array::from_fn(|e| (i / 16 + e + c) % 5 == 0);
+            chain.into_main = i / 21 % 2 == 0;
+        }
         engine.set_pitch_bend((i as f32 * 0.1).sin());
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);

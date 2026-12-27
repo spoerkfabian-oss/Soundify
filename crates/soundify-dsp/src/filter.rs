@@ -6,6 +6,7 @@
 
 use std::f32::consts::{FRAC_1_SQRT_2, PI};
 
+use crate::buses::CHAINS;
 use crate::filter_kinds::{Cells, Family};
 use crate::halfband::{Decimator, Halfband, Interpolator, DOUBLE_BLOCK};
 use crate::oscillator::StereoBlock;
@@ -262,6 +263,30 @@ impl FilterControl {
 impl FilterBlock {
     fn is_used(&self) -> bool {
         self.routes.iter().any(|r| *r != [0.0, 0.0])
+    }
+}
+
+/// Share of a sound that goes to each effect chain, at the start and the end of a block.
+/// Together they are 1.
+pub type Way = [[f32; 2]; CHAINS];
+
+/// Lets `render` add a sound to the inputs of the effect chains.
+pub fn send(
+    way: &Way,
+    len: usize,
+    chains: &mut [StereoBlock; CHAINS],
+    render: impl FnOnce(&mut StereoBlock),
+) {
+    let mut both = chains.iter_mut().zip(way);
+    if let Some((only, _)) = both.find(|(_, share)| **share == [1.0, 1.0]) {
+        return render(only);
+    }
+    let mut sound = [[0.0; CONTROL_BLOCK]; 2];
+    render(&mut sound);
+    for (chain, share) in chains.iter_mut().zip(way) {
+        if *share != [0.0, 0.0] {
+            add_share(&sound, *share, len, chain);
+        }
     }
 }
 

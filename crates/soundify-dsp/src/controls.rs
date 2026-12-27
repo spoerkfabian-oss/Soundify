@@ -1,12 +1,14 @@
 //! Turns settings into what the parts of a note do during one control block.
 
+use crate::buses::CHAINS;
 use crate::envelope::EnvelopeRates;
-use crate::filter::{FilterBlock, FilterControl};
+use crate::filter::{FilterBlock, FilterControl, Way};
 use crate::fm::Ramp;
 use crate::modulation::Part;
 use crate::noise::NoiseControl;
 use crate::oscillator::{OscillatorControl, Source};
-use crate::patch::{Patch, FILTER_COUNT, OSCILLATOR_COUNT};
+use crate::patch::{Patch, FILTER_COUNT, OSCILLATOR_COUNT, OUTPUTS};
+use crate::smoothing::Smoother;
 use crate::tables::Tables;
 use crate::voice::VoiceBlock;
 
@@ -33,9 +35,27 @@ pub struct Controls {
     sub: OscillatorControl,
     noise: NoiseControl,
     filters: [FilterControl; FILTER_COUNT],
+    /// Share of every output that goes to each effect chain.
+    ways: [[Smoother; CHAINS]; OUTPUTS],
+    ways_now: [[f32; CHAINS]; OUTPUTS],
 }
 
 impl Controls {
+    /// Follows the choice of effect chains.
+    fn next_ways(&mut self, outputs: &[usize; OUTPUTS], coefficient: f32) -> [Way; OUTPUTS] {
+        std::array::from_fn(|output| {
+            let wanted = outputs[output];
+            let wanted = if wanted < CHAINS { wanted } else { 0 };
+            std::array::from_fn(|chain| {
+                let goal = if chain == wanted { 1.0 } else { 0.0 };
+                let end = self.ways[output][chain].follow(goal, coefficient);
+                let now = &mut self.ways_now[output][chain];
+                let start = std::mem::replace(now, end);
+                [if coefficient >= 1.0 { end } else { start }, end]
+            })
+        })
+    }
+
     /// Prepares the next block of all parts.
     pub fn next_block(&mut self, patch: &Patch, input: &ControlInput) -> VoiceBlock {
         VoiceBlock {
@@ -50,6 +70,7 @@ impl Controls {
             ),
             noise: self.noise.next_block(&patch.noise, input.coefficient),
             filters: std::array::from_fn(|i| next_filter(&mut self.filters[i], i, patch, input)),
+            ways: self.next_ways(&patch.outputs, input.coefficient),
             pitch_factor: input.pitch_factor,
             envelope: EnvelopeRates::new(&patch.amp_envelope, input.sample_rate),
         }

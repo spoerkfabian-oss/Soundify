@@ -60,6 +60,9 @@ fn patch() -> Patch {
             ..Default::default()
         },
         effects: EffectSettings::default(),
+        side_chains: Default::default(),
+        split: SplitSettings::default(),
+        outputs: [0; OUTPUTS],
         master_gain: 1.0,
         bend_range: 2.0,
     }

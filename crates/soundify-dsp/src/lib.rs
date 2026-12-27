@@ -5,6 +5,7 @@
 //! real-time rules in `CLAUDE.md`.
 
 mod arpeggiator;
+mod buses;
 mod controls;
 mod effects;
 mod engine;
@@ -32,6 +33,7 @@ mod warp;
 mod wavetable;
 
 pub use arpeggiator::{ArpSettings, ARP_MODES, ARP_STEPS};
+pub use buses::{SideChain, SplitSettings, CHAINS, CHAIN_NAMES, SIDE_CHAINS, SPLIT_MODES};
 pub use effects::{
     effect_order, BandSettings, ChorusSettings, CompressorSettings, ConvolverSettings,
     DelaySettings, DistortionSettings, EffectSettings, EqualizerSettings, FlangerSettings,
@@ -52,7 +54,7 @@ pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
 pub use patch::{
     FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FILTER_COUNT,
-    FILTER_SOURCES, OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES,
+    FILTER_SOURCES, OSCILLATOR_COUNT, OSCILLATOR_KINDS, OUTPUTS, SUB_SHAPES,
 };
 pub use room::{built_in_room, Room, MAX_ROOM_SECONDS, ROOM_NAMES};
 pub use sample::{Sample, MAX_SAMPLE_SECONDS};

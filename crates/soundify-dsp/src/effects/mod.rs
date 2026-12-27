@@ -6,7 +6,7 @@ mod delay;
 mod distortion;
 mod equalizer;
 mod hyper;
-mod parts;
+pub(crate) mod parts;
 mod phaser;
 mod reverb;
 mod shifter;
@@ -56,7 +56,7 @@ const DELAY: usize = 5;
 const CONVOLVER: usize = 11;
 
 /// Below this level an effect counts as silent.
-const SILENCE: f32 = 1.0e-6;
+pub(crate) const SILENCE: f32 = 1.0e-6;
 /// An effect without echoes is over after this many seconds of silence.
 const SHORT_WAIT: f32 = 0.6;
 /// Time to fade out before the order changes, and to fade in again.
@@ -455,7 +455,7 @@ fn dim(block: &mut StereoBlock, mut gain: Glide, len: usize) {
 }
 
 /// Loudest sample of a block; not finite if any sample is not.
-fn peak(block: &StereoBlock, len: usize) -> f32 {
+pub(crate) fn peak(block: &StereoBlock, len: usize) -> f32 {
     let samples = block.iter().flat_map(|side| side.iter().take(len));
     samples.fold(0.0, |peak, s| {
         // `max` would hide a NaN.
