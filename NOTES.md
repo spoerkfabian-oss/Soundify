@@ -88,6 +88,7 @@
 | 2026-12-27 | The patterns of the sequencer are saved as an own field (`clip_data`); which one plays is a parameter | up to 6144 notes do not fit into parameters, and a DAW can still switch between patterns |
 | 2026-12-27 | C4 plays a pattern as it is drawn. A second key changes the pitch, not the time; a pattern without notes leaves the keys alone | one can play chord changes without losing the beat, and nothing is silent by surprise |
 | 2026-12-27 | PLAY of the sequencer is not saved | a project must not begin to sound when it is opened |
+| 2026-12-27 | "Send to Musiton" sends the last played key held for four beats, or one round of the pattern, as 32-bit float WAV at 48 kHz (`outbox.rs`, `bounce.rs`; contract in the owner's Knowledge vault). Only in the app | the plugin runs inside a music program already; whole bars fit onto a track |
 | 2026-12-27 | MIDI files are read with `midly` (Unlicense) | small, without dependencies, made for damaged files too |
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.

@@ -90,7 +90,7 @@ fn open_dialog(title: &str) -> rfd::FileDialog {
 }
 
 /// `name` without characters that file systems refuse.
-fn file_name(name: &str) -> String {
+pub fn file_name(name: &str) -> String {
     let clean: String = name
         .chars()
         .map(|c| match c {

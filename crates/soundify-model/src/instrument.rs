@@ -169,6 +169,7 @@ impl Instrument {
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.engine.process(left, right);
         self.shared.scope().write(left, right);
+        self.shared.report_key(self.engine.last_key());
         self.shared.report_arp_step(self.engine.arpeggiator_step());
         self.shared.report_clip_place(self.engine.sequencer_place());
         let state = self.engine.modulation_state();

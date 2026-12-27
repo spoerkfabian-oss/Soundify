@@ -153,6 +153,21 @@ impl<T: OwnSound> OwnStore<T> {
         state.kept.retain(|t| Arc::strong_count(t) > 1);
     }
 
+    /// Takes over the sounds of another store without computing them again.
+    pub fn copy_from(&self, other: &Self) {
+        let (sounds, playable) = {
+            let other = other.state();
+            (other.sounds.clone(), other.playable.clone())
+        };
+        for (which, both) in sounds.into_iter().zip(playable).enumerate() {
+            let ready = both.0.zip(both.1);
+            self.set_ready(
+                which,
+                ready.map(|(sound, playable)| Ready { sound, playable }),
+            );
+        }
+    }
+
     /// The sound of oscillator `which` as text for a DAW project.
     pub fn save(&self, which: usize) -> Option<String> {
         if let Some((text, _)) = self.state().unreadable.get(which)? {

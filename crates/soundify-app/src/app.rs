@@ -11,6 +11,7 @@ use soundify_ui::{theme, Editor, EDITOR_SIZE};
 
 use crate::midi_button::MidiButton;
 use crate::monitor::Monitor;
+use crate::send_button::SendButton;
 use crate::sound::Sound;
 use crate::update_window::{build_name, Updater};
 use crate::window_bar::{self, rest_of_row};
@@ -40,6 +41,7 @@ pub struct App {
     shared: Arc<SharedState>,
     sound: Sound,
     midi: MidiButton,
+    send: SendButton,
     editor: Editor,
     updater: Updater,
     /// Lets `soundify-cli` control the sound while the app runs.
@@ -60,6 +62,7 @@ impl App {
         Self {
             monitor,
             midi: MidiButton::new(shared.clone()),
+            send: SendButton::default(),
             sound: Sound::new(params.clone(), shared.clone()),
             // After the sound: notes played before it is ready would stay silent.
             remote: start_remote(&params, &shared),
@@ -114,6 +117,7 @@ impl eframe::App for App {
         }
         let status = self.sound.status();
         let midi = &mut self.midi;
+        let (send, params) = (&mut self.send, &self.params);
         let updater = &mut self.updater;
         let monitor = &mut self.monitor;
         let mut reopen = false;
@@ -147,6 +151,7 @@ impl eframe::App for App {
                 {
                     updater.check_now(ctx);
                 }
+                send.show(ui, params, shared);
                 match &status {
                     Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
                     Err(problem) => ui
@@ -154,7 +159,7 @@ impl eframe::App for App {
                         .on_hover_text(problem),
                 };
                 if !monitor.system_frame() {
-                    rest_of_row(ui, "Soundify");
+                    rest_of_row(ui, if send.has_answer() { "" } else { "Soundify" });
                 }
             });
         });
