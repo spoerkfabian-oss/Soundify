@@ -95,6 +95,7 @@ const SAMPLES: [&str; OSCILLATOR_COUNT] = [
 /// Name of the modulation matrix in DAW projects. Never change it.
 const MATRIX: &str = "modulation_data";
 const ROOM: &str = "room_data";
+const CLIPS: &str = "clip_data";
 
 const NONE: usize = usize::MAX;
 
@@ -140,6 +141,7 @@ unsafe impl Params for SynthParams {
         let samples = self.shared.own_samples();
         let matrix = self.shared.matrix().save();
         let room = self.shared.room().save();
+        let clips = self.shared.clips().save();
         let recordings = (0..OSCILLATOR_COUNT)
             .zip(SAMPLES)
             .filter_map(|(which, key)| Some((key.to_owned(), samples.save(which)?)));
@@ -149,6 +151,7 @@ unsafe impl Params for SynthParams {
             .chain(recordings)
             .chain(matrix.map(|text| (MATRIX.to_owned(), text)))
             .chain(room.map(|text| (ROOM.to_owned(), text)))
+            .chain(clips.map(|text| (CLIPS.to_owned(), text)))
             .collect()
     }
 
@@ -173,6 +176,10 @@ unsafe impl Params for SynthParams {
         let text = saved.get(ROOM).map(String::as_str);
         if let Err(e) = self.shared.room().load(text) {
             nih_error!("{ROOM}: {e}");
+        }
+        let text = saved.get(CLIPS).map(String::as_str);
+        if let Err(e) = self.shared.clips().load(text) {
+            nih_error!("{CLIPS}: {e}");
         }
     }
 }
@@ -229,7 +236,7 @@ impl ParamAccess for HostParams<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soundify_dsp::ModSource;
+    use soundify_dsp::{Clip, ModSource};
     use soundify_model::{patch, OwnRoom, OwnSample, OwnTable};
 
     #[test]
@@ -277,6 +284,9 @@ mod tests {
         shared.room().set(Some(Arc::new(OwnRoom::BuiltIn(4))));
         let project = saved.serialize_fields();
         assert_eq!(project.len(), 4);
+        shared.clips().set(3, Arc::new(Clip::new(Vec::new(), 8)));
+        let project = saved.serialize_fields();
+        assert_eq!(project.len(), 5);
 
         let (loaded, shared) = new();
         loaded.deserialize_fields(&project);
@@ -284,6 +294,7 @@ mod tests {
         assert_eq!(shared.own_samples().get(2).unwrap().name(), "Voice");
         assert_eq!(shared.matrix().assignments().len(), 1);
         assert_eq!(shared.room().get().name(), "Cathedral");
+        assert_eq!(shared.clips().get(3).beats(), 8);
         assert_eq!(loaded.serialize_fields(), project);
         // A project without own tables, and a damaged one.
         let damaged = [(OWN_TABLES[1].to_owned(), "?".to_owned())].into();
@@ -294,6 +305,7 @@ mod tests {
             assert!(shared.own_samples().get(2).is_none());
             assert!(shared.matrix().assignments().is_empty());
             assert_eq!(*shared.room().get(), OwnRoom::default());
+            assert_eq!(shared.clips().save(), None);
         }
     }
 

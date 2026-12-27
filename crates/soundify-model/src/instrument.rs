@@ -8,9 +8,10 @@ use soundify_dsp::{
 };
 use triple_buffer::Output;
 
+use crate::clip_store::Clips;
 use crate::matrix::Assigned;
 use crate::midi::{MidiFollower, MidiMessage};
-use crate::params::{adjust, arpeggiator, patch, set_sources, ParamId};
+use crate::params::{adjust, arpeggiator, patch, sequencer, set_sources, ParamId};
 use crate::shared::{Keys, SharedState};
 
 /// Velocity of notes played on screen or with the computer keyboard.
@@ -27,6 +28,7 @@ pub struct Instrument {
     modulation: Modulation,
     samples: Output<OwnSamples>,
     room: Output<Option<Arc<Room>>>,
+    clips: Output<Clips>,
     /// The engine does not have the newest of both yet.
     own_sounds_wait: bool,
     /// On-screen keys that sound at the moment.
@@ -49,6 +51,7 @@ impl Instrument {
             own_tables: shared.own_tables().connect(),
             samples: shared.own_samples().connect(),
             room: shared.room().connect(sample_rate),
+            clips: shared.clips().connect(),
             own_sounds_wait: true,
             matrix: shared.matrix().connect(),
             modulation: Modulation {
@@ -81,6 +84,11 @@ impl Instrument {
         }
         self.engine.set_modulation(self.modulation);
         self.engine.set_arpeggiator(arpeggiator(&position));
+        let (mut settings, pattern) = sequencer(&position);
+        settings.running = self.shared.clip_runs();
+        self.engine.set_sequencer(settings);
+        let clip = self.clips.read().get(pattern);
+        self.engine.set_clip(clip.unwrap_or(&None));
         self.engine.set_transport(transport.unwrap_or(Transport {
             tempo: self.shared.tempo(),
             beat: None,
@@ -162,6 +170,7 @@ impl Instrument {
         self.engine.process(left, right);
         self.shared.scope().write(left, right);
         self.shared.report_arp_step(self.engine.arpeggiator_step());
+        self.shared.report_clip_place(self.engine.sequencer_place());
         let state = self.engine.modulation_state();
         self.shared.report_lfos(state);
         let assigned = self.matrix.output_buffer();
@@ -196,6 +205,7 @@ impl Instrument {
 mod tests {
     use super::*;
     use crate::{OscParam, Oscillator, OwnTable, ParamId};
+    use soundify_dsp::{Clip, ClipNote};
 
     fn block(i: &mut Instrument, open: bool) -> f32 {
         let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
@@ -277,6 +287,42 @@ mod tests {
         assert_eq!(shared.voices(), 0);
         block(&mut i, true);
         assert_eq!(shared.voices(), 0, "reopened without a key down");
+    }
+
+    #[test]
+    fn a_key_starts_the_chosen_pattern() {
+        let (mut i, shared) = setup();
+        let note = |start, note| ClipNote {
+            start,
+            length: 0.5,
+            note,
+            velocity: 1.0,
+            chance: 1.0,
+        };
+        let clip = Clip::new(vec![note(0.0, 60), note(0.0, 64), note(0.0, 67)], 4);
+        shared.clips().set(1, Arc::new(clip));
+        let p = ParamId::sequencer();
+        let mut play = |pattern: f32, by_itself: f32| {
+            let position = |id: ParamId| match id {
+                _ if id == p.enabled => 1.0,
+                _ if id == p.pattern => id.spec().curve.position(pattern),
+                _ if id == p.start => by_itself,
+                _ => id.spec().default,
+            };
+            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+            i.begin_block(position, None, false);
+            i.note_on(62, 1.0);
+            i.begin_block(position, None, false);
+            i.process(&mut l, &mut r);
+            let voices = shared.voices();
+            i.reset();
+            (voices, shared.clip_place().is_some())
+        };
+        assert_eq!(play(1.0, 0.0), (1, false), "an empty one: the key as usual");
+        assert_eq!(play(2.0, 0.0), (3, true));
+        assert_eq!(play(2.0, 1.0), (1, false));
+        shared.set_clip_runs(true);
+        assert_eq!(play(2.0, 1.0), (4, true));
     }
 
     #[test]

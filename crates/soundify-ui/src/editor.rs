@@ -13,6 +13,7 @@ use soundify_model::{
 
 use crate::arp_panel::arp_panel;
 use crate::choice_menu::choice_menu;
+use crate::clip_panel::ClipPanel;
 use crate::effects_panel::EffectsPanel;
 use crate::envelope_view::envelope_view;
 use crate::filter_panel::FilterPanel;
@@ -94,6 +95,7 @@ enum Tab {
     Mixer,
     Effects,
     Arpeggiator,
+    Sequencer,
     Matrix,
 }
 
@@ -115,6 +117,7 @@ pub struct Editor {
     matrix: MatrixPanel,
     tab: Tab,
     effects: EffectsPanel,
+    clips: ClipPanel,
     scope: ScopeView,
 }
 
@@ -137,6 +140,7 @@ impl Editor {
             matrix: MatrixPanel::default(),
             tab: Tab::default(),
             effects: EffectsPanel::default(),
+            clips: ClipPanel::default(),
             scope: ScopeView::default(),
             hint: if computer_keys {
                 "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
@@ -172,6 +176,7 @@ impl Editor {
             Tab::Mixer => mixer(ui, sound, TAB_HEIGHT),
             Tab::Effects => self.effects.show(ui, sound, TAB_HEIGHT),
             Tab::Arpeggiator => arp_panel(ui, sound, TAB_HEIGHT),
+            Tab::Sequencer => self.clips.show(ui, sound, TAB_HEIGHT),
             Tab::Matrix => self.matrix.show(ui, sound, TAB_HEIGHT),
         }
         ui.horizontal_top(|ui| {
@@ -216,6 +221,11 @@ impl Editor {
                 Tab::Arpeggiator,
                 "ARP",
                 "Plays held keys one after the other",
+            ),
+            (
+                Tab::Sequencer,
+                "SEQ",
+                "Plays patterns of notes that you draw",
             ),
             (
                 Tab::Matrix,

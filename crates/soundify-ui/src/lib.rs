@@ -5,6 +5,8 @@ pub use egui;
 
 mod arp_panel;
 mod choice_menu;
+mod clip_ideas;
+mod clip_panel;
 mod editor;
 mod effects_panel;
 mod envelope_view;
@@ -17,6 +19,7 @@ mod matrix_panel;
 mod meter;
 mod mixer;
 mod number;
+mod piano_roll;
 mod room_menu;
 mod sample_panel;
 mod scope_view;

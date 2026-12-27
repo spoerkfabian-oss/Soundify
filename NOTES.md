@@ -85,8 +85,13 @@
 | 2026-12-27 | All chains share one room | a second room would need a second menu and up to 1.5 MB more in every project |
 | 2026-12-27 | The built-in rooms are calculated, not recorded | no foreign recordings with a licence of their own, and no larger download |
 | 2026-12-27 | The room is saved as an own field (`room_data`), a sound without it has Concert Hall | a recording does not fit into a parameter; a DAW therefore cannot automate the room |
+| 2026-12-27 | The patterns of the sequencer are saved as an own field (`clip_data`); which one plays is a parameter | up to 6144 notes do not fit into parameters, and a DAW can still switch between patterns |
+| 2026-12-27 | C4 plays a pattern as it is drawn. A second key changes the pitch, not the time; a pattern without notes leaves the keys alone | one can play chord changes without losing the beat, and nothing is silent by surprise |
+| 2026-12-27 | PLAY of the sequencer is not saved | a project must not begin to sound when it is opened |
+| 2026-12-27 | MIDI files are read with `midly` (Unlicense) | small, without dependencies, made for damaged files too |
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.
+- `soundify-cli` has no command for the patterns of the sequencer yet; the app's connection has (`set_clips`).
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
 - The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
