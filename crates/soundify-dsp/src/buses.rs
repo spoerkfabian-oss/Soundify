@@ -73,6 +73,8 @@ struct Split {
     bands: Splitter,
     /// Loudness, for the moment in which the mode changes.
     dip: Glide,
+    /// Its filters still put out sound.
+    rings: bool,
 }
 
 impl Split {
@@ -94,17 +96,18 @@ impl Split {
             self.dip.aim((self.dip.now() - step).max(0.0), time);
         }
         if self.mode == 0 && self.dip.is_steady_at(1.0) {
+            self.rings = false;
             return;
         }
         let [low, high] = s.hertz;
         self.bands.follow([low, high.max(low)], &filter_time);
+        let mut loudest = 0.0_f32;
         let [[ml, mr], [al, ar], [bl, br]] = chains;
         let mains = ml.iter_mut().zip(mr);
         let sides = al.iter_mut().zip(ar).zip(bl.iter_mut().zip(br));
         for ((ml, mr), ((al, ar), (bl, br))) in mains.zip(sides).take(time.len) {
-            let dip = self.dip.next();
-            let x = [*ml * dip, *mr * dip];
-            let [main, a, b] = match self.mode {
+            let x = [*ml, *mr];
+            let mut parts = match self.mode {
                 0 => [x, [0.0; 2], [0.0; 2]],
                 TWO_BANDS => {
                     let [low, high] = self.bands.two(x);
@@ -116,10 +119,18 @@ impl Split {
                     [[middle; 2], [side, -side], [0.0; 2]]
                 }
             };
+            // Behind the filters: they still sound when their input is already silent.
+            let dip = self.dip.next();
+            for x in parts.iter_mut().flatten() {
+                loudest = loudest.max(x.abs());
+                *x *= dip;
+            }
+            let [main, a, b] = parts;
             [*ml, *mr] = main;
             (*al, *ar) = (*al + a[0], *ar + a[1]);
             (*bl, *br) = (*bl + b[0], *br + b[1]);
         }
+        self.rings = loudest > SILENCE;
     }
 }
 
@@ -170,12 +181,18 @@ impl Buses {
 
     /// Whether something still sounds after the notes have ended.
     pub fn rings(&self) -> bool {
-        self.racks.iter().any(Rack::rings)
+        self.split.rings || self.racks.iter().any(Rack::rings)
     }
 
     /// Silences all echoes at once.
     pub fn clear(&mut self) {
         self.racks.iter_mut().for_each(Rack::clear);
+        self.split = Split::default();
+        self.heard = false;
+    }
+
+    /// Call instead of `process` while nothing sounds: the settings then apply at once.
+    pub fn rest(&mut self) {
         self.heard = false;
     }
 
@@ -362,6 +379,105 @@ mod tests {
         // would be a step of up to 0.3.
         let steepest = steps.fold(0.0, f32::max);
         assert!(steepest < 0.01, "{steepest}");
+    }
+
+    /// A low tone that ends after some blocks, and how the splitter follows it.
+    fn low_tone(split: impl Fn(usize) -> SplitSettings, blocks: usize, end: usize) -> Vec<f32> {
+        let mut buses = Buses::new(RATE);
+        let mut out = vec![];
+        for b in 0..blocks {
+            let mut chains = [[[0.0; CONTROL_BLOCK]; 2]; CHAINS];
+            for side in chains[0].iter_mut().filter(|_| b < end) {
+                for (i, x) in side.iter_mut().enumerate() {
+                    *x = tone(65.0, b * CONTROL_BLOCK + i);
+                }
+            }
+            let around = Surroundings {
+                len: CONTROL_BLOCK,
+                sample_rate: RATE,
+                tempo: 120.0,
+                coefficient: block_coefficient(CONTROL_BLOCK, RATE),
+            };
+            let sides = [SideChain::default(); SIDE_CHAINS];
+            if b >= end && !buses.rings() {
+                buses.rest();
+                break;
+            }
+            let main = EffectSettings::default();
+            out.extend(buses.process(&main, &sides, &split(b), chains, &around)[0]);
+        }
+        out
+    }
+
+    #[test]
+    fn the_mode_can_change_at_any_moment_of_a_wave() {
+        for hertz in [20.0, 40.0, 200.0] {
+            for at in 100..124 {
+                for (from, to) in [(0, 1), (1, 0), (2, 3), (1, 2)] {
+                    let split = |b: usize| SplitSettings {
+                        mode: if b < at { from } else { to },
+                        hertz: [hertz, 2_500.0],
+                    };
+                    let out = low_tone(split, 250, 250);
+                    let steps = out.windows(2).map(|w| (w[1] - w[0]).abs());
+                    let steepest = steps.fold(0.0, f32::max);
+                    // The tone alone reaches 0.0026.
+                    assert!(
+                        steepest < 0.005,
+                        "{hertz}, {at}, {from} to {to}: {steepest}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_filters_of_the_splitter_die_away() {
+        for mode in [1, 2] {
+            let split = |_: usize| SplitSettings {
+                mode,
+                ..Default::default()
+            };
+            let out = low_tone(split, 5_000, 107);
+            assert!(out.len() > 108 * CONTROL_BLOCK, "stops at once");
+            assert!(out.len() < 1_000 * CONTROL_BLOCK, "never stops");
+            assert!(out[out.len() - 1].abs() < 2.0 * SILENCE);
+        }
+    }
+
+    #[test]
+    fn after_a_rest_and_after_a_reset_settings_apply_at_once() {
+        let around = Surroundings {
+            len: CONTROL_BLOCK,
+            sample_rate: RATE,
+            tempo: 120.0,
+            coefficient: block_coefficient(CONTROL_BLOCK, RATE),
+        };
+        let loud = [[[0.3; CONTROL_BLOCK]; 2]; CHAINS];
+        let main = EffectSettings::default();
+        let sides = [SideChain::default(); SIDE_CHAINS];
+        let quiet = sides.map(|s| SideChain { level: 0.1, ..s });
+        let split = |mode: usize| SplitSettings {
+            mode,
+            ..Default::default()
+        };
+        let fresh = Buses::new(RATE).process(&main, &quiet, &split(3), loud, &around);
+        for reset in [false, true] {
+            let mut buses = Buses::new(RATE);
+            for _ in 0..20 {
+                buses.process(&main, &sides, &split(0), loud, &around);
+            }
+            if reset {
+                buses.process(&main, &sides, &split(1), loud, &around);
+                buses.clear();
+            } else {
+                buses.rest();
+            }
+            assert_eq!(
+                buses.process(&main, &quiet, &split(3), loud, &around),
+                fresh
+            );
+        }
     }
 
     #[test]

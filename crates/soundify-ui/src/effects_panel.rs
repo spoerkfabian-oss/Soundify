@@ -98,7 +98,7 @@ impl EffectsPanel {
                 let hint = if chain == 0 {
                     "The effects that everything goes through"
                 } else {
-                    "Effects of their own, for sources that OUT on the page MIX sends here, or \
+                    "Effects of their own, for sources that the page MIX sends here, or \
                      for parts of the main sound (SPLIT)"
                 };
                 if ui.add(button).on_hover_text(hint).clicked() {

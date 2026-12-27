@@ -386,6 +386,7 @@ impl Engine {
             } else {
                 // New settings can apply at once, without a glide.
                 self.last_master = self.master.snap(self.patch.master_gain);
+                self.effects.rest();
             }
             self.free_lfos.advance(&self.modulation, &time);
             return;
