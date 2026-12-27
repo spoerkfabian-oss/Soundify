@@ -98,6 +98,7 @@
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
 - Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
+- Linux: if a host destroys its window in the same moment as it closes the plugin's, the framework's window thread (baseview) ends with an error message in the log. The host goes on; seen with a small test host only.
 - A new size of the plugin window applies only when it is closed and opened. Tried with a small CLAP host of our own on Linux, not in Musiton and not on Windows.
 - The minimum size of the app's window is half the usual one; its text is then hardly readable.
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
@@ -111,6 +112,7 @@
 - `soundify-cli` controls the app only, not the plugin in a DAW. The app's sound cannot be undone; `soundify-cli` returns the values before every change and keeps replaced own wavetables as files. With several windows open it controls the newest.
 
 ## Phase log
+- **Phase 5b, parts 1 and 2 (2026-12-27).** Built: more modulation, live view, window of any size. Checked: tests, the app in several sizes and the plugin's window at 100 and 125 % on a virtual screen, also at a screen scale of 1.5; load: 16 notes 25 % of a core without assignments, 29 to 31 % with 64 on ten smoothed chaos LFOs (best of several runs, the build server fluctuates). Not checked: by ear, on Windows, in Musiton.
 - **Phase 5 (2026-12-24).** Built. Checked: measurements of every effect (loudness, echo times, decay time, compression, false tones, clicks), mouse operation on a virtual screen, both formats in Musiton's plugin host, load: all effects together add about 3 % of a core. Not checked: by ear, on Windows.
 - **Phase 4 (2026-12-24).** Built. Checked: tests, dragging, menus and displays on a virtual screen, load. With everything on at 16 unison, 32 assignments raise the load from 25 % to 28 % of a core. Not checked: tempo and song position in a real DAW.
 - **Phase 2 (in progress).** Sub oscillator, noise, warp modes, own wavetables (import, drawing) and MIDI (keyboards, pitch bend, mod wheel, pedal) are built. MIDI was not tried with a real keyboard. The owner has loaded the plugin in Musiton on Zorin OS; its window cannot be tested there.

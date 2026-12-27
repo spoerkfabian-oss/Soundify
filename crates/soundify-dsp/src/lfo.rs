@@ -59,6 +59,7 @@ impl LfoRun {
     /// Goes on by a part of a round. `once` stops at the end of the first one.
     pub fn advance(&mut self, lfo: &LfoSettings, rounds: f32, once: bool) {
         let next = self.phase + rounds;
+        let left = 1.0 - self.phase;
         if once {
             self.phase = next.min(1.0);
         } else {
@@ -66,7 +67,8 @@ impl LfoRun {
             self.round = self.round.wrapping_add(next as u32);
         }
         if lfo.kind == LfoKind::Chaos {
-            self.chaos.advance(rounds);
+            self.chaos
+                .advance(if once { rounds.min(left) } else { rounds });
         }
     }
 
@@ -195,6 +197,18 @@ mod tests {
         assert_eq!(jumped.phase, 0.75);
         jumped.go_to(1.0e300);
         assert!((0.0..=1.0).contains(&jumped.phase));
+    }
+
+    #[test]
+    fn chaos_stops_after_one_round_if_asked() {
+        let settings = lfo(LfoKind::Chaos);
+        let mut run = LfoRun::new(5);
+        let start = run.value(&settings, 0);
+        (0..110).for_each(|_| run.advance(&settings, 0.01, true));
+        let end = run.value(&settings, 0);
+        assert_ne!(start, end);
+        (0..100).for_each(|_| run.advance(&settings, 0.01, true));
+        assert_eq!(run.value(&settings, 0), end);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The main screen: header, all sound sources, envelope and keyboard.
 
-use egui::{vec2, Color32, Frame, Margin, RichText, Ui, Vec2};
+use egui::{pos2, vec2, Color32, Frame, Margin, Pos2, RichText, Ui, Vec2};
 use std::sync::Arc;
 
 use soundify_dsp::{
@@ -31,6 +31,8 @@ use crate::table_editor::TableEditor;
 use crate::theme;
 use crate::wave_view::WaveView;
 
+/// Room in the header for one small button of the program around the screen.
+pub const FREE_PLACE: Pos2 = pos2(222.0, 13.0);
 /// Size the screen is made for, in points.
 pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 698.0);
 
@@ -636,7 +638,7 @@ fn small_source(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Context, Pos2, RawInput, Rect};
+    use egui::{Context, RawInput, Rect};
     use soundify_dsp::factory_library;
     use soundify_model::ParamStore;
 

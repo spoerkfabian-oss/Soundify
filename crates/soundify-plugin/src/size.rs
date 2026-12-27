@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Once;
 
 use nih_plug::nih_error;
-use nih_plug_egui::egui::{self, vec2, Align2, Context};
+use nih_plug_egui::egui::{self, Context};
 use soundify_files::settings_folder;
+use soundify_ui::{theme, FREE_PLACE};
 
 /// The sizes to choose from, in percent.
 const SIZES: [u32; 7] = [60, 75, 100, 125, 150, 175, 200];
@@ -74,28 +75,28 @@ impl WindowSize {
         percent as f32 / 100.0
     }
 
-    /// Draws the menu in the lower right corner.
+    /// Draws the menu. It stands at the upper left: there a window that is larger than the
+    /// screen still shows it.
     pub fn menu(&self, ctx: &Context) {
         let area = egui::Area::new("window size".into());
-        area.anchor(Align2::RIGHT_BOTTOM, vec2(-8.0, -3.0))
-            .show(ctx, |ui| {
-                let next = chosen();
-                let name = if next as f32 / 100.0 == self.factor() {
-                    format!("Window size: {next} %")
-                } else {
-                    format!("{next} % when you open the window again")
-                };
-                let name = egui::RichText::new(name).font(soundify_ui::theme::small_font());
-                ui.menu_button(name, |ui| {
-                    for percent in SIZES {
-                        let text = format!("{percent} %");
-                        if ui.selectable_label(percent == next, text).clicked() {
-                            choose(percent);
-                            ui.close_menu();
-                        }
+        area.fixed_pos(FREE_PLACE).show(ctx, |ui| {
+            let next = chosen();
+            let menu = ui.menu_button("🔍", |ui| {
+                ui.set_min_width(130.0);
+                ui.label("Window size");
+                for percent in SIZES {
+                    let text = format!("{percent} %");
+                    if ui.selectable_label(percent == next, text).clicked() {
+                        choose(percent);
                     }
-                });
+                }
+                if next as f32 / 100.0 != self.factor() {
+                    ui.colored_label(theme::ACCENT_LFO, "Close and open\nthe window");
+                }
             });
+            let hint = format!("Window size: {:.0} %", 100.0 * self.factor());
+            menu.response.on_hover_text(hint);
+        });
     }
 }
 

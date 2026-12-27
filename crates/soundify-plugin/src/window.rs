@@ -48,7 +48,11 @@ impl Editor for TidyEditor {
         // The real editor draws everything larger if it believes in a finer screen. Only the
         // window's size has to follow, see `size`.
         let screen = f32::from_bits(self.screen.load(Ordering::Relaxed));
-        self.editor.set_scale_factor(screen * self.size.open());
+        let factor = screen * self.size.open();
+        // The system scales there, and any factor would break the mouse.
+        if cfg!(not(target_os = "macos")) {
+            self.editor.set_scale_factor(factor);
+        }
         Box::new(OpenWindow {
             window: Some(self.editor.spawn(parent, context.clone())),
             context,

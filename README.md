@@ -30,7 +30,7 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 
 - **▶ Self-test** plays a phrase with the current sound.
 - The app's window: drag its top row to move it, double-click there for full size, drag an edge or corner to resize; everything in it grows with it. If that does not work on your system, click **⚙** and **Title bar of the system**.
-- The plugin's window: choose its size at the lower right, then close and open it.
+- The plugin's window: choose its size with **🔍** beside the self-test, then close and open it.
 - Live view: the waveform and the frequencies of what is playing stand beside the name. Click them for a large window; there the mouse shows frequency, key and loudness.
 - MIDI keyboards (app): connect one and play. The **MIDI** button in the top row shows their names and switches them off, which other programs on Windows may need.
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.

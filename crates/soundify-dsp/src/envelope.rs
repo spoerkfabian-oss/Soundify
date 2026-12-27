@@ -30,6 +30,8 @@ impl EnvelopeSettings {
 const TIME_CONSTANTS_FOR_60_DB: f32 = 6.908;
 /// Level (-80 dB) at which a released note counts as finished.
 const SILENCE: f32 = 1.0e-4;
+/// Time constant of the fade before a delay.
+const FADE_SECONDS: f32 = 0.005;
 /// Closer than this to the sustain level counts as arrived.
 const CLOSE_ENOUGH: f32 = 1.0e-6;
 /// Shorter times would click.
@@ -42,6 +44,8 @@ pub struct EnvelopeRates {
     delay: f32,
     hold: f32,
     curve: f32,
+    /// What is left per sample of a level from before while the delay runs.
+    fade: f32,
     attack_step: f32,
     decay: f32,
     sustain: f32,
@@ -59,6 +63,7 @@ impl EnvelopeRates {
             delay: s.delay.max(0.0) * sample_rate,
             hold: s.hold.max(0.0) * sample_rate,
             curve: s.curve.clamp(-1.0, 1.0),
+            fade: (-1.0 / (FADE_SECONDS * sample_rate)).exp(),
             attack_step: 1.0 / (s.attack.max(SHORTEST_SECONDS) * sample_rate),
             decay: fall(s.decay),
             sustain: s.sustain.clamp(0.0, 1.0),
@@ -151,7 +156,14 @@ impl Envelope {
     pub fn next(&mut self, rates: &EnvelopeRates) -> f32 {
         match self.stage {
             Stage::Idle => {}
-            Stage::Delay if self.waited < rates.delay => self.waited += 1.0,
+            Stage::Delay if self.waited < rates.delay => {
+                self.waited += 1.0;
+                // A voice that sounded before must not go on until the attack.
+                self.level *= rates.fade;
+                if self.level < SILENCE {
+                    self.level = 0.0;
+                }
+            }
             Stage::Delay => {
                 self.stage = Stage::Attack;
                 self.curve = rates.curve;
@@ -261,6 +273,36 @@ mod tests {
         e.release();
         assert_eq!(e.next(&r), 0.0);
         assert!(!e.is_active());
+    }
+
+    #[test]
+    fn a_voice_played_again_is_silent_during_the_delay() {
+        let settings = EnvelopeSettings {
+            delay: 0.5,
+            sustain: 1.0,
+            release: 5.0,
+            ..EnvelopeSettings::default()
+        };
+        let r = EnvelopeRates::new(&settings, RATE);
+        let mut e = Envelope::default();
+        e.press();
+        (0..RATE as usize).for_each(|_| {
+            e.next(&r);
+        });
+        assert_eq!(e.level(), 1.0);
+        e.press();
+        let mut before = e.level();
+        for i in 0..(0.4 * RATE) as usize {
+            let level = e.next(&r);
+            assert!(before - level < 0.01, "no click");
+            assert!(i < (0.05 * RATE) as usize || level < 1.0e-4, "{level}");
+            before = level;
+        }
+        assert!(e.is_active());
+        (0..RATE as usize).for_each(|_| {
+            e.next(&r);
+        });
+        assert_eq!(e.level(), 1.0);
     }
 
     #[test]

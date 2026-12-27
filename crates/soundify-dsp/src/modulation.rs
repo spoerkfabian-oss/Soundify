@@ -488,8 +488,17 @@ impl BlockTime {
 }
 
 /// The LFOs that run the same for all notes.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct FreeLfos([LfoRun; LFO_COUNT]);
+
+impl Default for FreeLfos {
+    /// Each with its own chaos.
+    fn default() -> Self {
+        Self(std::array::from_fn(|i| {
+            LfoRun::new(random(FREE_SEED, i as u32, 0))
+        }))
+    }
+}
 
 impl FreeLfos {
     /// Puts the LFOs that follow the tempo where they belong in the song.

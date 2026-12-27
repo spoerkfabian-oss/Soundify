@@ -24,4 +24,4 @@ mod table_editor;
 pub mod theme;
 mod wave_view;
 
-pub use editor::{Editor, EDITOR_SIZE};
+pub use editor::{Editor, EDITOR_SIZE, FREE_PLACE};
