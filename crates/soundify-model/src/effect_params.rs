@@ -2,6 +2,7 @@
 
 use soundify_dsp::{
     EffectSettings, BAND_TYPES, DELAY_MODES, DISTORTION_TYPES, EFFECTS, EFFECT_NAMES, MAX_COPIES,
+    REVERB_TYPES, SHIFTER_MODES,
 };
 
 use crate::params::{ParamSpec, SYNC_NAMES, SYNC_RATES};
@@ -19,6 +20,8 @@ const EFFECT_KEYS: [&str; EFFECTS] = [
     "compressor",
     "reverb",
     "eq",
+    "shifter",
+    "utility",
 ];
 
 /// When a parameter does something, and the interface shows it.
@@ -124,7 +127,7 @@ impl Row {
     }
 }
 
-/// All of them. Saved sounds know them by key, so rows may be added at the end.
+/// Those of the first nine effects. Later ones stand in [`LATER_ROWS`].
 #[rustfmt::skip]
 pub(crate) const ROWS: [Row; 77] = [
     // Hyper
@@ -213,6 +216,27 @@ pub(crate) const ROWS: [Row; 77] = [
     row(8, "high_frequency", "High Frequency", "FREQ", hertz(20.0, 20_000.0), Format::Hertz, 4000.0, |e, v| e.equalizer.bands[1].frequency = v),
     row(8, "high_q", "High Q", "Q", AMOUNT, Format::Percent, 0.2, |e, v| e.equalizer.bands[1].quality = v),
     row(8, "high_gain", "High Gain", "GAIN", BAND_GAIN, Format::Decibels, 1.0, |e, v| e.equalizer.bands[1].gain = v),
+];
+
+/// What came later. Saved sounds know them by key, so rows may be added at the end.
+#[rustfmt::skip]
+pub(crate) const LATER_ROWS: [Row; 14] = [
+    row(7, "type", "Type", "TYPE", KEPT, Format::Choice(&REVERB_TYPES), 0.0, |e, v| e.reverb.kind = v as usize),
+    // Shifter
+    row(9, "enabled", "On", "ON", SWITCH, Format::Switch, 0.0, |e, v| e.enabled[9] = v >= 0.5),
+    row(9, "mode", "Direction", "DIRECTION", KEPT, Format::Choice(&SHIFTER_MODES), 0.0, |e, v| e.shifter.mode = v as usize),
+    row(9, "shift", "Shift", "SHIFT", Curve::Power { max: 5_000.0, exponent: 4.0 }, Format::Hertz, 5.0, |e, v| e.shifter.shift = v),
+    row(9, "feedback", "Feedback", "FEED", AMOUNT, Format::Percent, 0.0, |e, v| e.shifter.feedback = v),
+    row(9, "delay", "Feedback Delay", "DELAY", seconds(0.5), Format::Seconds, 0.01, |e, v| e.shifter.delay = v),
+    row(9, "mix", "Mix", "MIX", AMOUNT, Format::Percent, 0.5, |e, v| e.shifter.mix = v),
+    // Utility
+    row(10, "enabled", "On", "ON", SWITCH, Format::Switch, 0.0, |e, v| e.enabled[10] = v >= 0.5),
+    row(10, "invert_left", "Invert Left", "INV L", SWITCH, Format::Switch, 0.0, |e, v| e.utility.invert[0] = v >= 0.5),
+    row(10, "invert_right", "Invert Right", "INV R", SWITCH, Format::Switch, 0.0, |e, v| e.utility.invert[1] = v >= 0.5),
+    row(10, "gain", "Gain", "GAIN", gain(0.001, 15.848_932), Format::Decibels, 1.0, |e, v| e.utility.gain = v),
+    row(10, "pan", "Pan", "PAN", Curve::Linear { min: -1.0, max: 1.0 }, Format::Pan, 0.0, |e, v| e.utility.pan = v),
+    row(10, "width", "Width", "WIDTH", Curve::Linear { min: 0.0, max: 2.0 }, Format::Percent, 1.0, |e, v| e.utility.width = v),
+    row(10, "bass_mono", "Bass Mono", "BASS MONO", hertz(20.0, 500.0), Format::Hertz, 20.0, |e, v| e.utility.bass_mono = v),
 ];
 
 /// Description of a place in the order of the effects.

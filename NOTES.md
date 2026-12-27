@@ -79,7 +79,8 @@
 | 2026-12-27 | Random LFOs differ between notes; free ones are the same for all and depend on the place in the song | a bounce must sound like the song did |
 | 2026-12-27 | The curve of an attack is taken when the attack begins | turning the knob during it would jump |
 | 2026-12-27 | The plugin's window offers seven sizes that apply when it opens | nih-plug's egui window cannot change its scale while it is open |
-
+| 2026-12-27 | Shimmer sends an octave above into the reverb once instead of feeding the reverb back an octave higher | no loop that could grow louder; it sounds softer than the known one |
+| 2026-12-27 | Bass Mono also turns the phase of the sides a little above its frequency | a filter without that would come late |
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.

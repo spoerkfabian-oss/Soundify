@@ -8,9 +8,11 @@ mod hyper;
 mod parts;
 mod phaser;
 mod reverb;
+mod shifter;
 mod sweep;
 #[cfg(test)]
 mod tests;
+mod utility;
 
 use crate::oscillator::StereoBlock;
 use parts::{blend, Glide, Time};
@@ -22,8 +24,10 @@ pub use equalizer::{BandSettings, EqualizerSettings, BAND_TYPES};
 pub use hyper::{HyperSettings, MAX_COPIES};
 pub use parts::Speed;
 pub use phaser::PhaserSettings;
-pub use reverb::ReverbSettings;
+pub use reverb::{ReverbSettings, REVERB_TYPES};
+pub use shifter::{ShifterSettings, SHIFTER_MODES};
 pub use sweep::{ChorusSettings, FlangerSettings};
+pub use utility::UtilitySettings;
 
 /// Names of the effects, in the order in which they stand at the start. Their places are
 /// part of saved sounds: never reorder, add new ones at the end.
@@ -37,9 +41,11 @@ pub const EFFECT_NAMES: [&str; EFFECTS] = [
     "Compressor",
     "Reverb",
     "EQ",
+    "Shifter",
+    "Utility",
 ];
 /// Number of effects.
-pub const EFFECTS: usize = 9;
+pub const EFFECTS: usize = 11;
 const DELAY: usize = 5;
 
 /// Below this level an effect counts as silent.
@@ -74,6 +80,10 @@ pub struct EffectSettings {
     pub reverb: ReverbSettings,
     /// Equalizer.
     pub equalizer: EqualizerSettings,
+    /// Frequency shifter.
+    pub shifter: ShifterSettings,
+    /// Utility.
+    pub utility: UtilitySettings,
 }
 
 impl Default for EffectSettings {
@@ -151,6 +161,7 @@ impl Default for EffectSettings {
                 mix: 1.0,
             },
             reverb: ReverbSettings {
+                kind: 0,
                 size: 0.5,
                 decay: 2.0,
                 wait: 0.01,
@@ -161,6 +172,20 @@ impl Default for EffectSettings {
             },
             equalizer: EqualizerSettings {
                 bands: [band(200.0), band(4_000.0)],
+            },
+            shifter: ShifterSettings {
+                mode: 0,
+                shift: 5.0,
+                feedback: 0.0,
+                delay: 0.01,
+                mix: 0.5,
+            },
+            utility: UtilitySettings {
+                gain: 1.0,
+                pan: 0.0,
+                width: 1.0,
+                bass_mono: 20.0,
+                invert: [false; 2],
             },
         }
     }
@@ -203,6 +228,8 @@ pub struct Rack {
     compressor: compressor::Compressor,
     reverb: reverb::Reverb,
     equalizer: equalizer::Equalizer,
+    shifter: shifter::Shifter,
+    utility: utility::Utility,
     /// Share of every effect: moves from 0 to 1 when it is switched on. At 0 it is not
     /// computed.
     shares: [Glide; EFFECTS],
@@ -229,6 +256,8 @@ impl Rack {
             compressor: Default::default(),
             reverb: reverb::Reverb::new(sample_rate),
             equalizer: Default::default(),
+            shifter: shifter::Shifter::new(sample_rate),
+            utility: Default::default(),
             shares: Default::default(),
             order: std::array::from_fn(|i| i),
             dip: Glide::at(1.0),
@@ -261,7 +290,9 @@ impl Rack {
             DELAY => &mut self.delay,
             6 => &mut self.compressor,
             7 => &mut self.reverb,
-            _ => &mut self.equalizer,
+            8 => &mut self.equalizer,
+            9 => &mut self.shifter,
+            _ => &mut self.utility,
         }
     }
 

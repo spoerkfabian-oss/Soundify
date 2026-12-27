@@ -9,7 +9,6 @@ use crate::sources::Sound;
 use crate::theme;
 
 const LIST_WIDTH: f32 = 176.0;
-const ROW_HEIGHT: f32 = 33.0;
 const ROW_GAP: f32 = 3.0;
 /// Width of the place that switches an effect on.
 const SWITCH_WIDTH: f32 = 30.0;
@@ -26,6 +25,8 @@ const COLORS: [Color32; EFFECTS] = [
     theme::ACCENT_NOISE,
     theme::ACCENT_FILTER,
     theme::ACCENT_LFO,
+    theme::ACCENT_C,
+    theme::ACCENT_ARP,
 ];
 
 /// What the panel remembers: the effect that is being dragged.
@@ -62,9 +63,11 @@ impl EffectsPanel {
         height: f32,
     ) {
         let (rect, _) = ui.allocate_exact_size(vec2(LIST_WIDTH, height), Sense::hover());
+        let count = EFFECTS as f32;
+        let row_height = (height + ROW_GAP) / count - ROW_GAP;
         let row = |place: usize| {
-            let top = rect.top() + place as f32 * (ROW_HEIGHT + ROW_GAP);
-            Rect::from_min_size(pos2(rect.left(), top), vec2(LIST_WIDTH, ROW_HEIGHT))
+            let top = rect.top() + place as f32 * (row_height + ROW_GAP);
+            Rect::from_min_size(pos2(rect.left(), top), vec2(LIST_WIDTH, row_height))
         };
         for (place, which) in effects.order.into_iter().enumerate() {
             let Some(name) = EFFECT_NAMES.get(which) else {
@@ -102,7 +105,7 @@ impl EffectsPanel {
         }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         if let Some(pointer) = ui.ctx().pointer_latest_pos() {
-            let place = ((pointer.y - rect.top()) / (ROW_HEIGHT + ROW_GAP)).max(0.0) as usize;
+            let place = ((pointer.y - rect.top()) / (row_height + ROW_GAP)).max(0.0) as usize;
             let order = moved(effects.order, dragged, place);
             if order != effects.order {
                 for (place, which) in order.into_iter().enumerate() {
@@ -272,9 +275,9 @@ mod tests {
     #[test]
     fn dragging_moves_one_effect_and_keeps_the_others_in_order() {
         let start: [usize; EFFECTS] = std::array::from_fn(|i| i);
-        assert_eq!(moved(start, 1, 3), [0, 2, 3, 1, 4, 5, 6, 7, 8]);
-        assert_eq!(moved(start, 7, 0), [7, 0, 1, 2, 3, 4, 5, 6, 8]);
-        assert_eq!(moved(start, 0, 99), [1, 2, 3, 4, 5, 6, 7, 8, 0]);
+        assert_eq!(moved(start, 1, 3), [0, 2, 3, 1, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(moved(start, 7, 0), [7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10]);
+        assert_eq!(moved(start, 0, 99), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]);
         assert_eq!(moved(start, 4, 4), start);
     }
 }

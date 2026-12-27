@@ -14,7 +14,7 @@ use soundify_dsp::{
 use crate::choices::{
     Choice, FIRST_FILTERS, FIRST_TABLES, FIRST_WARPS, MORE_FILTERS, MORE_TABLES, MORE_WARPS,
 };
-use crate::effect_params::{slot_spec, Shown, ROWS};
+use crate::effect_params::{slot_spec, Row, Shown, LATER_ROWS, ROWS};
 use crate::value::{Curve, Format};
 
 /// A parameter, as its place in the list of all parameters.
@@ -125,6 +125,9 @@ const SAMPLE_PARAMS: [OscParam; 11] = [
 /// Oscillators A and B. C came later and stands further down.
 const AFTER_OSCILLATORS: usize = 2 * OSC_PARAMS.len();
 
+static ROWS_TABLE: [Row; ROWS.len()] = ROWS;
+static LATER_TABLE: [Row; LATER_ROWS.len()] = LATER_ROWS;
+
 /// The sub oscillator has 4 parameters, the noise source 3.
 const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
 /// Volume envelope, master, bend range and filter.
@@ -153,7 +156,11 @@ const AFTER_MORE_MACROS: usize = AFTER_MORE_LFOS + MACRO_COUNT - FIRST_MACROS;
 const AFTER_ENVELOPE_EXTRAS: usize = AFTER_MORE_MACROS + 3 * (1 + EXTRA_ENVELOPES);
 const AFTER_LFO_EXTRAS: usize = AFTER_ENVELOPE_EXTRAS + 4 * LFO_COUNT;
 const AFTER_EFFECTS: usize = AFTER_MACROS + ROWS.len();
-const AFTER_ORDER: usize = AFTER_EFFECTS + EFFECTS;
+const AFTER_ORDER: usize = AFTER_EFFECTS + FIRST_EFFECTS;
+/// The effects of the first release; later ones have their parameters at the end.
+const FIRST_EFFECTS: usize = 9;
+const AFTER_LATER_EFFECTS: usize = AFTER_LFO_EXTRAS + LATER_ROWS.len();
+const AFTER_LATER_ORDER: usize = AFTER_LATER_EFFECTS + EFFECTS - FIRST_EFFECTS;
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
 /// The button that sends oscillator C through the first filter, the second filter and the
 /// button that puts the filters in series.
@@ -329,7 +336,7 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     }
     specs.extend((1..=FIRST_MACROS).map(macro_spec));
     specs.extend(ROWS.iter().map(|row| row.spec()));
-    specs.extend((0..EFFECTS).map(slot_spec));
+    specs.extend((0..FIRST_EFFECTS).map(slot_spec));
     specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::C, p)));
     specs.extend(from_c);
     specs.extend(filter_2);
@@ -373,6 +380,8 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     for number in 1..=LFO_COUNT {
         specs.extend(more_lfo_specs(number));
     }
+    specs.extend(LATER_ROWS.iter().map(|row| row.spec()));
+    specs.extend((FIRST_EFFECTS..EFFECTS).map(slot_spec));
     specs
 });
 
@@ -848,7 +857,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_LFO_EXTRAS;
+    pub const COUNT: usize = AFTER_LATER_ORDER;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -1021,14 +1030,26 @@ impl ParamId {
     /// The parameters of an effect, by its place in [`EFFECT_NAMES`](soundify_dsp::EFFECT_NAMES).
     /// The first one switches it on.
     pub fn effect(which: usize) -> impl Iterator<Item = Self> {
-        let rows = ROWS.iter().enumerate();
-        rows.filter(move |(_, row)| row.effect == which)
-            .map(|(i, _)| Self(AFTER_MACROS + i))
+        let own = move |(_, row): &(Self, &Row)| row.effect == which;
+        Self::effect_rows().filter(own).map(|(id, _)| id)
     }
 
     /// A place in the order of the effects. It holds the number of an effect.
     pub fn effect_place(place: usize) -> Self {
-        Self(AFTER_EFFECTS + place.min(EFFECTS - 1))
+        let place = place.min(EFFECTS - 1);
+        Self(match place.checked_sub(FIRST_EFFECTS) {
+            None => AFTER_EFFECTS + place,
+            Some(later) => AFTER_LATER_EFFECTS + later,
+        })
+    }
+
+    /// All settings of all effects.
+    fn effect_rows() -> impl Iterator<Item = (Self, &'static Row)> {
+        let first = ROWS_TABLE.iter().enumerate();
+        let later = LATER_TABLE.iter().enumerate();
+        first
+            .map(|(i, row)| (Self(AFTER_MACROS + i), row))
+            .chain(later.map(|(i, row)| (Self(AFTER_LFO_EXTRAS + i), row)))
     }
 
     /// Whether a parameter of an effect does something at the moment. `effects` are the
@@ -1052,8 +1073,8 @@ impl ParamId {
     }
 
     fn effect_row(self) -> Option<&'static crate::effect_params::Row> {
-        static TABLE: &[crate::effect_params::Row] = &ROWS;
-        TABLE.get(self.0.checked_sub(AFTER_MACROS)?)
+        let row = ROWS_TABLE.get(self.0.checked_sub(AFTER_MACROS)?);
+        row.or_else(|| LATER_TABLE.get(self.0.checked_sub(AFTER_LFO_EXTRAS)?))
     }
 
     /// The part of a note it belongs to if it can be modulated. Switches, tables, modes and
@@ -1396,8 +1417,8 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
         }
     };
     let mut effects = EffectSettings::default();
-    for (i, row) in ROWS.iter().enumerate() {
-        (row.set)(&mut effects, value(ParamId(AFTER_MACROS + i)));
+    for (id, row) in ParamId::effect_rows() {
+        (row.set)(&mut effects, value(id));
     }
     let places = std::array::from_fn(|i| value(ParamId::effect_place(i)) as usize);
     effects.order = effect_order(&places);
@@ -1532,6 +1553,9 @@ mod tests {
             assert!(key(first).ends_with("_enabled"));
         }
         assert_eq!(key(ParamId::effect_place(8)), "fx_order_9");
+        assert_eq!(key(ParamId::effect_place(9)), "fx_order_10");
+        assert_eq!(key(ParamId(AFTER_LFO_EXTRAS - 1)), "lfo_10_smooth");
+        assert_eq!(key(ParamId(AFTER_LFO_EXTRAS)), "fx_reverb_type");
         for (i, p) in OSC_PARAMS.into_iter().enumerate() {
             assert_eq!(p as usize, i);
         }

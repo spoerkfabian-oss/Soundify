@@ -34,8 +34,8 @@ pub use arpeggiator::{ArpSettings, ARP_MODES, ARP_STEPS};
 pub use effects::{
     effect_order, BandSettings, ChorusSettings, CompressorSettings, DelaySettings,
     DistortionSettings, EffectSettings, EqualizerSettings, FlangerSettings, HyperSettings,
-    PhaserSettings, ReverbSettings, Speed, BAND_TYPES, DELAY_MODES, DISTORTION_TYPES, EFFECTS,
-    EFFECT_NAMES, MAX_COPIES,
+    PhaserSettings, ReverbSettings, ShifterSettings, Speed, UtilitySettings, BAND_TYPES,
+    DELAY_MODES, DISTORTION_TYPES, EFFECTS, EFFECT_NAMES, MAX_COPIES, REVERB_TYPES, SHIFTER_MODES,
 };
 pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
