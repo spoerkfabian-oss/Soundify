@@ -4,6 +4,7 @@ use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
 use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
+use crate::scope::Scope;
 use soundify_dsp::{ModulationState, Transport, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -65,6 +66,7 @@ pub struct SharedState {
     modulated: Modulated,
     /// The step of the arpeggiator that sounds, counted from 1; 0 for none.
     arp_step: AtomicU32,
+    scope: Scope,
 }
 
 /// Where the modulation of the newest note stands, as `f32` bits. NaN if there is none.
@@ -94,6 +96,11 @@ impl SharedState {
     /// The recordings of the oscillators.
     pub fn own_samples(&self) -> &OwnSamples {
         &self.own_samples
+    }
+
+    /// What just played, for displays.
+    pub fn scope(&self) -> &Scope {
+        &self.scope
     }
 
     /// The modulation matrix. Not for the audio thread.

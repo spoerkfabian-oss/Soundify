@@ -1,6 +1,7 @@
 //! Soundify as VST3 and CLAP plugin.
 
 mod params;
+mod size;
 mod stay_loaded;
 mod window;
 
@@ -62,6 +63,8 @@ impl Plugin for Soundify {
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
         stay_loaded::stay_loaded();
         let (params, shared) = (self.params.clone(), self.shared.clone());
+        let size = Arc::new(size::WindowSize::default());
+        let shown = size.clone();
         let editor = create_egui_editor(
             self.params.window.clone(),
             Screen::new(false, factory_library()),
@@ -74,12 +77,14 @@ impl Plugin for Soundify {
                     };
                     screen.show(ui, &access, &shared);
                 });
+                shown.menu(ctx);
             },
         )?;
         Some(Box::new(window::TidyEditor::new(
             editor,
             self.params.clone(),
             self.shared.clone(),
+            size,
         )))
     }
 

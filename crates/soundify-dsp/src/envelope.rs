@@ -19,6 +19,13 @@ pub struct EnvelopeSettings {
     pub release: f32,
 }
 
+impl EnvelopeSettings {
+    /// Level of an attack from silence after a part of its time, for pictures.
+    pub fn attack_level(&self, part: f32) -> f32 {
+        bent(part.clamp(0.0, 1.0), self.curve.clamp(-1.0, 1.0))
+    }
+}
+
 /// Decay and release times are times to fall by 60 dB, which is this many time constants.
 const TIME_CONSTANTS_FOR_60_DB: f32 = 6.908;
 /// Level (-80 dB) at which a released note counts as finished.

@@ -74,6 +74,12 @@
 | 2026-12-26 | The app draws its own title row and window buttons, taken over from Musiton (`window_bar.rs`); **⚙** → "Title bar of the system" brings back the system's. The app's own settings moved from the editor's header into that row, so the editor is the same in app and plugin | owner's wish for all their apps |
 | 2026-12-26 | MP3, FLAC, OGG and AIFF are read with `symphonia` (MPL-2.0, fits GPL-3.0); WAV stays with `hound` and our own reading of the notes in it. Its crashes on damaged files are caught and become a message | pure Rust, nothing to install; WAV files have to sound as before |
 
+| 2026-12-27 | Later envelopes, LFOs, macros and their new settings stand at the end of the parameter list | released parameters keep their places; the DAW's list is therefore not sorted by number |
+| 2026-12-27 | Which kind an LFO is (shape, random, smooth random, chaos) is a parameter with room for 16 names; the shape itself stays in the matrix data | names can be added, and old projects get "Shape" |
+| 2026-12-27 | Random LFOs differ between notes; free ones are the same for all and depend on the place in the song | a bounce must sound like the song did |
+| 2026-12-27 | The curve of an attack is taken when the attack begins | turning the knob during it would jump |
+| 2026-12-27 | The plugin's window offers seven sizes that apply when it opens | nih-plug's egui window cannot change its scale while it is open |
+
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once.
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
@@ -92,7 +98,8 @@
 - The installer is not signed: Windows may show a SmartScreen warning.
 - Musiton sends every note to CLAP plugins twice, as a CLAP and as a MIDI event. Soundify copes (there is a test); other synths may play notes double.
 - Computer keys play notes only in the app. The plugin window is never told when it loses the keyboard focus (baseview does not report it), so notes would hang; there the DAW's notes and the mouse play.
-- The plugin window has a fixed size of 1180 x 668 pixels, which is small on high-resolution screens (phase 7).
+- A new size of the plugin window applies only when it is closed and opened. Tried with a small CLAP host of our own on Linux, not in Musiton and not on Windows.
+- The minimum size of the app's window is half the usual one; its text is then hardly readable.
 - `clap-validator` reports four failures: `state-invalid-random` and the three `state-reproducibility` tests. nih-plug's own example `gain` fails the same four, so they come from the framework. Saving and loading works in Musiton's host.
 - The Linux plugin window needs an OpenGL setup with sRGB support, which virtual displays lack.
 - If a DAW sends blocks of only a few samples, a moving pitch changes the mip level there without a blend, and a stolen low voice reads its old level for up to 32 samples. Whether that can be heard is not known.

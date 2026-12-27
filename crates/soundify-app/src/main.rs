@@ -10,7 +10,7 @@ mod sound;
 mod update_window;
 mod window_bar;
 
-use app::{App, WINDOW_SIZE};
+use app::{App, MIN_SIZE, WINDOW_SIZE};
 use eframe::egui;
 use soundify_services::settings::{default_file, Settings};
 
@@ -26,8 +26,10 @@ fn main() -> eframe::Result {
         .with_title("Soundify")
         .with_app_id("soundify")
         .with_decorations(settings.system_frame)
-        .with_inner_size(WINDOW_SIZE)
-        .with_min_inner_size(WINDOW_SIZE);
+        .with_inner_size(settings.window.map_or(WINDOW_SIZE, |(x, y)| {
+            egui::vec2(x as f32, y as f32).max(MIN_SIZE)
+        }))
+        .with_min_inner_size(MIN_SIZE);
     // Without the icon the app works just as well.
     if let Ok(icon) = icon {
         viewport = viewport.with_icon(icon);

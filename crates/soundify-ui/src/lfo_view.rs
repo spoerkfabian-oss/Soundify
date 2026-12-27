@@ -1,5 +1,7 @@
 //! Display of an LFO's shape, which can be drawn with the mouse.
 
+use std::collections::VecDeque;
+
 use egui::{pos2, vec2, Color32, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2};
 use soundify_dsp::{LfoPoint, LfoShape, MAX_LFO_POINTS};
 
@@ -22,9 +24,65 @@ enum Grab {
 #[derive(Debug, Default)]
 pub struct LfoView {
     grab: Option<Grab>,
+    /// What an LFO without a shape gave lately, and which one that was.
+    past: VecDeque<f32>,
+    past_of: usize,
 }
 
+/// Pictures that the way of a random LFO shows.
+const PAST: usize = 180;
+
 impl LfoView {
+    /// Draws the way that a random LFO went lately. It has no shape to show.
+    pub fn show_way(
+        &mut self,
+        ui: &mut Ui,
+        size: Vec2,
+        lfo: usize,
+        value: Option<f32>,
+        accent: Color32,
+    ) {
+        let (outer, response) = ui.allocate_exact_size(size, Sense::hover());
+        let area = outer.shrink(6.0);
+        let painter = ui.painter().with_clip_rect(outer);
+        painter.rect_filled(outer, 4.0, theme::WELL);
+        if std::mem::replace(&mut self.past_of, lfo) != lfo {
+            self.past.clear();
+        }
+        self.past.extend(value);
+        while self.past.len() > PAST {
+            self.past.pop_front();
+        }
+        let at = |i: usize, v: f32| place(area, i as f32 / (PAST - 1) as f32, v);
+        let line: Vec<Pos2> = self
+            .past
+            .iter()
+            .enumerate()
+            .map(|(i, v)| at(i, *v))
+            .collect();
+        match (line.last(), value) {
+            (Some(end), now) => {
+                let end = *end;
+                painter.add(Shape::line(line, Stroke::new(2.0_f32, accent)));
+                if now.is_some() {
+                    painter.circle_filled(end, 3.5, theme::TEXT);
+                }
+            }
+            (None, _) => {
+                let (font, color) = (theme::small_font(), theme::TEXT_DIM);
+                let text = "Assign it and play to see its way";
+                painter.text(
+                    outer.center(),
+                    egui::Align2::CENTER_CENTER,
+                    text,
+                    font,
+                    color,
+                );
+            }
+        }
+        response.on_hover_text("Its way in the newest note");
+    }
+
     /// Draws the shape and a line at `phase`. Returns a new shape if the user changed it.
     pub fn show(
         &mut self,

@@ -1234,7 +1234,7 @@ pub(crate) fn arpeggiator(position: impl Fn(ParamId) -> f32) -> ArpSettings {
 pub(crate) fn set_sources(modulation: &mut Modulation, position: impl Fn(ParamId) -> f32) {
     let value = |id: ParamId| value_of(id, position(id));
     for (i, envelope) in modulation.envelopes.iter_mut().enumerate() {
-        *envelope = envelope_settings(i + 1, &value);
+        *envelope = envelope_settings(i + 1, value);
     }
     for (i, lfo) in modulation.lfos.iter_mut().enumerate() {
         let p = ParamId::lfo(i);

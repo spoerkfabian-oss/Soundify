@@ -20,6 +20,19 @@ const ROW_HEIGHT: f32 = 28.0;
 /// Size of the window without the system's title bar.
 pub const WINDOW_SIZE: egui::Vec2 = egui::vec2(EDITOR_SIZE.x, EDITOR_SIZE.y + ROW_HEIGHT);
 
+/// The smallest window. Everything in it is then half as large.
+pub const MIN_SIZE: egui::Vec2 = egui::vec2(0.5 * WINDOW_SIZE.x, 0.5 * WINDOW_SIZE.y);
+
+/// How large everything has to be drawn to fill a window of a size.
+fn zoom_for(window: egui::Vec2) -> f32 {
+    let zoom = (window / WINDOW_SIZE).min_elem();
+    if zoom.is_finite() {
+        zoom.clamp(0.5, 4.0)
+    } else {
+        1.0
+    }
+}
+
 /// Everything the window needs.
 pub struct App {
     monitor: Monitor,
@@ -37,6 +50,8 @@ impl App {
     /// Starts the sound and looks for updates.
     pub fn new(ctx: &egui::Context, settings: Settings) -> Self {
         theme::apply(ctx);
+        // The window's size decides.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let monitor = Monitor::start(settings);
         let params = Arc::new(ParamStore::default());
         let shared = Arc::new(SharedState::default());
@@ -56,6 +71,25 @@ impl App {
     }
 }
 
+impl App {
+    /// Makes everything as large as the window allows, and remembers the window's size.
+    fn fit(&mut self, ctx: &egui::Context) {
+        // In points of the system, whatever the zoom is.
+        let size = ctx.screen_rect().size() * ctx.zoom_factor();
+        let zoom = zoom_for(size);
+        if (zoom - ctx.zoom_factor()).abs() > 1.0e-3 {
+            ctx.set_zoom_factor(zoom);
+        }
+        let unusual = ctx.input(|i| {
+            let window = i.viewport();
+            [window.maximized, window.minimized, window.fullscreen].contains(&Some(true))
+        });
+        if !unusual && size.min_elem() > 100.0 {
+            self.monitor.remember_window(size);
+        }
+    }
+}
+
 /// `--no-remote` leaves it out. If it fails, the app works as usual.
 fn start_remote(params: &Arc<ParamStore>, shared: &Arc<SharedState>) -> Option<Server> {
     if std::env::args().any(|a| a == "--no-remote") {
@@ -71,6 +105,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         soundify_profiling::zone!("Window");
         self.sound.keep_running();
+        self.fit(ctx);
         if let Some(remote) = &self.remote {
             // Every few seconds is enough; the window draws about 60 times in one.
             if ctx.cumulative_pass_nr().is_multiple_of(200) {
@@ -140,6 +175,23 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.monitor.finish();
+        self.monitor.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_grows_with_the_window_and_always_fits() {
+        assert_eq!(zoom_for(WINDOW_SIZE), 1.0);
+        assert_eq!(zoom_for(MIN_SIZE), 0.5);
+        assert_eq!(zoom_for(2.0 * WINDOW_SIZE), 2.0);
+        // Wide or high: the smaller side decides.
+        assert_eq!(zoom_for(WINDOW_SIZE * egui::vec2(3.0, 1.5)), 1.5);
+        assert_eq!(zoom_for(WINDOW_SIZE * egui::vec2(1.25, 3.0)), 1.25);
+        assert_eq!(zoom_for(egui::Vec2::ZERO), 0.5);
+        assert_eq!(zoom_for(egui::Vec2::splat(f32::NAN)), 1.0);
     }
 }

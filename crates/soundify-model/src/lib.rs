@@ -10,6 +10,7 @@ mod own_sample;
 mod own_store;
 mod own_table;
 mod params;
+mod scope;
 mod shared;
 mod store;
 mod value;
@@ -25,6 +26,7 @@ pub use params::{
     envelope_settings, patch, ArpParams, FilterParams, LfoParams, OscParam, Oscillator, ParamId,
     ParamSpec,
 };
+pub use scope::{Scope, SCOPE_LEN};
 pub use shared::{Keys, SharedState};
 pub use store::{ParamAccess, ParamStore};
 pub use value::{Curve, Format};

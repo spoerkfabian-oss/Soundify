@@ -56,8 +56,20 @@ impl Monitor {
         self.problem = Some(problem);
     }
 
+    /// Keeps the size of the window for the next start.
+    pub fn remember_window(&mut self, size: egui::Vec2) {
+        let size = size.round();
+        self.settings.window = Some((size.x as u32, size.y as u32));
+    }
+
+    /// The app ends.
+    pub fn close(&mut self) {
+        self.finish();
+        self.save();
+    }
+
     /// Writes the rest.
-    pub fn finish(&mut self) {
+    fn finish(&mut self) {
         if let Some(Err(problem)) = self.recording.take().map(Recording::finish) {
             self.report(problem);
         }

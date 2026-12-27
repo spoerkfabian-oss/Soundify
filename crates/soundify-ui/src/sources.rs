@@ -1,6 +1,6 @@
 //! Modulation sources that can be dragged onto knobs, and what knobs show of them.
 
-use egui::{pos2, vec2, Align2, Color32, DragAndDrop, DragValue, LayerId, Order, Pos2, Rect};
+use egui::{vec2, Align2, Color32, DragAndDrop, DragValue, LayerId, Order, Pos2, Rect};
 use egui::{Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use soundify_dsp::{ModSource, MAX_ROUTES};
 use soundify_model::{
@@ -246,12 +246,6 @@ pub fn remove(all: &mut Vec<Assignment>, place: usize) {
     if place < all.len() {
         all.remove(place);
     }
-}
-
-/// Part of a knob's place where a chip covers its name.
-pub fn label_rect(knob: Rect) -> Rect {
-    let top = pos2(knob.left() + 2.0, knob.top() + 42.0);
-    Rect::from_min_size(top, vec2(knob.width() - 4.0, 17.0))
 }
 
 #[cfg(test)]

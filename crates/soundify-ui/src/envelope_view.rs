@@ -1,4 +1,4 @@
-//! Picture of an ADSR envelope.
+//! Picture of an envelope.
 
 use egui::{pos2, vec2, Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use soundify_dsp::EnvelopeSettings;
@@ -6,7 +6,9 @@ use soundify_dsp::EnvelopeSettings;
 use crate::theme;
 
 /// Shares of the width for attack, decay, sustain and release at their longest.
-const PARTS: [f32; 4] = [0.27, 0.27, 0.16, 0.3];
+const PARTS: [f32; 4] = [0.22, 0.22, 0.12, 0.24];
+/// Shares for delay and hold.
+const WAITS: [f32; 2] = [0.1, 0.1];
 /// Longest time of a stage in seconds.
 const LONGEST: f32 = 10.0;
 
@@ -27,7 +29,14 @@ fn shape(e: &EnvelopeSettings, area: Rect) -> Vec<Pos2> {
     let y = |level: f32| area.bottom() - level * area.height();
     let mut x = area.left();
     let mut points = vec![pos2(x, y(0.0))];
-    x += width(e.attack, attack);
+    x += width(e.delay, WAITS[0]);
+    let way = width(e.attack, attack);
+    const STEPS: usize = 16;
+    for i in 0..=STEPS {
+        let t = i as f32 / STEPS as f32;
+        points.push(pos2(x + way * t, y(e.attack_level(t))));
+    }
+    x += way + width(e.hold, WAITS[1]);
     points.push(pos2(x, y(1.0)));
     let mut fall = |from: f32, to: f32, width: f32| {
         const STEPS: usize = 24;
@@ -58,7 +67,9 @@ mod tests {
                     decay: time,
                     sustain,
                     release: time,
-                    ..Default::default()
+                    delay: time,
+                    hold: time,
+                    curve: 2.0 * sustain - 1.0,
                 };
                 for p in shape(&e, area) {
                     assert!(area.expand(0.01).contains(p), "{e:?}: {p:?}");

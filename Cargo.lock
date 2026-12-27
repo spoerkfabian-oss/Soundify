@@ -3294,6 +3294,7 @@ dependencies = [
  "nih_plug",
  "nih_plug_egui",
  "soundify-dsp",
+ "soundify-files",
  "soundify-model",
  "soundify-ui",
  "windows-sys 0.61.2",
@@ -3342,6 +3343,7 @@ name = "soundify-ui"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "realfft",
  "soundify-dsp",
  "soundify-files",
  "soundify-model",
