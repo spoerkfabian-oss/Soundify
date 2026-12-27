@@ -44,6 +44,8 @@ pub struct ClipPanel {
     /// Tracks of a file, of which the user chooses one.
     tracks: Vec<MidiTrack>,
     message: Option<String>,
+    /// The sound that the steps back belong to, see `ClipStore::loads`.
+    loads: usize,
 }
 
 fn small(text: &str) -> RichText {
@@ -58,6 +60,14 @@ impl ClipPanel {
         let pattern = p.pattern.spec().curve.value(params.get(p.pattern)) as usize;
         let which = pattern.clamp(1, CLIP_COUNT) - 1;
         self.take_file(ui, shared, which);
+        let loads = shared.clips().loads();
+        if std::mem::replace(&mut self.loads, loads) != loads {
+            // Steps back would bring patterns of the sound before.
+            self.past.clear();
+            self.future.clear();
+            self.message = None;
+            self.shown = None;
+        }
         if self.shown.replace(which) != Some(which) {
             self.roll.look_at(&shared.clips().get(which));
         }
@@ -270,7 +280,8 @@ impl ClipPanel {
         }
         let help = ui.label(small("MOUSE ?").color(theme::TEXT_DIM));
         help.on_hover_text(HELP);
-        if let Some(message) = &self.message {
+        let unreadable = shared.clips().problem().map(|p| p.to_string());
+        if let Some(message) = &self.message.clone().or(unreadable) {
             let label = egui::Label::new(small(message).color(theme::WARNING)).truncate();
             ui.add(label).on_hover_text(message);
         }

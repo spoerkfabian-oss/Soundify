@@ -226,6 +226,13 @@ impl Arpeggiator {
         self.count = kept;
     }
 
+    /// Forgets keys that only "hold" keeps.
+    pub fn let_released_go(&mut self) {
+        if !self.pedal {
+            self.forget_released();
+        }
+    }
+
     fn forget_released(&mut self) {
         self.forget(|k| !k.down);
     }

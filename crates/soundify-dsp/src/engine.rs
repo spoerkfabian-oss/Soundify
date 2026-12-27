@@ -64,6 +64,10 @@ pub struct Engine {
     self_test: Option<PhrasePlayer>,
     arpeggiator: Arpeggiator,
     sequencer: Sequencer,
+    /// Keys that are down, apart from those that start a pattern, as bits.
+    fingers: u128,
+    /// Notes that the sequencer holds. Both can hold the same one.
+    clip_notes: u128,
 }
 
 impl Engine {
@@ -96,6 +100,8 @@ impl Engine {
             self_test: None,
             arpeggiator: Default::default(),
             sequencer: Default::default(),
+            fingers: 0,
+            clip_notes: 0,
         }
     }
 
@@ -154,6 +160,7 @@ impl Engine {
     }
 
     fn let_everything_go(&mut self) {
+        (self.fingers, self.clip_notes) = (0, 0);
         self.pedal = false;
         self.arpeggiator.clear();
         self.voices.iter_mut().for_each(Voice::release);
@@ -218,6 +225,7 @@ impl Engine {
         if self.sequencer.takes_keys() {
             self.sequencer.press(note, velocity);
         } else {
+            self.fingers |= 1 << note.min(127);
             self.key_down(note, velocity);
         }
     }
@@ -249,9 +257,16 @@ impl Engine {
     pub fn note_off(&mut self, note: u8) {
         if self.sequencer.takes_keys() {
             self.sequencer.lift(note);
-        } else {
+        } else if self.finger_goes(note) {
             self.key_up(note);
         }
+    }
+
+    /// A finger leaves a key. False if the sequencer still holds the note.
+    fn finger_goes(&mut self, note: u8) -> bool {
+        let bit = 1 << note.min(127);
+        self.fingers &= !bit;
+        self.clip_notes & bit == 0
     }
 
     fn key_up(&mut self, note: u8) {
@@ -271,6 +286,9 @@ impl Engine {
     pub fn cut_off(&mut self, note: u8) {
         if self.sequencer.takes_keys() {
             self.sequencer.lift(note);
+            return;
+        }
+        if !self.finger_goes(note) {
             return;
         }
         self.arpeggiator.cut_off(note);
@@ -333,6 +351,7 @@ impl Engine {
         self.wheel = 0.0;
         self.self_test = None;
         self.sequencer.clear();
+        (self.fingers, self.clip_notes) = (0, 0);
         self.arpeggiator.clear();
         self.voices.iter_mut().for_each(Voice::silence);
         self.last_note = None;
@@ -408,15 +427,29 @@ impl Engine {
     /// render before the next one.
     fn play_sequencer(&mut self, available: usize) -> usize {
         let mut sequencer = std::mem::take(&mut self.sequencer);
+        let ran = sequencer.is_running();
         let len = sequencer.play(
             available,
             self.tempo,
             self.sample_rate,
             |event| match event {
-                PhraseEvent::Press(note, velocity) => self.key_down(note, velocity),
-                PhraseEvent::Release(note) => self.key_up(note),
+                PhraseEvent::Press(note, velocity) => {
+                    self.clip_notes |= 1 << note.min(127);
+                    self.key_down(note, velocity);
+                }
+                PhraseEvent::Release(note) => {
+                    let bit = 1 << note.min(127);
+                    self.clip_notes &= !bit;
+                    if self.fingers & bit == 0 {
+                        self.key_up(note);
+                    }
+                }
             },
         );
+        if ran && !sequencer.is_running() {
+            // Its last notes must not go on because of "hold".
+            self.arpeggiator.let_released_go();
+        }
         self.sequencer = sequencer;
         len
     }

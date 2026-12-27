@@ -26,6 +26,9 @@ const SWING_PAIR: f64 = 0.5;
 const JITTER: f64 = 0.05;
 /// So much of a note may have passed when the song starts (in quarter notes).
 const SLIGHTLY_LATE: f64 = 0.01;
+/// The same after a jump: a block that crosses the end of a loop hides its first notes. At most
+/// this much, however long the blocks are.
+const LATE_AFTER_JUMP: f64 = 0.1;
 
 /// A note of a pattern; times in quarter notes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -200,6 +203,9 @@ pub struct Sequencer {
     song: Option<f64>,
     /// Quarter notes since the start, with speed and swing.
     time: f64,
+    /// Quarter notes rendered since the song told its position, and in the block before.
+    since: f64,
+    block: f64,
     /// Quarter notes per sample.
     per_sample: f64,
     /// Everything before this pattern time has been played.
@@ -248,6 +254,11 @@ impl Sequencer {
         self.clip.as_ref().is_some_and(|c| !c.notes.is_empty())
     }
 
+    /// True while the pattern plays.
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
+
     /// Place in the pattern in quarter notes, while it runs.
     pub fn place(&self) -> Option<f32> {
         let clip = self.clip.as_ref().filter(|_| self.running)?;
@@ -260,6 +271,7 @@ impl Sequencer {
 
     /// Tells where the song is, in quarter notes; nothing if there is none or it stands still.
     pub fn follow(&mut self, beat: Option<f64>) {
+        self.block = std::mem::take(&mut self.since);
         self.song = beat
             .filter(|b| b.is_finite())
             .map(|b| b.clamp(-1.0e9, 1.0e9));
@@ -269,6 +281,10 @@ impl Sequencer {
     pub fn press(&mut self, note: u8, velocity: f32) {
         if !self.held {
             self.start(0.0, 0.0);
+            // What still sounds belongs to the time before.
+            for s in self.sounding.iter_mut().flatten() {
+                s.end = f64::NEG_INFINITY;
+            }
         }
         self.keys |= 1 << note.min(127);
         self.key = Some((note.min(127), velocity));
@@ -331,10 +347,16 @@ impl Sequencer {
         } else if settings.by_itself {
             let wanted = song.map(|b| b * factor);
             let jumped = wanted.is_some_and(|w| (w - self.time).abs() > JITTER * factor.max(1.0));
-            if !self.running || jumped {
+            if self.running && jumped && self.goes_on_at(wanted.unwrap_or(0.0)) {
+                // The end of a loop: nothing is interrupted.
+            } else if !self.running || jumped {
+                let late = match wanted {
+                    None => 0.0,
+                    Some(_) if !self.running => SLIGHTLY_LATE,
+                    Some(_) => (self.block * factor).clamp(SLIGHTLY_LATE, LATE_AFTER_JUMP),
+                };
                 self.end_notes(&mut out, |_| true);
-                // A song that starts a little behind a note still plays it.
-                self.start(wanted.unwrap_or(0.0), wanted.map_or(0.0, |_| SLIGHTLY_LATE));
+                self.start(wanted.unwrap_or(0.0), late);
             } else if let Some(wanted) = wanted {
                 self.time = wanted;
             }
@@ -359,10 +381,29 @@ impl Sequencer {
         (samples.ceil().max(1.0) as usize).min(available)
     }
 
+    /// Moves to `time` if the pattern stands at the same place there, so that everything goes on.
+    fn goes_on_at(&mut self, time: f64) -> bool {
+        let Some(clip) = self.clip.as_ref().filter(|_| self.settings.looping) else {
+            return false;
+        };
+        let beats = clip.beats as f64;
+        let rounds = ((time - self.time) / beats).round();
+        if (time - self.time - rounds * beats).abs() > SLIGHTLY_LATE {
+            return false;
+        }
+        self.time = time;
+        self.played += rounds * beats;
+        for s in self.sounding.iter_mut().flatten() {
+            s.end += rounds * beats;
+        }
+        true
+    }
+
     /// So many samples have been rendered since [`Sequencer::play`].
     pub fn advance(&mut self, samples: usize) {
         let beats = self.per_sample * samples as f64;
         self.song = self.song.map(|b| b + beats);
+        self.since += beats;
         self.time += beats * self.settings.factor();
     }
 
@@ -577,6 +618,45 @@ mod tests {
             starts += run(&mut s, 240).iter().filter(|e| e.2).count();
         }
         assert!((159..=161).contains(&starts), "{starts}");
+    }
+
+    #[test]
+    fn a_loop_of_the_song_plays_its_first_note_once() {
+        // The song loops over 4 or 3 beats; its blocks of 512 samples do not fit into them.
+        for (length, wanted) in [(4, 10), (3, 13)] {
+            let notes = [note(0.0, 1.0, 60), note(3.5, 1.0, 62)];
+            let mut s = sequencer(&notes, |s| s.by_itself = true);
+            let (mut starts, mut shortest) = (0, usize::MAX);
+            let mut since = 0;
+            for block in 0..40 * BEAT / 512 {
+                let beat = (block * 512) as f64 / BEAT as f64;
+                s.follow(Some(beat % f64::from(length)));
+                for (at, note, pressed) in run(&mut s, 512) {
+                    let at = block * 512 + at;
+                    if note == 60 && pressed {
+                        starts += 1;
+                        since = at;
+                    } else if note == 60 {
+                        shortest = shortest.min(at - since);
+                    }
+                }
+            }
+            assert!(
+                (wanted..=wanted + 1).contains(&starts),
+                "{length}: {starts}"
+            );
+            assert!(shortest.abs_diff(BEAT) <= 512, "{length}: {shortest}");
+        }
+    }
+
+    #[test]
+    fn a_key_pressed_again_at_once_ends_the_notes_before() {
+        let mut s = sequencer(&[note(2.0, 2.0, 60)], |_| {});
+        s.press(60, 1.0);
+        run(&mut s, 3 * BEAT);
+        s.lift(60);
+        s.press(62, 1.0);
+        assert_events(&run(&mut s, BEAT), &[(0, 60, false)]);
     }
 
     #[test]

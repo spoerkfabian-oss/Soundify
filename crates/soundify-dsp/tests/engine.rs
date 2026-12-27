@@ -1279,3 +1279,52 @@ fn changing_to_a_comb_does_not_repeat_an_edge() {
     let steady = largest_step(&render(&mut e, 4_800).0);
     assert!(change < 2.0 * steady, "{change} instead of {steady}");
 }
+
+#[test]
+fn keys_and_the_sequencer_can_hold_the_same_note() {
+    use soundify_dsp::{ArpSettings, Clip, ClipNote, ClipSettings};
+    let mut e = engine(patch());
+    let one = ClipNote {
+        start: 0.0,
+        length: 1.0,
+        note: 60,
+        velocity: 1.0,
+        chance: 1.0,
+    };
+    e.set_clip(&Some(std::sync::Arc::new(Clip::new(vec![one], 4))));
+    let runs = |running| ClipSettings {
+        enabled: true,
+        by_itself: true,
+        running,
+        ..ClipSettings::default()
+    };
+    // At 120 per minute the pattern holds its note for half a second.
+    let play = |e: &mut Engine, seconds: f32| {
+        let mut out = [vec![0.0; (seconds * 48_000.0) as usize], vec![]];
+        out[1] = out[0].clone();
+        let [l, r] = &mut out;
+        e.process(l, r);
+        e.active_voices()
+    };
+    e.set_sequencer(runs(true));
+    e.note_on(60, 1.0);
+    assert_eq!(play(&mut e, 1.8), 1, "the finger is still there");
+    e.note_off(60);
+    assert_eq!(play(&mut e, 0.1), 0);
+    // The next round begins at 2 s: a finger that comes and goes does not end it.
+    play(&mut e, 0.15);
+    e.note_on(60, 1.0);
+    e.note_off(60);
+    assert_eq!(play(&mut e, 0.4), 1);
+    // Stopped, nothing goes on, also with the arpeggiator holding keys.
+    e.set_arpeggiator(ArpSettings {
+        enabled: true,
+        hold: true,
+        ..ArpSettings::default()
+    });
+    play(&mut e, 2.0);
+    assert!(e.arpeggiator_step().is_some());
+    e.set_sequencer(runs(false));
+    play(&mut e, 5.0);
+    assert_eq!((e.arpeggiator_step(), e.active_voices()), (None, 0));
+}

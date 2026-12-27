@@ -93,6 +93,8 @@ pub struct PianoRoll {
     pub lane: Lane,
     chosen: Vec<Name>,
     drag: Option<Drag>,
+    /// The mouse went down, but nothing has changed since.
+    untouched: bool,
     /// First visible quarter note and how many are visible.
     first: f32,
     visible: f32,
@@ -107,6 +109,7 @@ impl Default for PianoRoll {
             lane: Lane::default(),
             chosen: Vec::new(),
             drag: None,
+            untouched: false,
             first: 0.0,
             visible: 4.0,
             top: 72.0,
@@ -208,7 +211,10 @@ impl PianoRoll {
             per_beat: notes.width().max(1.0) / self.visible,
             top: self.top,
         };
-        let edit = self.take_mouse(ui, &response, clip, &area);
+        let mut edit = self.take_mouse(ui, &response, clip, &area);
+        if let Some(edit) = &mut edit {
+            edit.begins |= std::mem::take(&mut self.untouched);
+        }
         let shown = edit.as_ref().map_or(clip, |e| &e.clip);
         self.paint(ui, &response, shown, place, rect, &area);
         edit
@@ -348,14 +354,11 @@ impl PianoRoll {
         shift: bool,
         alt: bool,
     ) -> Option<Edit> {
+        self.untouched = true;
         let from = area.place(mouse);
         if area.lane.contains(mouse) {
             self.drag = Some(Drag::Lane { x: mouse.x });
-            let mut edit = self.paint_lane(clip, area, mouse.x, mouse);
-            // Also without a change yet: the movement may bring one.
-            let clip = clip.clone();
-            edit.get_or_insert(Edit { clip, begins: true }).begins = true;
-            return edit;
+            return self.paint_lane(clip, area, mouse.x, mouse);
         }
         if !area.notes.contains(mouse) {
             return None;
@@ -387,8 +390,7 @@ impl PianoRoll {
                     chosen,
                 }
             });
-            let clip = clip.clone();
-            return Some(Edit { clip, begins: true });
+            return None;
         }
         if shift {
             self.chosen.clear();

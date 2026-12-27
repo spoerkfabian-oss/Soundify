@@ -25,7 +25,9 @@ struct State {
     clips: Clips,
     /// Saved ones that this version cannot read. Saving writes them again until the user
     /// changes something.
-    unreadable: Option<String>,
+    unreadable: Option<(String, LoadError)>,
+    /// How often a sound was loaded.
+    loads: usize,
     audio: Option<Input<Clips>>,
     /// Every one that the audio thread may still hold, so that it never frees one.
     kept: Vec<Arc<Clip>>,
@@ -63,11 +65,23 @@ impl ClipStore {
         !self.get(which).notes().is_empty()
     }
 
-    /// Exchanges a pattern.
+    /// Why the saved patterns are missing, if they could not be read.
+    pub fn problem(&self) -> Option<LoadError> {
+        self.state().unreadable.as_ref().map(|(_, e)| *e)
+    }
+
+    /// Changes whenever another sound was loaded.
+    pub fn loads(&self) -> usize {
+        self.state().loads
+    }
+
+    /// Exchanges a pattern. The same one again changes nothing.
     pub fn set(&self, which: usize, clip: Arc<Clip>) {
         let mut state = self.state();
-        if let Some(place) = state.clips.get_mut(which) {
-            *place = (*clip != Clip::default()).then_some(clip);
+        let new = (*clip != Clip::default()).then_some(clip);
+        match state.clips.get_mut(which) {
+            Some(place) if *place != new => *place = new,
+            _ => return,
         }
         state.unreadable = None;
         state.publish();
@@ -76,8 +90,8 @@ impl ClipStore {
     /// All patterns as text for a DAW project; nothing if there are none.
     pub fn save(&self) -> Option<String> {
         let state = self.state();
-        if state.unreadable.is_some() {
-            return state.unreadable.clone();
+        if let Some((text, _)) = &state.unreadable {
+            return Some(text.clone());
         }
         if state.clips.iter().all(Option::is_none) {
             return None;
@@ -99,8 +113,9 @@ impl ClipStore {
     pub fn load(&self, text: Option<&str>) -> Result<(), LoadError> {
         let loaded = text.map_or_else(|| Ok(Clips::default()), read);
         let mut state = self.state();
-        state.unreadable = loaded.is_err().then(|| text.map(str::to_owned)).flatten();
         let result = loaded.as_ref().map(|_| ()).map_err(|e| *e);
+        state.unreadable = text.map(str::to_owned).zip(result.err());
+        state.loads = state.loads.wrapping_add(1);
         state.clips = loaded.unwrap_or_default();
         state.publish();
         result
@@ -191,8 +206,12 @@ mod tests {
         ] {
             assert_eq!(store.load(Some(damaged)), Err(LoadError::Damaged));
         }
+        store.load(Some(newer)).unwrap_err();
+        store.set(0, Arc::default());
+        assert_eq!(store.save().as_deref(), Some(newer), "nothing was changed");
+        assert_eq!(store.problem(), Some(LoadError::TooNew));
         store.set(0, clip(60));
-        assert!(store.save().unwrap().contains("beats"));
+        assert!(store.save().unwrap().contains("beats") && store.problem().is_none());
     }
 
     #[test]
