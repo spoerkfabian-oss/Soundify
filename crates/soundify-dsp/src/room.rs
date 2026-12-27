@@ -26,6 +26,29 @@ pub(crate) fn long_pieces(sample_rate: f32) -> usize {
     len.saturating_sub(SHORT * SHORT_PIECES).div_ceil(LONG)
 }
 
+/// A part of an answer in pieces, and the same with every piece growing from 0 to all of itself.
+/// Both together make every course of loudness that is straight within a piece.
+#[derive(Debug, Clone)]
+pub(crate) struct Part {
+    pub plain: Pieces,
+    pub growing: Pieces,
+}
+
+impl Part {
+    fn new(answer: &[f32], size: usize) -> Self {
+        let mut growing = answer.to_vec();
+        for piece in growing.chunks_mut(size) {
+            for (i, x) in piece.iter_mut().enumerate() {
+                *x *= i as f32 / size as f32;
+            }
+        }
+        Self {
+            plain: Pieces::of(answer, size),
+            growing: Pieces::of(&growing, size),
+        }
+    }
+}
+
 /// Spectra of pieces of equal length: all real parts of one, then its imaginary parts.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Pieces {
@@ -69,6 +92,10 @@ impl Pieces {
         }
     }
 
+    pub fn silence(&mut self) {
+        self.values.fill(0.0);
+    }
+
     pub fn count(&self) -> usize {
         self.values.len() / (2 * self.bins).max(1)
     }
@@ -91,8 +118,8 @@ impl Pieces {
 #[derive(Debug, Clone)]
 pub struct Room {
     /// Left and right.
-    pub(crate) short: [Pieces; 2],
-    pub(crate) long: [Pieces; 2],
+    pub(crate) short: [Part; 2],
+    pub(crate) long: [Part; 2],
 }
 
 impl Room {
@@ -108,9 +135,9 @@ impl Room {
         let part = |side: &Vec<f32>, long: bool| {
             let (start, rest) = side.split_at(split.min(side.len()));
             if long {
-                Pieces::of(rest, LONG)
+                Part::new(rest, LONG)
             } else {
-                Pieces::of(start, SHORT)
+                Part::new(start, SHORT)
             }
         };
         Self {
@@ -401,9 +428,12 @@ mod tests {
     #[test]
     fn empty_and_too_long_answers_are_taken() {
         let empty = Room::new(&[], 48_000.0, 48_000.0);
-        assert_eq!(empty.short[0].count() + empty.long[0].count(), 0);
+        assert_eq!(
+            empty.short[0].plain.count() + empty.long[0].plain.count(),
+            0
+        );
         let long = Room::new(&vec![[0.5; 2]; 480_000], 48_000.0, 48_000.0);
-        assert_eq!(long.short[1].count(), SHORT_PIECES);
-        assert_eq!(long.long[1].count(), long_pieces(48_000.0));
+        assert_eq!(long.short[1].plain.count(), SHORT_PIECES);
+        assert_eq!(long.long[1].growing.count(), long_pieces(48_000.0));
     }
 }

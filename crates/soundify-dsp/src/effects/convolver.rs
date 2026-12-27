@@ -14,7 +14,7 @@ use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use super::parts::{blend, DelayLine, Filter, FilterShape, Glide, Time, FLAT};
 use super::{Effect, EffectSettings};
 use crate::oscillator::StereoBlock;
-use crate::room::{long_pieces, Pieces, Room, LONG, SHORT, SHORT_PIECES};
+use crate::room::{long_pieces, Part, Pieces, Room, LONG, SHORT, SHORT_PIECES};
 
 /// Longest wait before the room, in seconds.
 const LONGEST_WAIT: f32 = 0.25;
@@ -74,14 +74,10 @@ impl Transform {
         }
     }
 
-    /// Spectrum of `input`, two pieces long. `fall` lets the room die away faster, in powers of
-    /// e per sample: earlier input counts less, and `sound` takes back what is too much.
-    fn look(&mut self, input: &[f32], fall: f32, (re, im): (&mut [f32], &mut [f32])) {
-        let step = (-fall).exp();
-        let mut weight = 1.0;
-        for (to, x) in self.samples.iter_mut().zip(input).rev() {
-            *to = weight * *x;
-            weight *= step;
+    /// Spectrum of `input`, two pieces long.
+    fn look(&mut self, input: &[f32], (re, im): (&mut [f32], &mut [f32])) {
+        for (to, x) in self.samples.iter_mut().zip(input) {
+            *to = *x;
         }
         let len = self.forward.get_scratch_len();
         let Some(scratch) = self.scratch.get_mut(..len) else {
@@ -101,7 +97,7 @@ impl Transform {
     }
 
     /// The sound of a spectrum. Its first half is wrong by nature; `out` gets the second.
-    fn sound(&mut self, re: &[f32], im: &[f32], fall: f32, out: &mut [f32]) {
+    fn sound(&mut self, re: &[f32], im: &[f32], fade: Fade, out: &mut [f32]) {
         for ((bin, re), im) in self.bins.iter_mut().zip(re).zip(im) {
             *bin = Complex32::new(*re, *im);
         }
@@ -117,11 +113,58 @@ impl Transform {
         let done = self.back.process_with_scratch(bins, samples, scratch);
         let gain = 1.0 / samples.len() as f32;
         let half = samples.len() / 2;
-        let step = (-fall).exp();
-        let mut weight = (fall * (half as f32 - 1.0)).exp();
-        for (to, x) in out.iter_mut().zip(samples.iter().skip(half)) {
-            *to = if done.is_ok() { weight * gain * x } else { 0.0 };
-            weight *= step;
+        let gain = if done.is_ok() { gain } else { 0.0 };
+        for (i, (to, x)) in out.iter_mut().zip(samples.iter().skip(half)).enumerate() {
+            let way = i as f32 / half as f32;
+            match fade {
+                Fade::All => *to = gain * x,
+                Fade::Out => *to = (1.0 - way) * gain * x,
+                Fade::AddIn => *to += way * gain * x,
+            }
+        }
+    }
+}
+
+/// How a sound is put into its place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Fade {
+    All,
+    /// Getting softer.
+    Out,
+    /// Added, getting louder.
+    AddIn,
+}
+
+/// How fast the room dies away besides its own way, in powers of e per sample. While that
+/// changes, a piece is computed with both speeds and blended.
+#[derive(Debug, Clone, Copy, Default)]
+struct Fall {
+    before: f32,
+    now: f32,
+}
+
+impl Fall {
+    fn next(&mut self, fall: f32) {
+        *self = Self {
+            before: self.now,
+            now: fall,
+        };
+    }
+
+    /// The speeds to compute, with their way into the output.
+    fn ways(&self) -> &'static [(bool, Fade)] {
+        if self.before == self.now {
+            &[(true, Fade::All)]
+        } else {
+            &[(false, Fade::Out), (true, Fade::AddIn)]
+        }
+    }
+
+    fn get(&self, newest: bool) -> f32 {
+        if newest {
+            self.now
+        } else {
+            self.before
         }
     }
 }
@@ -134,6 +177,7 @@ struct Memory {
     newest: usize,
     /// How many are not from before the last silence.
     filled: usize,
+    /// Per side, with the speed of before and the one of now.
     sums: [Pieces; 2],
 }
 
@@ -144,7 +188,7 @@ impl Memory {
             pieces: std::array::from_fn(|_| Pieces::silent(count, size)),
             newest: 0,
             filled: 0,
-            sums: std::array::from_fn(|_| Pieces::silent(1, size)),
+            sums: std::array::from_fn(|_| Pieces::silent(2, size)),
         }
     }
 
@@ -154,34 +198,60 @@ impl Memory {
         self.newest = (self.newest + 1) % count;
         self.filled = (self.filled + 1).min(count);
         for sum in &mut self.sums {
-            if let Some((re, im)) = sum.get_mut(0) {
-                re.fill(0.0);
-                im.fill(0.0);
-            }
+            sum.silence();
         }
     }
 
-    /// Adds the pieces `from..to` of the answer, each multiplied by its gain.
-    fn add(&mut self, room: &[Pieces; 2], from: usize, to: usize, gain: impl Fn(usize) -> f32) {
+    /// Adds the pieces `from..to` of the answer. `start` is the sample at which the first piece
+    /// begins, and all have `size` samples.
+    fn add(
+        &mut self,
+        room: &[Part; 2],
+        (from, to): (usize, usize),
+        fall: Fall,
+        (start, size): (usize, usize),
+    ) {
         let count = self.pieces[0].count();
+        let loudness = |fall: f32, sample: usize| (-fall * sample as f32).exp();
         for age in from..to.min(self.filled) {
             let place = (self.newest + count - age) % count;
-            let gain = gain(age);
-            let sides = self.pieces.iter().zip(room).zip(&mut self.sums);
-            for ((input, answer), sum) in sides {
-                let (Some(x), Some(h), Some(sum)) =
-                    (input.get(place), answer.get(age), sum.get_mut(0))
-                else {
-                    continue;
-                };
-                let x = x.0.iter().zip(x.1);
-                let h = h.0.iter().zip(h.1);
-                for (((re, im), (xr, xi)), (hr, hi)) in sum.0.iter_mut().zip(sum.1).zip(x).zip(h) {
-                    *re += gain * (xr * hr - xi * hi);
-                    *im += gain * (xr * hi + xi * hr);
+            for (newest, _) in fall.ways() {
+                let fall = fall.get(*newest);
+                let begin = loudness(fall, start + age * size);
+                let rise = loudness(fall, start + (age + 1) * size) - begin;
+                let sides = self.pieces.iter().zip(room).zip(&mut self.sums);
+                for ((input, answer), sum) in sides {
+                    let (Some(x), Some(sum)) =
+                        (input.get(place), sum.get_mut(usize::from(*newest)))
+                    else {
+                        continue;
+                    };
+                    let (re, im) = sum;
+                    add_product((&mut *re, &mut *im), x, answer.plain.get(age), begin);
+                    if rise != 0.0 {
+                        add_product((re, im), x, answer.growing.get(age), rise);
+                    }
                 }
             }
         }
+    }
+}
+
+/// Adds a spectrum multiplied by another one and by `gain`.
+fn add_product(
+    (sum_re, sum_im): (&mut [f32], &mut [f32]),
+    x: (&[f32], &[f32]),
+    h: Option<(&[f32], &[f32])>,
+    gain: f32,
+) {
+    let Some(h) = h else {
+        return;
+    };
+    let x = x.0.iter().zip(x.1);
+    let h = h.0.iter().zip(h.1);
+    for (((re, im), (xr, xi)), (hr, hi)) in sum_re.iter_mut().zip(sum_im).zip(x).zip(h) {
+        *re += gain * (xr * hr - xi * hi);
+        *im += gain * (xr * hi + xi * hr);
     }
 }
 
@@ -208,10 +278,11 @@ pub struct Convolver {
     /// What the long pieces give now, and what is being made.
     later: [Vec<f32>; 2],
     coming: [Vec<f32>; 2],
-    /// Powers of e per sample that the room dies away faster, and the same for the long piece
-    /// that is being worked on.
+    /// Powers of e per sample that the room dies away faster, and what that means for the
+    /// pieces that are being worked on.
     fall: f32,
-    long_fall: f32,
+    short_fall: Fall,
+    long_fall: Fall,
     waiting: DelayLine<2>,
     wait: Glide,
     low_cut: Filter,
@@ -239,7 +310,8 @@ impl Convolver {
             later: long(),
             coming: long(),
             fall: 0.0,
-            long_fall: 0.0,
+            short_fall: Fall::default(),
+            long_fall: Fall::default(),
             waiting: DelayLine::new(LONGEST_WAIT, sample_rate),
             wait: Glide::default(),
             low_cut: Filter::default(),
@@ -270,25 +342,26 @@ impl Convolver {
         let Some(room) = &self.room else {
             return;
         };
-        // The answer gets softer from piece to piece.
-        let gain = |fall: f32, samples: usize| (-fall * samples as f32).exp();
-        let fall = self.fall;
         let mask = 2 * LONG - 1;
 
         self.recent.turn();
+        self.short_fall.next(self.fall);
         for (side, input) in self.input.iter().enumerate() {
             let start = self.next.wrapping_sub(2 * SHORT);
             let last: [f32; 2 * SHORT] =
                 std::array::from_fn(|i| input[start.wrapping_add(i) & mask]);
             if let Some(piece) = self.recent.pieces[side].get_mut(self.recent.newest) {
-                self.short.look(&last, fall, piece);
+                self.short.look(&last, piece);
             }
         }
+        let all = (0, SHORT_PIECES);
         self.recent
-            .add(&room.short, 0, SHORT_PIECES, |age| gain(fall, age * SHORT));
+            .add(&room.short, all, self.short_fall, (0, SHORT));
         for (sum, out) in self.recent.sums.iter().zip(&mut self.soon) {
-            if let Some((re, im)) = sum.get(0) {
-                self.short.sound(re, im, fall, out);
+            for (newest, fade) in self.short_fall.ways() {
+                if let Some((re, im)) = sum.get(usize::from(*newest)) {
+                    self.short.sound(re, im, *fade, out);
+                }
             }
         }
 
@@ -298,7 +371,7 @@ impl Convolver {
                 // What was made in the last round is heard from now on.
                 std::mem::swap(&mut self.later, &mut self.coming);
                 self.earlier.turn();
-                self.long_fall = fall;
+                self.long_fall.next(self.fall);
                 for (frame, input) in self.frame.iter_mut().zip(&self.input) {
                     for (i, x) in frame.iter_mut().enumerate() {
                         *x = input[(self.next + i) & mask];
@@ -310,17 +383,20 @@ impl Convolver {
             s if s < 2 + SUMS => {
                 let count = self.earlier.pieces[0].count();
                 let place = |part: usize| (part * count).div_ceil(SUMS);
-                let (from, to) = (place(s - 2), place(s - 1));
-                let start = SHORT * SHORT_PIECES;
-                let fall = self.long_fall;
-                let gain = |age: usize| gain(fall, start + age * LONG);
-                self.earlier.add(&room.long, from, to, gain);
+                let part = (place(s - 2), place(s - 1));
+                let pieces = (SHORT * SHORT_PIECES, LONG);
+                self.earlier.add(&room.long, part, self.long_fall, pieces);
             }
             s => {
                 let side = s - 2 - SUMS;
-                let sum = self.earlier.sums.get(side).and_then(|s| s.get(0));
-                if let (Some((re, im)), Some(out)) = (sum, self.coming.get_mut(side)) {
-                    self.long.sound(re, im, self.long_fall, out);
+                let place = self.earlier.sums.get(side).zip(self.coming.get_mut(side));
+                let Some((sum, out)) = place else {
+                    return;
+                };
+                for (newest, fade) in self.long_fall.ways() {
+                    if let Some((re, im)) = sum.get(usize::from(*newest)) {
+                        self.long.sound(re, im, *fade, out);
+                    }
                 }
             }
         }
@@ -330,7 +406,7 @@ impl Convolver {
     fn look(&mut self, side: usize) {
         let newest = self.earlier.newest;
         if let Some(piece) = self.earlier.pieces[side].get_mut(newest) {
-            self.long.look(&self.frame[side], self.long_fall, piece);
+            self.long.look(&self.frame[side], piece);
         }
     }
 }
@@ -354,7 +430,20 @@ impl Effect for Convolver {
         self.width.follow(s.width, time);
         let short = 1.0 - s.length.clamp(0.0, 1.0);
         let fall = SHORTEST * short * short / rate;
-        self.fall += time.coefficient * (fall - self.fall);
+        // Ends exactly, or every piece would be computed twice for ever.
+        self.fall = if (fall - self.fall).abs() < 1.0e-3 / rate {
+            fall
+        } else {
+            self.fall + time.coefficient * (fall - self.fall)
+        };
+        if time.coefficient >= 1.0 {
+            // Nothing sounds yet that would have to be blended over.
+            let at_once = Fall {
+                before: self.fall,
+                now: self.fall,
+            };
+            (self.short_fall, self.long_fall) = (at_once, at_once);
+        }
         let wait = s.wait.clamp(0.0, LONGEST_WAIT) * rate;
         self.wait.follow(wait, &time.slowly(0.15));
         self.low_cut
@@ -402,10 +491,7 @@ impl Effect for Convolver {
             buffer.iter_mut().flatten().for_each(|x| *x = 0.0);
         }
         for sum in self.recent.sums.iter_mut().chain(&mut self.earlier.sums) {
-            if let Some((re, im)) = sum.get_mut(0) {
-                re.fill(0.0);
-                im.fill(0.0);
-            }
+            sum.silence();
         }
     }
 }
@@ -418,6 +504,19 @@ mod tests {
 
     fn chance(stream: u32, i: usize) -> f32 {
         random(9, stream, i as u32) as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+
+    /// The loudness that the length knob gives to a sample of the answer: straight within every
+    /// piece.
+    fn course(fall: f32, age: usize) -> f32 {
+        let split = SHORT * SHORT_PIECES;
+        let (start, size) = match age.checked_sub(split) {
+            None => (age / SHORT * SHORT, SHORT),
+            Some(late) => (split + late / LONG * LONG, LONG),
+        };
+        let at = |sample: usize| (-fall * sample as f32).exp();
+        let way = (age - start) as f32 / size as f32;
+        at(start) + way * (at(start + size) - at(start))
     }
 
     #[test]
@@ -478,7 +577,7 @@ mod tests {
                         .take(newest + 1)
                         .enumerate()
                         .map(|(age, h)| {
-                            let weight = (-fall * age as f32).exp();
+                            let weight = course(fall, age);
                             f64::from(weight * h[side] * input[newest - age][side])
                         })
                         .sum();
@@ -489,6 +588,61 @@ mod tests {
             }
             let error = 10.0 * (off / all).log10();
             assert!(error < -90.0, "length {length}: {error} dB");
+        }
+    }
+
+    #[test]
+    fn another_length_blends_over_while_the_room_rings() {
+        const RATE: f32 = 48_000.0;
+        // A room without any change in it: every jump comes from the knob.
+        let room = Some(Arc::new(Room::new(&vec![[1.0; 2]; 96_000], RATE, RATE)));
+        let ring = |lengths: [f32; 2]| {
+            let mut settings = EffectSettings::default();
+            settings.convolver.mix = 1.0;
+            settings.convolver.low_cut = 20.0;
+            settings.convolver.high_cut = 20_000.0;
+            let mut convolver = Convolver::new(RATE);
+            convolver.set_room(&room);
+            let mut heard = Vec::new();
+            for b in 0..1_200 {
+                settings.convolver.length = lengths[usize::from(b >= 300)];
+                let time = Time {
+                    len: CONTROL_BLOCK,
+                    sample_rate: RATE,
+                    tempo: 120.0,
+                    coefficient: if b == 0 { 1.0 } else { 0.125 },
+                };
+                // A soft sound that ends before the change.
+                let mut block = [[0.0; CONTROL_BLOCK]; 2];
+                for side in &mut block {
+                    for (i, x) in side.iter_mut().enumerate() {
+                        let way = ((b * CONTROL_BLOCK + i) as f32 / 6_000.0).min(1.0);
+                        *x = 0.5 - 0.5 * (std::f32::consts::TAU * way).cos();
+                    }
+                }
+                convolver.process(&settings, &mut block, &time);
+                heard.extend(block[0]);
+            }
+            heard
+        };
+        let loudest = |s: &[f32]| s.iter().fold(0.0_f32, |p, x| p.max(x.abs()));
+        for lengths in [[0.0, 1.0], [1.0, 0.0], [1.0, 0.5]] {
+            let heard = ring(lengths);
+            let steps: Vec<f32> = heard.windows(2).map(|w| w[1] - w[0]).collect();
+            let steepest = loudest(&steps);
+            assert!(
+                steepest < 0.005 * loudest(&heard),
+                "{lengths:?}: {steepest}"
+            );
+            // From two long pieces after the change on, as if it had always been so.
+            let wanted = ring([lengths[1]; 2]);
+            for (i, (x, wanted)) in heard.iter().zip(&wanted).enumerate().skip(18_000) {
+                let off = (x - wanted).abs();
+                assert!(
+                    off < 1.0e-3 * loudest(&[*wanted]).max(1.0),
+                    "{lengths:?} at {i}: {off}"
+                );
+            }
         }
     }
 }
