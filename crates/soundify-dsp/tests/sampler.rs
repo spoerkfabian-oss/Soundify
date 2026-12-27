@@ -71,6 +71,7 @@ fn engine(sample: &Arc<Sample>, kind: usize, change: impl Fn(&mut Patch)) -> (En
             decay: 0.0,
             sustain: 1.0,
             release: 0.01,
+            ..Default::default()
         },
         effects: EffectSettings::default(),
         master_gain: 1.0,

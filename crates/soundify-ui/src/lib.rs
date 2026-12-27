@@ -12,14 +12,16 @@ mod filter_panel;
 mod keyboard;
 mod knob;
 mod lfo_view;
+mod macro_field;
 mod matrix_panel;
 mod meter;
 mod mixer;
 mod number;
 mod sample_panel;
+mod scope_view;
 mod sources;
 mod table_editor;
 pub mod theme;
 mod wave_view;
 
-pub use editor::{Editor, EDITOR_SIZE};
+pub use editor::{Editor, EDITOR_SIZE, FREE_PLACE};

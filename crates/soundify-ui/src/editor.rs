@@ -1,13 +1,15 @@
 //! The main screen: header, all sound sources, envelope and keyboard.
 
-use egui::{vec2, Color32, Frame, Margin, RichText, Ui, Vec2};
+use egui::{pos2, vec2, Color32, Frame, Margin, Pos2, RichText, Ui, Vec2};
 use std::sync::Arc;
 
 use soundify_dsp::{
-    EnvelopeSettings, LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT,
-    LFO_SHAPES, LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
+    LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS, LFO_SHAPES,
+    LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
 };
-use soundify_model::{patch, Choice, OscParam, Oscillator, ParamAccess, ParamId, SharedState};
+use soundify_model::{
+    envelope_settings, patch, Choice, OscParam, Oscillator, ParamAccess, ParamId, SharedState,
+};
 
 use crate::arp_panel::arp_panel;
 use crate::choice_menu::choice_menu;
@@ -17,18 +19,22 @@ use crate::filter_panel::FilterPanel;
 use crate::keyboard::Keyboard;
 use crate::knob::{knob, KNOB_WIDTH};
 use crate::lfo_view::LfoView;
+use crate::macro_field;
 use crate::matrix_panel::MatrixPanel;
 use crate::meter::Meter;
 use crate::mixer::mixer;
 use crate::number::number;
 use crate::sample_panel::SamplePanel;
-use crate::sources::{chip_at, label_rect, source_chip, Sound};
+use crate::scope_view::ScopeView;
+use crate::sources::{source_chip, Sound};
 use crate::table_editor::TableEditor;
 use crate::theme;
 use crate::wave_view::WaveView;
 
+/// Room in the header for one small button of the program around the screen.
+pub const FREE_PLACE: Pos2 = pos2(222.0, 13.0);
 /// Size the screen is made for, in points.
-pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 668.0);
+pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 698.0);
 
 /// Width of the filter section; the oscillators share the rest.
 const FILTER_WIDTH: f32 = 252.0;
@@ -40,7 +46,9 @@ const CURVE_HEIGHT: f32 = 126.0;
 const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
 const ENVELOPES_WIDTH: f32 = 396.0;
 const LFO_HEIGHT: f32 = 70.0;
-const METER: Vec2 = vec2(110.0, 10.0);
+const METER: Vec2 = vec2(84.0, 10.0);
+/// The line below the keys and the gap above it.
+const HINT_HEIGHT: f32 = 26.0;
 const KEYBOARD_HEIGHT: f32 = 72.0;
 /// Settings as numbers: the pitch, and below it unison.
 const NUMBERS: [[OscParam; 4]; 2] = [
@@ -107,6 +115,7 @@ pub struct Editor {
     matrix: MatrixPanel,
     tab: Tab,
     effects: EffectsPanel,
+    scope: ScopeView,
 }
 
 impl Editor {
@@ -128,6 +137,7 @@ impl Editor {
             matrix: MatrixPanel::default(),
             tab: Tab::default(),
             effects: EffectsPanel::default(),
+            scope: ScopeView::default(),
             hint: if computer_keys {
                 "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
             } else {
@@ -136,14 +146,8 @@ impl Editor {
         }
     }
 
-    /// Draws the whole screen and applies all input. `extra` adds items to the header.
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        params: &dyn ParamAccess,
-        shared: &SharedState,
-        extra: impl FnOnce(&mut Ui),
-    ) {
+    /// Draws the whole screen and applies all input.
+    pub fn show(&mut self, ui: &mut Ui, params: &dyn ParamAccess, shared: &SharedState) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let assignments = shared.matrix().assignments();
         let sound = &Sound {
@@ -151,7 +155,7 @@ impl Editor {
             shared,
             assignments: &assignments,
         };
-        self.header(ui, sound, extra);
+        self.header(ui, sound);
         // The DAW can change them too, when it loads a project.
         if self.tables.set_own(&shared.own_tables().playable()) {
             self.waves.iter_mut().for_each(WaveView::refresh);
@@ -187,7 +191,10 @@ impl Editor {
             let rest = vec2(ui.available_width(), 0.0);
             ui.allocate_ui_with_layout(rest, top_down, |ui| self.lfos(ui, sound));
         });
-        let size = vec2(ui.available_width(), KEYBOARD_HEIGHT);
+        // Room that is left in a high window goes to the keys.
+        let spare = ui.available_height() - HINT_HEIGHT;
+        let height = spare.clamp(KEYBOARD_HEIGHT, 3.0 * KEYBOARD_HEIGHT);
+        let size = vec2(ui.available_width(), height);
         let (held, pressed) = self.keyboard.show(ui, size);
         shared.set_keys(held, pressed);
         ui.label(
@@ -242,7 +249,7 @@ impl Editor {
         });
     }
 
-    fn header(&mut self, ui: &mut Ui, sound: &Sound, extra: impl FnOnce(&mut Ui)) {
+    fn header(&mut self, ui: &mut Ui, sound: &Sound) {
         let shared = sound.shared;
         ui.horizontal(|ui| {
             let layout = egui::Layout::top_down(egui::Align::Min);
@@ -253,8 +260,7 @@ impl Editor {
                 });
                 ui.horizontal(|ui| self.tabs(ui));
             });
-            ui.add_space(12.0);
-            extra(ui);
+            ui.add_space(4.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 knob(ui, sound, ParamId::MASTER, theme::ACCENT_MAIN);
                 knob(ui, sound, ParamId::BEND_RANGE, theme::ACCENT_MAIN);
@@ -268,12 +274,19 @@ impl Editor {
                             .color(theme::TEXT_DIM),
                     );
                 });
-                for i in (0..MACRO_COUNT).rev() {
-                    let id = ParamId::macro_knob(i);
-                    let rect = knob(ui, sound, id, theme::ACCENT_MACRO).rect;
-                    let (rect, source) = (label_rect(rect), ModSource::Macro(i));
-                    chip_at(ui, rect, source, id.spec().label, false);
-                }
+                const IN_ROW: usize = MACRO_COUNT / 2;
+                let gap = 4.0;
+                let width = IN_ROW as f32 * (macro_field::SIZE.x + gap) - gap;
+                ui.allocate_ui_with_layout(vec2(width, 74.0), layout, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                    for row in 0..2 {
+                        ui.horizontal(|ui| {
+                            for i in 0..IN_ROW {
+                                macro_field::macro_field(ui, sound, row * IN_ROW + i);
+                            }
+                        });
+                    }
+                });
                 ui.allocate_ui_with_layout(vec2(46.0, 74.0), layout, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     for (source, name) in [
@@ -284,6 +297,8 @@ impl Editor {
                         source_chip(ui, source, name, false);
                     }
                 });
+                let size = vec2(ui.available_width().max(20.0), 74.0);
+                self.scope.show(ui, size, shared);
             });
         });
     }
@@ -303,68 +318,114 @@ impl Editor {
                 }
             });
             ui.horizontal(|ui| {
-                let knobs = ParamId::envelope(self.envelope);
-                let [attack, decay, sustain, release] =
-                    knobs.map(|id| id.spec().curve.value(sound.params.get(id)));
-                let settings = EnvelopeSettings {
-                    attack,
-                    decay,
-                    sustain,
-                    release,
-                };
+                let value = |id: ParamId| id.spec().curve.value(sound.params.get(id));
+                let settings = envelope_settings(self.envelope, value);
                 envelope_view(ui, ENVELOPE_VIEW, &settings, theme::ACCENT_ENV);
-                for id in knobs {
+                for id in ParamId::envelope(self.envelope) {
                     knob(ui, sound, id, theme::ACCENT_ENV);
                 }
             });
+            let extras = ParamId::envelope_extras(self.envelope);
+            numbers(ui, sound, &extras, theme::ACCENT_ENV);
         });
     }
 
     /// One of the LFOs.
     fn lfos(&mut self, ui: &mut Ui, sound: &Sound) {
-        let (params, matrix) = (sound.params, sound.shared.matrix());
+        let (params, shared) = (sound.params, sound.shared);
+        let ids = ParamId::lfo(self.lfo);
+        let kind = ids.kind.spec().curve.value(params.get(ids.kind)) as usize;
         section(ui, |ui| {
             ui.horizontal(|ui| {
-                let sources = (0..LFO_COUNT).map(ModSource::Lfo);
-                choose(ui, "LFO", sources, &mut self.lfo);
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    let sources = (0..LFO_COUNT).map(ModSource::Lfo);
+                    choose(ui, "LFO", sources, &mut self.lfo);
+                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let sync = ParamId::lfo(self.lfo).sync;
-                    let on = params.get(sync) >= 0.5;
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    let on = params.get(ids.sync) >= 0.5;
                     let text = RichText::new("SYNC").font(theme::small_font());
                     let button = ui.selectable_label(on, text);
                     let hint = "Follow the tempo, or run freely in Hz";
                     if button.on_hover_text(hint).clicked() {
-                        params.change(sync, if on { 0.0 } else { 1.0 });
+                        params.change(ids.sync, if on { 0.0 } else { 1.0 });
                     }
-                    let menu = RichText::new("Shape").font(theme::small_font());
-                    ui.menu_button(menu, |ui| {
-                        for (i, name) in LFO_SHAPES.iter().enumerate() {
-                            if ui.button(*name).clicked() {
-                                matrix.set_shape(self.lfo, LfoShape::ready_made(i));
-                                ui.close_menu();
-                            }
-                        }
-                    });
+                    lfo_menu(ui, sound, self.lfo, kind);
                 });
             });
             ui.horizontal(|ui| {
-                let ids = ParamId::lfo(self.lfo);
                 let synced = params.get(ids.sync) >= 0.5;
                 let rate = if synced { ids.sync_rate } else { ids.rate };
-                let (shape, phase) = (matrix.shape(self.lfo), sound.shared.lfo_phase(self.lfo));
                 let gap = ui.spacing().item_spacing.x;
                 // The first picture of a window can be narrower than it.
                 let width = ui.available_width() - 2.0 * (KNOB_WIDTH + gap);
                 let size = vec2(width.max(20.0), LFO_HEIGHT);
-                let accent = theme::ACCENT_LFO;
-                if let Some(new) = self.lfo_view.show(ui, size, &shape, phase, accent) {
-                    matrix.set_shape(self.lfo, new);
+                let (view, accent) = (&mut self.lfo_view, theme::ACCENT_LFO);
+                if (1..LFO_KINDS.len()).contains(&kind) {
+                    view.show_way(ui, size, self.lfo, shared.lfo_value(self.lfo), accent);
+                } else {
+                    let matrix = shared.matrix();
+                    let (shape, phase) = (matrix.shape(self.lfo), shared.lfo_phase(self.lfo));
+                    if let Some(new) = view.show(ui, size, &shape, phase, accent) {
+                        matrix.set_shape(self.lfo, new);
+                    }
                 }
                 knob(ui, sound, rate, accent);
                 knob(ui, sound, ids.mode, accent);
             });
+            let extras = [ids.delay, ids.rise, ids.smooth];
+            numbers(ui, sound, &extras, theme::ACCENT_LFO);
         });
     }
+}
+
+/// The menu for what an LFO gives: a ready-made shape to start from, or chance.
+fn lfo_menu(ui: &mut Ui, sound: &Sound, lfo: usize, kind: usize) {
+    let id = ParamId::lfo(lfo).kind;
+    let change = |kind: usize| {
+        let position = id.spec().curve.position(kind as f32);
+        sound.params.change(id, position);
+    };
+    let name = ["Shape", "Random", "Smooth", "Chaos"].get(kind);
+    let text = RichText::new(*name.unwrap_or(&"Shape")).font(theme::small_font());
+    let menu = ui.menu_button(text, |ui| {
+        for (i, name) in LFO_SHAPES.iter().enumerate() {
+            if ui.button(*name).clicked() {
+                sound
+                    .shared
+                    .matrix()
+                    .set_shape(lfo, LfoShape::ready_made(i));
+                change(0);
+                ui.close_menu();
+            }
+        }
+        if ui.button("Drawn shape").clicked() {
+            change(0);
+            ui.close_menu();
+        }
+        ui.separator();
+        for (i, name) in LFO_KINDS.iter().enumerate().skip(1) {
+            if ui.selectable_label(i == kind, *name).clicked() {
+                change(i);
+                ui.close_menu();
+            }
+        }
+    });
+    menu.response
+        .on_hover_text("Ready-made shapes, random values or chaos");
+}
+
+/// A row of settings as numbers.
+fn numbers(ui: &mut Ui, sound: &Sound, ids: &[ParamId], accent: Color32) {
+    ui.horizontal(|ui| {
+        let gap = 4.0;
+        ui.spacing_mut().item_spacing.x = gap;
+        let width = (ui.available_width() + gap) / ids.len() as f32 - gap;
+        for id in ids {
+            number(ui, sound, *id, width.max(20.0), accent);
+        }
+    });
 }
 
 /// The button that plays the self-test phrase.
@@ -458,15 +519,7 @@ fn oscillator(
             sample.picture(ui, size, params, shared, kind == 2, accent);
         }
         for row in NUMBERS {
-            ui.horizontal(|ui| {
-                let gap = 4.0;
-                ui.spacing_mut().item_spacing.x = gap;
-                let count = row.len() as f32;
-                let width = (ui.available_width() + gap) / count - gap;
-                for param in row {
-                    number(ui, sound, id(param), width, accent);
-                }
-            });
+            numbers(ui, sound, &row.map(id), accent);
         }
         ui.horizontal(|ui| {
             ui.set_height(MENU_HEIGHT);
@@ -585,7 +638,7 @@ fn small_source(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Context, Pos2, RawInput, Rect};
+    use egui::{Context, RawInput, Rect};
     use soundify_dsp::factory_library;
     use soundify_model::ParamStore;
 
@@ -614,8 +667,7 @@ mod tests {
                     ..RawInput::default()
                 };
                 let _ = ctx.run(input, |ctx| {
-                    egui::CentralPanel::default()
-                        .show(ctx, |ui| editor.show(ui, &params, &shared, |_| {}));
+                    egui::CentralPanel::default().show(ctx, |ui| editor.show(ui, &params, &shared));
                 });
             }
         }

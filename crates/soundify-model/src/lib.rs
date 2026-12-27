@@ -10,6 +10,7 @@ mod own_sample;
 mod own_store;
 mod own_table;
 mod params;
+mod scope;
 mod shared;
 mod store;
 mod value;
@@ -22,8 +23,10 @@ pub use own_sample::OwnSample;
 pub use own_store::{OwnSamples, OwnSound, OwnStore, OwnTables, Ready};
 pub use own_table::{draw_line, set_harmonic, smooth, LoadError, OwnTable, FRAME_LEN, MAX_FRAMES};
 pub use params::{
-    patch, ArpParams, FilterParams, LfoParams, OscParam, Oscillator, ParamId, ParamSpec,
+    envelope_settings, patch, ArpParams, FilterParams, LfoParams, OscParam, Oscillator, ParamId,
+    ParamSpec,
 };
+pub use scope::{Scope, SCOPE_LEN};
 pub use shared::{Keys, SharedState};
 pub use store::{ParamAccess, ParamStore};
 pub use value::{Curve, Format};

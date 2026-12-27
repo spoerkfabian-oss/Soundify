@@ -4,11 +4,11 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    effect_order, ArpSettings, EffectSettings, EnvelopeSettings, FilterSettings, LfoMode, LfoRate,
-    Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SampleSettings, SubSettings,
-    WarpMode, ARP_MODES, ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_COUNT,
-    FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LOOP_MODES, MACRO_COUNT, MAX_UNISON, NOISE_KINDS,
-    OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES, WARP_MODES,
+    effect_order, ArpSettings, EffectSettings, EnvelopeSettings, FilterSettings, LfoKind, LfoMode,
+    LfoRate, Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SampleSettings,
+    SubSettings, WarpMode, ARP_MODES, ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES,
+    FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LFO_KINDS, LOOP_MODES, MACRO_COUNT,
+    MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::choices::{
@@ -138,9 +138,20 @@ const AFTER_SAMPLES: usize = AFTER_MORE_FILTERS + OSCILLATOR_COUNT * SAMPLE_PARA
 const ARP_KNOBS: usize = 8;
 const FILTER_1: usize = AFTER_SOURCES + 6;
 const FILTER_2: usize = AFTER_OSC_C + 1;
-const AFTER_ENVELOPES: usize = AFTER_FILTER + 4 * EXTRA_ENVELOPES;
-const AFTER_LFOS: usize = AFTER_ENVELOPES + 4 * LFO_COUNT;
-const AFTER_MACROS: usize = AFTER_LFOS + MACRO_COUNT;
+/// The first envelopes (besides the one for the volume), LFOs and macros. More came later and
+/// stand at the end.
+const FIRST_ENVELOPES: usize = 2;
+const FIRST_LFOS: usize = 4;
+const FIRST_MACROS: usize = 4;
+const AFTER_ENVELOPES: usize = AFTER_FILTER + 4 * FIRST_ENVELOPES;
+const AFTER_LFOS: usize = AFTER_ENVELOPES + 4 * FIRST_LFOS;
+const AFTER_MACROS: usize = AFTER_LFOS + FIRST_MACROS;
+const AFTER_MORE_ENVELOPES: usize = AFTER_SAMPLES + 4 * (EXTRA_ENVELOPES - FIRST_ENVELOPES);
+const AFTER_MORE_LFOS: usize = AFTER_MORE_ENVELOPES + 4 * (LFO_COUNT - FIRST_LFOS);
+const AFTER_MORE_MACROS: usize = AFTER_MORE_LFOS + MACRO_COUNT - FIRST_MACROS;
+/// Later settings of all envelopes, then of all LFOs.
+const AFTER_ENVELOPE_EXTRAS: usize = AFTER_MORE_MACROS + 3 * (1 + EXTRA_ENVELOPES);
+const AFTER_LFO_EXTRAS: usize = AFTER_ENVELOPE_EXTRAS + 4 * LFO_COUNT;
 const AFTER_EFFECTS: usize = AFTER_MACROS + ROWS.len();
 const AFTER_ORDER: usize = AFTER_EFFECTS + EFFECTS;
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
@@ -304,80 +315,19 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         Format::Semitones,
         2.0,
     ));
-    let (amount, switch) = (Curve::Linear { min: 0.0, max: 1.0 }, steps(0, 1));
+    let switch = steps(0, 1);
     let [mut filter_1, filter_2] = [("filter", "Filter"), ("filter_2", "Filter 2")]
         .map(|(key, name)| filter_specs(key, name).to_vec());
     // This source came later.
     let from_c = filter_1.pop();
     specs.append(&mut filter_1);
-    for (number, group) in (2..).zip(ENVELOPES) {
-        for (key, label, curve, format, default) in [
-            ("attack", "ATTACK", time(10.0), Format::Seconds, 0.003),
-            ("decay", "DECAY", time(10.0), Format::Seconds, 0.6),
-            ("sustain", "SUSTAIN", amount, Format::Percent, 0.0),
-            ("release", "RELEASE", time(10.0), Format::Seconds, 0.25),
-        ] {
-            let word = &label[1..].to_lowercase();
-            specs.push(spec(
-                format!("env_{number}_{key}"),
-                format!("{group} {}{word}", &label[..1]),
-                label,
-                group,
-                curve,
-                format,
-                default,
-            ));
-        }
+    for number in 2..2 + FIRST_ENVELOPES {
+        specs.extend(envelope_specs(number));
     }
-    let rate = Curve::Exponential {
-        min: 0.02,
-        max: 40.0,
-    };
-    let sync_rate = steps(0, last(&SYNC_NAMES));
-    let mode = steps(0, last(&LFO_MODES));
-    for (number, group) in (1..).zip(LFOS) {
-        for (key, name, label, curve, format, default) in [
-            ("rate", "Rate", "RATE", rate, Format::Hertz, 2.0),
-            ("sync", "Tempo Sync", "SYNC", switch, Format::Switch, 1.0),
-            (
-                "sync_rate",
-                "Synced Rate",
-                "RATE",
-                sync_rate,
-                Format::Choice(&SYNC_NAMES),
-                8.0,
-            ),
-            (
-                "mode",
-                "Mode",
-                "MODE",
-                mode,
-                Format::Choice(&LFO_MODES),
-                1.0,
-            ),
-        ] {
-            specs.push(spec(
-                format!("lfo_{number}_{key}"),
-                format!("{group} {name}"),
-                label,
-                group,
-                curve,
-                format,
-                default,
-            ));
-        }
+    for number in 1..=FIRST_LFOS {
+        specs.extend(lfo_specs(number));
     }
-    for (number, label) in (1..).zip(MACROS) {
-        specs.push(spec(
-            format!("macro_{number}"),
-            format!("Macro {number}"),
-            label,
-            "Macros",
-            amount,
-            Format::Percent,
-            0.0,
-        ));
-    }
+    specs.extend((1..=FIRST_MACROS).map(macro_spec));
     specs.extend(ROWS.iter().map(|row| row.spec()));
     specs.extend((0..EFFECTS).map(slot_spec));
     specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::C, p)));
@@ -410,12 +360,162 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     for oscillator in Oscillator::ALL {
         specs.extend(SAMPLE_PARAMS.map(|p| oscillator_spec(oscillator, p)));
     }
+    for number in 2 + FIRST_ENVELOPES..2 + EXTRA_ENVELOPES {
+        specs.extend(envelope_specs(number));
+    }
+    for number in FIRST_LFOS + 1..=LFO_COUNT {
+        specs.extend(lfo_specs(number));
+    }
+    specs.extend((FIRST_MACROS + 1..=MACRO_COUNT).map(macro_spec));
+    for number in 1..=1 + EXTRA_ENVELOPES {
+        specs.extend(more_envelope_specs(number));
+    }
+    for number in 1..=LFO_COUNT {
+        specs.extend(more_lfo_specs(number));
+    }
     specs
 });
 
-const ENVELOPES: [&str; EXTRA_ENVELOPES] = ["Env 2", "Env 3"];
-const LFOS: [&str; LFO_COUNT] = ["LFO 1", "LFO 2", "LFO 3", "LFO 4"];
-const MACROS: [&str; MACRO_COUNT] = ["MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4"];
+/// Groups; the first envelope shapes the volume.
+const ENVELOPES: [&str; 1 + EXTRA_ENVELOPES] = ["Amp Envelope", "Env 2", "Env 3", "Env 4"];
+const LFOS: [&str; LFO_COUNT] = [
+    "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "LFO 7", "LFO 8", "LFO 9", "LFO 10",
+];
+const MACROS: [&str; MACRO_COUNT] = [
+    "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4", "MACRO 5", "MACRO 6", "MACRO 7", "MACRO 8",
+];
+
+/// "ATTACK" as "Attack".
+fn word(label: &str) -> String {
+    let (first, rest) = label.split_at(1);
+    format!("{first}{}", rest.to_lowercase())
+}
+
+/// Times: fine control over short ones.
+const fn seconds(max: f32) -> Curve {
+    Curve::Power { max, exponent: 3.0 }
+}
+
+const AMOUNT: Curve = Curve::Linear { min: 0.0, max: 1.0 };
+
+/// Attack, decay, sustain and release of an envelope, counted from 1 as its name.
+fn envelope_specs(number: usize) -> [ParamSpec; 4] {
+    let group = ENVELOPES[number - 1];
+    [
+        ("attack", "ATTACK", seconds(10.0), Format::Seconds, 0.003),
+        ("decay", "DECAY", seconds(10.0), Format::Seconds, 0.6),
+        ("sustain", "SUSTAIN", AMOUNT, Format::Percent, 0.0),
+        ("release", "RELEASE", seconds(10.0), Format::Seconds, 0.25),
+    ]
+    .map(|(key, label, curve, format, default)| {
+        spec(
+            format!("env_{number}_{key}"),
+            format!("{group} {}", word(label)),
+            label,
+            group,
+            curve,
+            format,
+            default,
+        )
+    })
+}
+
+/// What all envelopes got later.
+fn more_envelope_specs(number: usize) -> [ParamSpec; 3] {
+    let group = ENVELOPES[number - 1];
+    let (key_prefix, name_prefix) = match number {
+        1 => ("amp".to_owned(), "Amp"),
+        n => (format!("env_{n}"), group),
+    };
+    let bend = Curve::Linear {
+        min: -1.0,
+        max: 1.0,
+    };
+    [
+        ("delay", "DELAY", seconds(10.0), Format::Seconds),
+        ("hold", "HOLD", seconds(10.0), Format::Seconds),
+        ("curve", "CURVE", bend, Format::Percent),
+    ]
+    .map(|(key, label, curve, format)| {
+        spec(
+            format!("{key_prefix}_{key}"),
+            format!("{name_prefix} {}", word(label)),
+            label,
+            group,
+            curve,
+            format,
+            0.0,
+        )
+    })
+}
+
+/// Speed and start of an LFO.
+fn lfo_specs(number: usize) -> [ParamSpec; 4] {
+    let group = LFOS[number - 1];
+    let rate = Curve::Exponential {
+        min: 0.02,
+        max: 40.0,
+    };
+    let steps = |max| Curve::Steps { min: 0, max };
+    let (sync_rate, mode) = (steps(last(&SYNC_NAMES)), steps(last(&LFO_MODES)));
+    let (rates, modes) = (Format::Choice(&SYNC_NAMES), Format::Choice(&LFO_MODES));
+    [
+        ("rate", "Rate", "RATE", rate, Format::Hertz, 2.0),
+        ("sync", "Tempo Sync", "SYNC", steps(1), Format::Switch, 1.0),
+        ("sync_rate", "Synced Rate", "RATE", sync_rate, rates, 8.0),
+        ("mode", "Mode", "MODE", mode, modes, 1.0),
+    ]
+    .map(|(key, name, label, curve, format, default)| {
+        spec(
+            format!("lfo_{number}_{key}"),
+            format!("{group} {name}"),
+            label,
+            group,
+            curve,
+            format,
+            default,
+        )
+    })
+}
+
+/// What all LFOs got later.
+fn more_lfo_specs(number: usize) -> [ParamSpec; 4] {
+    let group = LFOS[number - 1];
+    let kind = Curve::Steps {
+        min: 0,
+        max: LAST_KEPT,
+    };
+    [
+        ("kind", "KIND", kind, Format::Choice(&LFO_KINDS)),
+        ("delay", "DELAY", seconds(10.0), Format::Seconds),
+        ("rise", "RISE", seconds(10.0), Format::Seconds),
+        ("smooth", "SMOOTH", AMOUNT, Format::Percent),
+    ]
+    .map(|(key, label, curve, format)| {
+        spec(
+            format!("lfo_{number}_{key}"),
+            format!("{group} {}", word(label)),
+            label,
+            group,
+            curve,
+            format,
+            0.0,
+        )
+    })
+}
+
+fn macro_spec(number: usize) -> ParamSpec {
+    spec(
+        format!("macro_{number}"),
+        format!("Macro {number}"),
+        MACROS[number - 1],
+        "Macros",
+        AMOUNT,
+        Format::Percent,
+        0.0,
+    )
+}
+
 const SUB: &str = "Sub";
 const NOISE: &str = "Noise";
 
@@ -748,7 +848,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_SAMPLES;
+    pub const COUNT: usize = AFTER_LFO_EXTRAS;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -877,25 +977,45 @@ impl ParamId {
     pub fn envelope(number: usize) -> [Self; 4] {
         let first = match number {
             0 => AFTER_SOURCES,
-            n => AFTER_FILTER + 4 * (n.min(EXTRA_ENVELOPES) - 1),
+            n if n <= FIRST_ENVELOPES => AFTER_FILTER + 4 * (n - 1),
+            n => AFTER_SAMPLES + 4 * (n.min(EXTRA_ENVELOPES) - 1 - FIRST_ENVELOPES),
         };
         [0, 1, 2, 3].map(|i| Self(first + i))
     }
 
+    /// Delay, hold and curve of the attack of an envelope.
+    pub fn envelope_extras(number: usize) -> [Self; 3] {
+        let first = AFTER_MORE_MACROS + 3 * number.min(EXTRA_ENVELOPES);
+        [0, 1, 2].map(|i| Self(first + i))
+    }
+
     /// The parameters of an LFO.
     pub fn lfo(number: usize) -> LfoParams {
-        let first = AFTER_ENVELOPES + 4 * number.min(LFO_COUNT - 1);
+        let number = number.min(LFO_COUNT - 1);
+        let first = match number.checked_sub(FIRST_LFOS) {
+            None => AFTER_ENVELOPES + 4 * number,
+            Some(later) => AFTER_MORE_ENVELOPES + 4 * later,
+        };
+        let more = AFTER_ENVELOPE_EXTRAS + 4 * number;
         LfoParams {
             rate: Self(first),
             sync: Self(first + 1),
             sync_rate: Self(first + 2),
             mode: Self(first + 3),
+            kind: Self(more),
+            delay: Self(more + 1),
+            rise: Self(more + 2),
+            smooth: Self(more + 3),
         }
     }
 
     /// A macro knob.
     pub fn macro_knob(number: usize) -> Self {
-        Self(AFTER_LFOS + number.min(MACRO_COUNT - 1))
+        let number = number.min(MACRO_COUNT - 1);
+        Self(match number.checked_sub(FIRST_MACROS) {
+            None => AFTER_LFOS + number,
+            Some(later) => AFTER_MORE_LFOS + later,
+        })
     }
 
     /// The parameters of an effect, by its place in [`EFFECT_NAMES`](soundify_dsp::EFFECT_NAMES).
@@ -1081,6 +1201,14 @@ pub struct LfoParams {
     pub sync_rate: ParamId,
     /// How it starts.
     pub mode: ParamId,
+    /// Drawn shape, random or chaos.
+    pub kind: ParamId,
+    /// Time until it begins to move things.
+    pub delay: ParamId,
+    /// Time until it moves them as far as assigned.
+    pub rise: ParamId,
+    /// Rounds corners and jumps.
+    pub smooth: ParamId,
 }
 
 /// Translates knob positions into the settings of the arpeggiator. Real-time safe.
@@ -1106,13 +1234,7 @@ pub(crate) fn arpeggiator(position: impl Fn(ParamId) -> f32) -> ArpSettings {
 pub(crate) fn set_sources(modulation: &mut Modulation, position: impl Fn(ParamId) -> f32) {
     let value = |id: ParamId| value_of(id, position(id));
     for (i, envelope) in modulation.envelopes.iter_mut().enumerate() {
-        let [attack, decay, sustain, release] = ParamId::envelope(i + 1).map(value);
-        *envelope = EnvelopeSettings {
-            attack,
-            decay,
-            sustain,
-            release,
-        };
+        *envelope = envelope_settings(i + 1, value);
     }
     for (i, lfo) in modulation.lfos.iter_mut().enumerate() {
         let p = ParamId::lfo(i);
@@ -1127,9 +1249,28 @@ pub(crate) fn set_sources(modulation: &mut Modulation, position: impl Fn(ParamId
             1 => LfoMode::Trigger,
             _ => LfoMode::Envelope,
         };
+        lfo.kind = LfoKind::from_index(value(p.kind) as usize);
+        lfo.delay = value(p.delay);
+        lfo.rise = value(p.rise);
+        lfo.smooth = value(p.smooth);
     }
     for (i, position) in modulation.macros.iter_mut().enumerate() {
         *position = value(ParamId::macro_knob(i));
+    }
+}
+
+/// The settings of an envelope. `value` returns real values.
+pub fn envelope_settings(number: usize, value: impl Fn(ParamId) -> f32) -> EnvelopeSettings {
+    let [attack, decay, sustain, release] = ParamId::envelope(number).map(&value);
+    let [delay, hold, curve] = ParamId::envelope_extras(number).map(&value);
+    EnvelopeSettings {
+        delay,
+        attack,
+        curve,
+        hold,
+        decay,
+        sustain,
+        release,
     }
 }
 
@@ -1287,12 +1428,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             }
         }),
         filters_in_series: value(ParamId::FILTER_SERIES) >= 0.5,
-        amp_envelope: EnvelopeSettings {
-            attack: value(ParamId::AMP_ATTACK),
-            decay: value(ParamId::AMP_DECAY),
-            sustain: value(ParamId::AMP_SUSTAIN),
-            release: value(ParamId::AMP_RELEASE),
-        },
+        amp_envelope: envelope_settings(0, value),
         master_gain: value(ParamId::MASTER),
         bend_range: value(ParamId::BEND_RANGE),
     }
@@ -1376,6 +1512,19 @@ mod tests {
         assert_eq!(key(ParamId::lfo(0).rate), "lfo_1_rate");
         assert_eq!(key(ParamId::lfo(3).mode), "lfo_4_mode");
         assert_eq!(key(ParamId::macro_knob(3)), "macro_4");
+        assert_eq!(key(ParamId(AFTER_SAMPLES - 1)), "osc_c_scatter");
+        assert_eq!(key(ParamId::envelope(3)[0]), "env_4_attack");
+        assert_eq!(key(ParamId::macro_knob(4)), "macro_5");
+        assert_eq!(key(ParamId::macro_knob(7)), "macro_8");
+        assert_eq!(key(ParamId::envelope_extras(0)[0]), "amp_delay");
+        assert_eq!(key(ParamId::envelope_extras(3)[2]), "env_4_curve");
+        for i in 0..LFO_COUNT {
+            let (p, name) = (ParamId::lfo(i), format!("lfo_{}", i + 1));
+            assert_eq!(key(p.rate), format!("{name}_rate"));
+            assert_eq!(key(p.mode), format!("{name}_mode"));
+            assert_eq!(key(p.kind), format!("{name}_kind"));
+            assert_eq!(key(p.smooth), format!("{name}_smooth"));
+        }
         assert_eq!(key(ParamId::effect(0).next().unwrap()), "fx_hyper_enabled");
         assert_eq!(key(ParamId::effect(8).next().unwrap()), "fx_eq_enabled");
         for which in 0..EFFECTS {

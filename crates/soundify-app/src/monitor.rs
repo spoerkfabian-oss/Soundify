@@ -1,4 +1,4 @@
-//! Lets the profiler Timesaver watch the app, and the menu to switch that off.
+//! The settings menu, and the profiler Timesaver that it switches on and off.
 
 use std::path::Path;
 
@@ -20,8 +20,7 @@ pub struct Monitor {
 impl Monitor {
     /// Starts on the thread of the window, before the sound: threads can only join a recording
     /// that runs. If something fails, the app works as usual.
-    pub fn start() -> Self {
-        let settings = default_file().map_or_else(Settings::default, |f| Settings::load(&f));
+    pub fn start(settings: Settings) -> Self {
         let file = std::env::args().skip_while(|a| a != "--profile").nth(1);
         let file = file.filter(|f| f != "live");
         let mut monitor = Self {
@@ -57,11 +56,28 @@ impl Monitor {
         self.problem = Some(problem);
     }
 
+    /// Keeps the size of the window for the next start.
+    pub fn remember_window(&mut self, size: egui::Vec2) {
+        let size = size.round();
+        self.settings.window = Some((size.x as u32, size.y as u32));
+    }
+
+    /// The app ends.
+    pub fn close(&mut self) {
+        self.finish();
+        self.save();
+    }
+
     /// Writes the rest.
-    pub fn finish(&mut self) {
+    fn finish(&mut self) {
         if let Some(Err(problem)) = self.recording.take().map(Recording::finish) {
             self.report(problem);
         }
+    }
+
+    /// Whether the system draws the title bar.
+    pub fn system_frame(&self) -> bool {
+        self.settings.system_frame
     }
 
     /// Draws the menu. True if the sound has to be opened again, so that its thread can join.
@@ -71,6 +87,24 @@ impl Monitor {
             if let Some(problem) = &self.problem {
                 ui.set_max_width(300.0);
                 ui.colored_label(theme::WARNING, problem);
+            }
+            let mut system = self.settings.system_frame;
+            if ui
+                .checkbox(&mut system, "Title bar of the system")
+                .on_hover_text("If moving or resizing the window does not work here")
+                .changed()
+            {
+                self.settings.system_frame = system;
+                let ctx = ui.ctx();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(system));
+                // Windows keeps the outer size, so that the title bar would hide a part of the
+                // content.
+                if !ui.input(|i| i.viewport().maximized.unwrap_or(false)) {
+                    let size = ctx.screen_rect().size();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                }
+                self.problem = None;
+                self.save();
             }
             if self.to_file {
                 ui.label("Recording into a file until the app is closed");
@@ -106,6 +140,10 @@ impl Monitor {
             self.join(Recording::live());
         }
         self.settings.timesaver = on;
+        self.save();
+    }
+
+    fn save(&mut self) {
         let saved = default_file().map(|f| self.settings.save(&f));
         if let Some(Err(problem)) = saved {
             self.report(format!("The settings could not be saved: {problem}"));

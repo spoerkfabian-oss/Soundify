@@ -14,6 +14,7 @@ mod filter;
 mod filter_kinds;
 mod fm;
 mod halfband;
+mod lfo;
 mod modulation;
 mod more_tables;
 mod noise;
@@ -41,9 +42,9 @@ pub use envelope::EnvelopeSettings;
 pub use factory::{factory_library, FACTORY_NAMES};
 pub use filter::{filter_gain, FILTER_TYPES};
 pub use modulation::{
-    LfoMode, LfoPoint, LfoRate, LfoSettings, LfoShape, ModSource, Modulation, ModulationState,
-    Part, Route, Transport, EXTRA_ENVELOPES, LFO_COUNT, LFO_SHAPES, MACRO_COUNT, MAX_LFO_POINTS,
-    MAX_ROUTES,
+    LfoKind, LfoMode, LfoPoint, LfoRate, LfoSettings, LfoShape, ModSource, Modulation,
+    ModulationState, Part, Route, Transport, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS, LFO_SHAPES,
+    MACRO_COUNT, MAX_LFO_POINTS, MAX_ROUTES,
 };
 pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;

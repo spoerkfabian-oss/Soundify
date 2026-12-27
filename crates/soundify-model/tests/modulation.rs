@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use soundify_dsp::{LfoShape, ModSource, Transport, MAX_ROUTES};
+use soundify_dsp::{LfoPoint, LfoShape, ModSource, Transport, MAX_ROUTES};
 use soundify_model::{Assignment, Instrument, OscParam, Oscillator, ParamId, SharedState};
 
 const RATE: f32 = 48_000.0;
@@ -254,4 +254,97 @@ fn an_effect_stays_modulated_until_it_has_faded_away() {
     assert!((macro_knob / velocity - 1.0).abs() < 0.05, "{macro_knob}");
     // The volume envelope is over, and so is what it moves.
     assert!(tail(ModSource::Envelope(0)) < 1.0e-4);
+}
+
+#[test]
+fn random_lfos_move_every_note_in_its_own_way() {
+    for kind in 1..4 {
+        let mut s = Setup::new(&[assign(ModSource::Lfo(9), LEVEL, 1.0)]);
+        let kind_id = ParamId::lfo(9).kind;
+        s.turn(kind_id, kind_id.spec().curve.position(kind as f32));
+        s.turn(LEVEL, 0.0);
+        let ways: Vec<Vec<f32>> = (0..2)
+            .map(|_| {
+                s.instrument.note_on(69, 1.0);
+                let look = |s: &mut Setup| {
+                    s.play(20);
+                    s.shared.lfo_value(9).unwrap()
+                };
+                let way = (0..60).map(|_| look(&mut s)).collect();
+                s.instrument.release_all();
+                s.play(300);
+                way
+            })
+            .collect();
+        let most = |way: &[f32]| way.iter().fold(0.0_f32, |p, v| p.max(*v));
+        let least = |way: &[f32]| way.iter().fold(1.0_f32, |p, v| p.min(*v));
+        for way in &ways {
+            assert!(most(way) - least(way) > 0.4, "{kind}: {way:?}");
+        }
+        assert_ne!(ways[0], ways[1], "{kind}");
+    }
+}
+
+#[test]
+fn an_lfo_waits_and_rises() {
+    let mut s = Setup::new(&[assign(ModSource::Lfo(4), LEVEL, 0.5)]);
+    s.shared.matrix().set_shape(
+        4,
+        LfoShape::new(
+            &[LfoPoint {
+                y: 1.0,
+                ..LfoPoint::default()
+            }; 2],
+        ),
+    );
+    let p = ParamId::lfo(4);
+    s.turn(LEVEL, 0.2);
+    for id in [p.delay, p.rise] {
+        s.turn(id, id.spec().curve.position(0.5));
+    }
+    s.instrument.note_on(69, 1.0);
+    let mut at = |blocks: usize| {
+        s.play(blocks);
+        s.shared.modulated_position(LEVEL).unwrap()
+    };
+    // Blocks of 5 ms: before the end of the delay, half way up, and there.
+    assert_eq!(at(90), 0.2);
+    assert!((at(60) - 0.45).abs() < 0.01);
+    assert!((at(60) - 0.7).abs() < 1.0e-3);
+}
+
+#[test]
+fn smoothing_rounds_the_jumps_of_an_lfo() {
+    let steepest = |smooth: f32| {
+        let mut s = Setup::new(&[assign(ModSource::Lfo(0), LEVEL, 1.0)]);
+        s.shared.matrix().set_shape(0, LfoShape::ready_made(4));
+        s.turn(ParamId::lfo(0).smooth, smooth);
+        s.instrument.note_on(69, 1.0);
+        let mut values = Vec::new();
+        for _ in 0..200 {
+            s.play(1);
+            values.push(s.shared.lfo_value(0).unwrap());
+        }
+        values
+            .windows(2)
+            .fold(0.0_f32, |p, w| p.max((w[1] - w[0]).abs()))
+    };
+    assert_eq!(steepest(0.0), 1.0);
+    assert!(steepest(0.4) < 0.1);
+}
+
+#[test]
+fn the_fourth_envelope_and_the_last_macro_move_knobs() {
+    for (source, knob) in [
+        (ModSource::Envelope(3), ParamId::envelope(3)[2]),
+        (ModSource::Macro(7), ParamId::macro_knob(7)),
+    ] {
+        let mut s = Setup::new(&[assign(source, LEVEL, 0.5)]);
+        s.turn(LEVEL, 0.1);
+        s.turn(knob, 0.5);
+        s.instrument.note_on(69, 1.0);
+        s.play(400);
+        let position = s.shared.modulated_position(LEVEL).unwrap();
+        assert!((position - 0.35).abs() < 0.01, "{source:?}: {position}");
+    }
 }

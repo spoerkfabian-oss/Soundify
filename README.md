@@ -2,7 +2,7 @@
 
 A wavetable synthesizer for Windows 10/11 and Linux: a desktop app that updates itself, and a VST3/CLAP plugin.
 
-Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import WAV files, draw, set harmonics), recordings played over the keys, in loops or as grains, two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, three envelopes, four LFOs with shapes you draw, four macros, an arpeggiator, on-screen piano, nine effects in any order (Hyper/Dimension, distortion, flanger, phaser, chorus, delay, compressor with multiband, reverb, EQ). Coming: presets — see [ROADMAP.md](ROADMAP.md).
+Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import sound files, draw, set harmonics), recordings (WAV, MP3, FLAC, OGG, AIFF) played over the keys, in loops or as grains, two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, four envelopes, ten LFOs with shapes you draw, random values or chaos, eight macros, a live view of waveform and frequencies, an arpeggiator, on-screen piano, nine effects in any order (Hyper/Dimension, distortion, flanger, phaser, chorus, delay, compressor with multiband, reverb, EQ). Coming: presets — see [ROADMAP.md](ROADMAP.md).
 
 ## Install on Windows
 
@@ -29,12 +29,16 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 ## Use
 
 - **▶ Self-test** plays a phrase with the current sound.
-- MIDI keyboards (app): connect one and play. The **MIDI** button in the header shows their names and switches them off, which other programs on Windows may need.
+- The app's window: drag its top row to move it, double-click there for full size, drag an edge or corner to resize; everything in it grows with it. If that does not work on your system, click **⚙** and **Title bar of the system**.
+- The plugin's window: choose its size with **🔍** beside the self-test, then close and open it.
+- Live view: the waveform and the frequencies of what is playing stand beside the name. Click them for a large window; there the mouse shows frequency, key and loudness.
+- MIDI keyboards (app): connect one and play. The **MIDI** button in the top row shows their names and switches them off, which other programs on Windows may need.
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
 - Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Right-click the knob to change or remove it; the page **MATRIX** lists everything.
-- LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
+- LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. The menu beside **SYNC** has ready-made shapes, random values and chaos. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
+- **DELAY** and **RISE** let an LFO begin later and slowly, **SMOOTH** rounds its jumps. Envelopes have **DELAY**, **HOLD** and **CURVE** (how the attack rises).
 - Click a waveform to switch between 2D and 3D.
 - **ARP** plays held keys one after the other: switch it on, hold a chord, paint the bars (loudness of every step, at the bottom a rest); the numbers below are semitones. **HOLD** goes on after you let go.
 - **MIX** shows loudness, place and filters of all sources. In the filter section, **1** and **2** choose the filter; **1 ➡ 2** puts them in series.

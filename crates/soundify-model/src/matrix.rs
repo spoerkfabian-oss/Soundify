@@ -79,10 +79,19 @@ pub fn source_name(source: ModSource) -> String {
 }
 
 /// What the audio thread gets: the active assignments, those with the same target together.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Assigned {
     pub active: [Option<Assignment>; MAX_ROUTES],
     pub shapes: [LfoShape; LFO_COUNT],
+}
+
+impl Default for Assigned {
+    fn default() -> Self {
+        Self {
+            active: [None; MAX_ROUTES],
+            shapes: Default::default(),
+        }
+    }
 }
 
 impl Assigned {
@@ -350,8 +359,9 @@ mod tests {
     #[test]
     fn names_in_saved_sounds_stay() {
         let keys: Vec<_> = ModSource::all().map(source_key).collect();
-        let all = "env_1 env_2 env_3 lfo_1 lfo_2 lfo_3 lfo_4 velocity note mod_wheel \
-                   macro_1 macro_2 macro_3 macro_4";
+        let all = "env_1 env_2 env_3 env_4 lfo_1 lfo_2 lfo_3 lfo_4 lfo_5 lfo_6 lfo_7 lfo_8 \
+                   lfo_9 lfo_10 velocity note mod_wheel macro_1 macro_2 macro_3 macro_4 macro_5 \
+                   macro_6 macro_7 macro_8";
         assert_eq!(keys.join(" "), all);
     }
 
@@ -388,7 +398,7 @@ mod tests {
         let targets = ParamId::all().filter(|t| t.part().is_some());
         let results: Vec<_> = targets.map(|t| m.assign(ModSource::Velocity, t)).collect();
         assert!(results.contains(&true));
-        m.edit(|all| *all = vec![Assignment::new(ModSource::Note, CUTOFF); 40]);
+        m.edit(|all| *all = vec![Assignment::new(ModSource::Note, CUTOFF); 80]);
         assert_eq!(m.assignments().len(), MAX_ROUTES);
         assert!(!m.assign(ModSource::Velocity, CUTOFF));
     }

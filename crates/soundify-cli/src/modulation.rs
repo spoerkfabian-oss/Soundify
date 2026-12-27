@@ -12,7 +12,7 @@ use crate::session::Sound;
 pub const ASSIGNMENTS: &str = "The whole list, replacing the one there; [] removes all. Each \
     {\"source\": \"lfo_1\", \"target\": key of a parameter, \"depth\": -1 to 1 as a part of the knob's \
     whole way (0.25), \"bipolar\": move to both sides (default: LFOs and note), \"on\": true}. Sources: env_1 \
-    (the volume envelope) to env_3, lfo_1 to lfo_4, velocity, note, mod_wheel, macro_1 to macro_4";
+    (the volume envelope) to env_4, lfo_1 to lfo_10, velocity, note, mod_wheel, macro_1 to macro_8";
 /// Help for the argument `lfo_shapes`.
 pub const SHAPES: &str =
     "Drawn shapes for some LFOs: {\"lfo_1\": [[time, value, bend], ...]} with 2 \

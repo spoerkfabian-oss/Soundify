@@ -4,7 +4,8 @@ use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
 use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
-use soundify_dsp::{Transport, LFO_COUNT};
+use crate::scope::Scope;
+use soundify_dsp::{ModulationState, Transport, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// A set of MIDI notes: bit `n` stands for note `n`.
@@ -65,6 +66,7 @@ pub struct SharedState {
     modulated: Modulated,
     /// The step of the arpeggiator that sounds, counted from 1; 0 for none.
     arp_step: AtomicU32,
+    scope: Scope,
 }
 
 /// Where the modulation of the newest note stands, as `f32` bits. NaN if there is none.
@@ -72,6 +74,7 @@ pub struct SharedState {
 struct Modulated {
     positions: [AtomicU32; ParamId::COUNT],
     lfo_phases: [AtomicU32; LFO_COUNT],
+    lfo_values: [AtomicU32; LFO_COUNT],
 }
 
 impl Default for Modulated {
@@ -79,6 +82,7 @@ impl Default for Modulated {
         Self {
             positions: [const { AtomicU32::new(f32::NAN.to_bits()) }; ParamId::COUNT],
             lfo_phases: [const { AtomicU32::new(f32::NAN.to_bits()) }; LFO_COUNT],
+            lfo_values: [const { AtomicU32::new(f32::NAN.to_bits()) }; LFO_COUNT],
         }
     }
 }
@@ -92,6 +96,11 @@ impl SharedState {
     /// The recordings of the oscillators.
     pub fn own_samples(&self) -> &OwnSamples {
         &self.own_samples
+    }
+
+    /// What just played, for displays.
+    pub fn scope(&self) -> &Scope {
+        &self.scope
     }
 
     /// The modulation matrix. Not for the audio thread.
@@ -124,6 +133,12 @@ impl SharedState {
         Some(f32::from_bits(bits)).filter(|p| p.is_finite())
     }
 
+    /// Interface: what an LFO gives in the newest note, 0 to 1, if one sounds.
+    pub fn lfo_value(&self, lfo: usize) -> Option<f32> {
+        let bits = self.modulated.lfo_values.get(lfo)?.load(Ordering::Relaxed);
+        Some(f32::from_bits(bits)).filter(|v| v.is_finite())
+    }
+
     /// Audio thread: reports where modulation holds a knob.
     pub(crate) fn report_position(&self, id: ParamId, position: Option<f32>) {
         let bits = position.unwrap_or(f32::NAN).to_bits();
@@ -142,10 +157,15 @@ impl SharedState {
     }
 
     /// Audio thread: reports where the LFOs stand.
-    pub(crate) fn report_lfos(&self, phases: Option<[f32; LFO_COUNT]>) {
-        let phases = phases.unwrap_or([f32::NAN; LFO_COUNT]);
-        for (to, phase) in self.modulated.lfo_phases.iter().zip(phases) {
-            to.store(phase.to_bits(), Ordering::Relaxed);
+    pub(crate) fn report_lfos(&self, state: Option<&ModulationState>) {
+        let none = [f32::NAN; LFO_COUNT];
+        for (all, new) in [
+            (&self.modulated.lfo_phases, state.map(|s| s.lfo_phases)),
+            (&self.modulated.lfo_values, state.map(|s| s.lfo_values)),
+        ] {
+            for (to, value) in all.iter().zip(new.unwrap_or(none)) {
+                to.store(value.to_bits(), Ordering::Relaxed);
+            }
         }
     }
 

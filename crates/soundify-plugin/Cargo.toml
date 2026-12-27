@@ -15,6 +15,7 @@ crate-type = ["cdylib", "lib"]
 nih_plug.workspace = true
 nih_plug_egui.workspace = true
 soundify-dsp.workspace = true
+soundify-files.workspace = true
 soundify-model.workspace = true
 soundify-ui.workspace = true
 

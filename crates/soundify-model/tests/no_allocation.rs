@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
-use soundify_dsp::{ModSource, Transport, EFFECTS};
+use soundify_dsp::{ModSource, Transport, EFFECTS, LFO_COUNT, MAX_ROUTES};
 use soundify_model::{Instrument, MidiMessage, MidiSource, ParamId, SharedState};
 
 /// Ends the program at an allocation inside `assert_no_alloc`.
@@ -20,6 +20,7 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
         |id: ParamId| (0..EFFECTS).any(|e| ParamId::effect(e).next() == Some(id));
     let switches: Vec<ParamId> = ParamId::all().filter(|id| is_effect_switch(*id)).collect();
     let targets: Vec<ParamId> = ParamId::all().filter(|t| t.part().is_some()).collect();
+    let kinds: Vec<ParamId> = (0..LFO_COUNT).map(|l| ParamId::lfo(l).kind).collect();
     let mut loudest = 0.0_f32;
     for i in 0..1_000_u32 {
         let byte = (i * 37 % 128) as u8;
@@ -39,8 +40,8 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
         if i % 20 == 0 {
             shared.matrix().edit(Vec::clear);
             let sources = ModSource::all().cycle().skip(i as usize / 20);
-            // Reaches every knob after a while; the matrix takes the first 32.
-            let targets = targets.iter().cycle().skip(i as usize).take(32);
+            // Reaches every knob after a while; the matrix takes no more.
+            let targets = targets.iter().cycle().skip(i as usize).take(MAX_ROUTES);
             for (target, source) in targets.zip(sources) {
                 shared.matrix().assign(source, *target);
             }
@@ -50,6 +51,7 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
                 |id| match id {
                     _ if i % 9 == 0 => value,
                     _ if i % 100 > 10 && switches.contains(&id) => 1.0,
+                    _ if kinds.contains(&id) => id.spec().curve.position((i / 50 % 4) as f32),
                     _ => id.spec().default,
                 },
                 transport,

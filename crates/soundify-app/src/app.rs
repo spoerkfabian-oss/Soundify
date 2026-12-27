@@ -6,12 +6,32 @@ use eframe::egui;
 use soundify_dsp::factory_library;
 use soundify_model::{ParamStore, SharedState};
 use soundify_remote::{Control, Server};
-use soundify_ui::{theme, Editor};
+use soundify_services::settings::Settings;
+use soundify_ui::{theme, Editor, EDITOR_SIZE};
 
 use crate::midi_button::MidiButton;
 use crate::monitor::Monitor;
 use crate::sound::Sound;
 use crate::update_window::{build_name, Updater};
+use crate::window_bar::{self, rest_of_row};
+
+/// The top row with the app's own settings and the window buttons.
+const ROW_HEIGHT: f32 = 28.0;
+/// Size of the window without the system's title bar.
+pub const WINDOW_SIZE: egui::Vec2 = egui::vec2(EDITOR_SIZE.x, EDITOR_SIZE.y + ROW_HEIGHT);
+
+/// The smallest window. Everything in it is then half as large.
+pub const MIN_SIZE: egui::Vec2 = egui::vec2(0.5 * WINDOW_SIZE.x, 0.5 * WINDOW_SIZE.y);
+
+/// How large everything has to be drawn to fill a window of a size.
+fn zoom_for(window: egui::Vec2) -> f32 {
+    let zoom = (window / WINDOW_SIZE).min_elem();
+    if zoom.is_finite() {
+        zoom.clamp(0.5, 4.0)
+    } else {
+        1.0
+    }
+}
 
 /// Everything the window needs.
 pub struct App {
@@ -28,9 +48,11 @@ pub struct App {
 
 impl App {
     /// Starts the sound and looks for updates.
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(ctx: &egui::Context, settings: Settings) -> Self {
         theme::apply(ctx);
-        let monitor = Monitor::start();
+        // The window's size decides.
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        let monitor = Monitor::start(settings);
         let params = Arc::new(ParamStore::default());
         let shared = Arc::new(SharedState::default());
         let mut updater = Updater::default();
@@ -45,6 +67,25 @@ impl App {
             shared,
             editor: Editor::new(true, factory_library()),
             updater,
+        }
+    }
+}
+
+impl App {
+    /// Makes everything as large as the window allows, and remembers the window's size.
+    fn fit(&mut self, ctx: &egui::Context) {
+        // In points of the system, whatever the zoom is.
+        let size = ctx.screen_rect().size() * ctx.zoom_factor();
+        let zoom = zoom_for(size);
+        if (zoom - ctx.zoom_factor()).abs() > 1.0e-3 {
+            ctx.set_zoom_factor(zoom);
+        }
+        let unusual = ctx.input(|i| {
+            let window = i.viewport();
+            [window.maximized, window.minimized, window.fullscreen].contains(&Some(true))
+        });
+        if !unusual && size.min_elem() > 100.0 {
+            self.monitor.remember_window(size);
         }
     }
 }
@@ -64,6 +105,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         soundify_profiling::zone!("Window");
         self.sound.keep_running();
+        self.fit(ctx);
         if let Some(remote) = &self.remote {
             // Every few seconds is enough; the window draws about 60 times in one.
             if ctx.cumulative_pass_nr().is_multiple_of(200) {
@@ -76,21 +118,14 @@ impl eframe::App for App {
         let monitor = &mut self.monitor;
         let mut reopen = false;
         let shared = &self.shared;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let extra = |ui: &mut egui::Ui| {
-                if ui
-                    .button("Check for updates")
-                    .on_hover_text(build_name())
-                    .clicked()
-                {
-                    updater.check_now(ctx);
-                }
-                match &status {
-                    Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
-                    Err(problem) => ui
-                        .colored_label(theme::WARNING, "No sound")
-                        .on_hover_text(problem),
-                };
+        let row = egui::TopBottomPanel::top("window row")
+            .exact_height(ROW_HEIGHT)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(theme::PANEL));
+        row.show(ctx, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.add_space(8.0);
+                reopen = monitor.show(ui);
                 midi.show(ui);
                 let mut tempo = shared.tempo();
                 let field = egui::DragValue::new(&mut tempo)
@@ -105,10 +140,30 @@ impl eframe::App for App {
                 {
                     shared.set_tempo(tempo);
                 }
-                reopen = monitor.show(ui);
-            };
+                if ui
+                    .button("Check for updates")
+                    .on_hover_text(build_name())
+                    .clicked()
+                {
+                    updater.check_now(ctx);
+                }
+                match &status {
+                    Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
+                    Err(problem) => ui
+                        .colored_label(theme::WARNING, "No sound")
+                        .on_hover_text(problem),
+                };
+                if !monitor.system_frame() {
+                    rest_of_row(ui, "Soundify");
+                }
+            });
+        });
+        egui::CentralPanel::default().show(ctx, |ui| {
             soundify_profiling::zone!("Editor");
-            self.editor.show(ui, &*self.params, &self.shared, extra);
+            self.editor.show(ui, &*self.params, &self.shared);
+            if !monitor.system_frame() {
+                window_bar::frame(ui);
+            }
         });
         if reopen {
             self.sound.reopen();
@@ -120,6 +175,23 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.monitor.finish();
+        self.monitor.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_grows_with_the_window_and_always_fits() {
+        assert_eq!(zoom_for(WINDOW_SIZE), 1.0);
+        assert_eq!(zoom_for(MIN_SIZE), 0.5);
+        assert_eq!(zoom_for(2.0 * WINDOW_SIZE), 2.0);
+        // Wide or high: the smaller side decides.
+        assert_eq!(zoom_for(WINDOW_SIZE * egui::vec2(3.0, 1.5)), 1.5);
+        assert_eq!(zoom_for(WINDOW_SIZE * egui::vec2(1.25, 3.0)), 1.25);
+        assert_eq!(zoom_for(egui::Vec2::ZERO), 0.5);
+        assert_eq!(zoom_for(egui::Vec2::splat(f32::NAN)), 1.0);
     }
 }

@@ -40,6 +40,7 @@ impl Instrument {
     /// program also builds the wavetables.
     pub fn new(sample_rate: f32, shared: Arc<SharedState>) -> Self {
         let patch = patch(|id| id.spec().default);
+        shared.scope().set_rate(sample_rate);
         Self {
             engine: Engine::new(factory_library(), sample_rate, patch),
             own_tables: shared.own_tables().connect(),
@@ -154,9 +155,10 @@ impl Instrument {
     /// Renders samples, overwriting both buffers.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.engine.process(left, right);
+        self.shared.scope().write(left, right);
         self.shared.report_arp_step(self.engine.arpeggiator_step());
         let state = self.engine.modulation_state();
-        self.shared.report_lfos(state.map(|s| s.lfo_phases));
+        self.shared.report_lfos(state);
         let assigned = self.matrix.output_buffer();
         for (i, assignment) in assigned.active.iter().enumerate() {
             if let Some(a) = assignment {

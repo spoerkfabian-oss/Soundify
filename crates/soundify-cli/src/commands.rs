@@ -164,11 +164,11 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "load_wavetable",
-        description: "Loads a WAV file as own wavetable of an oscillator. It replaces the one there.",
+        description: "Loads a sound file (WAV, AIFF, FLAC, MP3, OGG) as own wavetable of an oscillator. It replaces the one there.",
         read_only: false,
         arguments: &[
             OSCILLATOR,
-            needed("path", "string", "WAV file with one or more cycles"),
+            needed("path", "string", "sound file with one or more cycles"),
             optional("cycle_length", "integer", "Samples per cycle; default: as noted in the file, or guessed"),
         ],
         action: load_wavetable,
@@ -803,7 +803,7 @@ mod tests {
         for (wrong, hint) in [
             (json!({}), "give"),
             (
-                json!({"assignments": [{"source": "lfo_9", "target": "master"}]}),
+                json!({"assignments": [{"source": "lfo_11", "target": "master"}]}),
                 "lfo_1",
             ),
             (

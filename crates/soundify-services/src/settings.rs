@@ -5,19 +5,29 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-/// Name of the entry in the file.
+/// Names of the entries in the file.
 const TIMESAVER: &str = "timesaver";
+const SYSTEM_FRAME: &str = "system_frame";
+const WINDOW: &str = "window_size";
 
 /// The settings. Anything missing or damaged in the file gets its default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     /// Let the profiler Timesaver watch the app while it is open.
     pub timesaver: bool,
+    /// The system draws the title bar and not the app.
+    pub system_frame: bool,
+    /// Width and height of the window when it was closed last, in points of the system.
+    pub window: Option<(u32, u32)>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { timesaver: true }
+        Self {
+            timesaver: true,
+            system_frame: false,
+            window: None,
+        }
     }
 }
 
@@ -27,8 +37,13 @@ impl Settings {
         let text = std::fs::read(file).unwrap_or_default();
         let value: Value = serde_json::from_slice(&text).unwrap_or_default();
         let default = Self::default();
+        let side = |i: usize| u32::try_from(value[WINDOW][i].as_u64()?).ok();
         Self {
             timesaver: value[TIMESAVER].as_bool().unwrap_or(default.timesaver),
+            system_frame: value[SYSTEM_FRAME]
+                .as_bool()
+                .unwrap_or(default.system_frame),
+            window: side(0).zip(side(1)),
         }
     }
 
@@ -37,25 +52,18 @@ impl Settings {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(
-            file,
-            format!("{:#}\n", json!({ TIMESAVER: self.timesaver })),
-        )
+        let entries = json!({
+            TIMESAVER: self.timesaver,
+            SYSTEM_FRAME: self.system_frame,
+            WINDOW: self.window,
+        });
+        std::fs::write(file, format!("{entries:#}\n"))
     }
 }
 
 /// Where the settings of this user are. None without a home folder.
 pub fn default_file() -> Option<PathBuf> {
-    let folder = |name| {
-        let path = std::env::var_os(name).map(PathBuf::from);
-        path.filter(|p| p.is_absolute())
-    };
-    let base = if cfg!(windows) {
-        folder("APPDATA")
-    } else {
-        folder("XDG_CONFIG_HOME").or_else(|| folder("HOME").map(|home| home.join(".config")))
-    };
-    base.map(|b| b.join("soundify").join("settings.json"))
+    Some(soundify_files::settings_folder()?.join("settings.json"))
 }
 
 #[cfg(test)]
@@ -66,11 +74,20 @@ mod tests {
     fn settings_survive_a_restart_and_a_damaged_file() {
         let folder = std::env::temp_dir().join(format!("soundify-settings-{}", std::process::id()));
         let file = folder.join("new").join("settings.json");
-        assert_eq!(Settings::load(&file), Settings { timesaver: true });
-        let off = Settings { timesaver: false };
+        assert_eq!(Settings::load(&file), Settings::default());
+        let off = Settings {
+            timesaver: false,
+            system_frame: true,
+            window: Some((1500, 900)),
+        };
         off.save(&file).unwrap();
         assert_eq!(Settings::load(&file), off);
-        for damaged in ["", "{", "[1]", r#"{"timesaver": 3}"#] {
+        for damaged in [
+            "",
+            "{",
+            "[1]",
+            r#"{"timesaver": 3, "window_size": [1, -2]}"#,
+        ] {
             std::fs::write(&file, damaged).unwrap();
             assert_eq!(Settings::load(&file), Settings::default());
         }

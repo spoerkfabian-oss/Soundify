@@ -26,22 +26,22 @@ impl<T: Send + 'static> Pending<T> {
     }
 }
 
-/// Lets the user choose a WAV file and reads it.
+/// Lets the user choose a sound file and reads it.
 pub fn choose_and_read() -> Pending<Result<WavSound, WavError>> {
     Pending::start(|| {
-        let path = dialog("Import a WAV file").pick_file()?;
+        let path = open_dialog("Import a wavetable").pick_file()?;
         Some(read(&path))
     })
 }
 
-/// Lets the user choose a WAV file and reads up to `seconds` of it. `prepare` runs behind the
+/// Lets the user choose a sound file and reads up to `seconds` of it. `prepare` runs behind the
 /// interface too.
 pub fn choose_recording<T: Send + 'static>(
     seconds: f32,
     prepare: impl FnOnce(WavRecording) -> T + Send + 'static,
 ) -> Pending<Result<T, WavError>> {
     Pending::start(move || {
-        let path = dialog("Choose a recording (WAV)").pick_file()?;
+        let path = open_dialog("Choose a recording").pick_file()?;
         Some(read_recording(&path, seconds).map(prepare))
     })
 }
@@ -53,7 +53,9 @@ pub fn choose_and_write(name: &str, samples: Vec<f32>) -> Pending<Result<(), Wav
     const RATE: u32 = 44_100;
     let name = format!("{}.wav", file_name(name));
     Pending::start(move || {
-        let mut path = dialog("Save as a WAV file")
+        let mut path = rfd::FileDialog::new()
+            .set_title("Save as a WAV file")
+            .add_filter("WAV files", &["wav"])
             .set_file_name(name)
             .save_file()?;
         if path.extension().is_none() {
@@ -63,10 +65,16 @@ pub fn choose_and_write(name: &str, samples: Vec<f32>) -> Pending<Result<(), Wav
     })
 }
 
-fn dialog(title: &str) -> rfd::FileDialog {
+/// Endings of the files that can be read; some systems tell capitals apart.
+const SOUND_FILES: [&str; 14] = [
+    "wav", "WAV", "aif", "AIF", "aiff", "AIFF", "aifc", "AIFC", "flac", "FLAC", "mp3", "MP3",
+    "ogg", "OGG",
+];
+
+fn open_dialog(title: &str) -> rfd::FileDialog {
     rfd::FileDialog::new()
         .set_title(title)
-        .add_filter("WAV files", &["wav", "WAV"])
+        .add_filter("Sound files", &SOUND_FILES)
 }
 
 /// `name` without characters that file systems refuse.

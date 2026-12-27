@@ -89,7 +89,7 @@ impl Voice {
         self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
         self.age = age;
         self.envelope.press();
-        self.modulation.press();
+        self.modulation.press(age as u32);
     }
 
     /// The key goes up while the pedal is down: the note stays until the pedal comes up.
