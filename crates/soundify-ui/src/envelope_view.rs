@@ -58,6 +58,7 @@ mod tests {
                     decay: time,
                     sustain,
                     release: time,
+                    ..Default::default()
                 };
                 for p in shape(&e, area) {
                     assert!(area.expand(0.01).contains(p), "{e:?}: {p:?}");

@@ -57,6 +57,7 @@ fn patch() -> Patch {
             decay: 0.1,
             sustain: 1.0,
             release: 0.05,
+            ..Default::default()
         },
         effects: EffectSettings::default(),
         master_gain: 1.0,

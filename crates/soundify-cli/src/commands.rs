@@ -803,7 +803,7 @@ mod tests {
         for (wrong, hint) in [
             (json!({}), "give"),
             (
-                json!({"assignments": [{"source": "lfo_9", "target": "master"}]}),
+                json!({"assignments": [{"source": "lfo_11", "target": "master"}]}),
                 "lfo_1",
             ),
             (

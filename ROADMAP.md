@@ -47,25 +47,31 @@ The owner wants its range of functions with a similar way of working, in a look 
 - [x] Arpeggiator: eight orders, octaves, gate, swing, hold, pattern of 16 steps with loudness and semitones
 - [x] 40 wavetables; filter types peak, ladder, comb, vowel, phaser; 12 more warps and a second warp for every oscillator
 - [x] Oscillators that play samples, and grains of them
-- [ ] More envelopes and LFOs
+
+Chosen by the owner on 2026-12-27, in this order. Every finished part is released as soon as it is checked and green on Windows and Linux (standing approval of the owner).
+1. [ ] Modulation: 10 LFOs with chaos modes, 4 envelopes, 8 macros
+2. [ ] See the sound: live waveform and frequencies; window of any size (what the owner misses most)
+3. [ ] Effects: convolution reverb with own rooms, frequency shifter, utility, more reverbs and distortions; two more effect chains (FX 1, FX 2), the same effect several times, splitters for bands and mid/side
+4. [ ] Clip sequencer: piano roll, 12 patterns, MIDI import, chance per note; a key starts a pattern in its pitch, or it runs by itself with start and stop
+5. [ ] Spectral oscillator: stretch and freeze; filter, shift and smear partials
+6. [ ] Instruments of many recordings: own SFZ files, a few small free ones built in, more to download (CC0 only; where they are stored is open)
 - [ ] **Accepted when**: every new source and mode has an aliasing and a click test, and 16 notes with the usual settings stay below 50 % of a core
 
 ## Phase 6 — Presets
-The owner lets another session build them: ask before starting.
+Built by this session now (owner, 2026-12-27), after phase 5b.
 - [ ] JSON presets (parameters by key, tables, modulation, curves) with a version number
 - [ ] Browser with categories, search, favourites; A/B compare, undo
 - [ ] The app remembers its last sound
-- [ ] A set of factory presets
+- [ ] About 150 factory presets for all kinds of music
 - [ ] **Accepted when**: a preset sounds the same in app and plugin and old versions still load
 
 ## Phase 7 — Polish
-- [ ] Window scaling, for high-resolution screens
 - [ ] Settings window with pages instead of the small ⚙ menu (wish of the owner, passed on by the Musiton session; details to be agreed):
   - Sound: output device, sample rate, buffer size, number of voices, quality of oversampling
   - MIDI: which keyboards, channel, velocity curve, vibrato of the mod wheel on or off
   - Look: scaling, 2D or 3D waves at the start, hints on or off, title bar of the system
   - Files: folder for recordings, updates at the start on or off, Timesaver
-- [ ] Learning book inside the app (same wish): chapters at the left, one page each at the right, with pictures of the real controls and "Try it" buttons that set a sound. Chapters: first sound, oscillators and wavetables, warps, recordings and grains, filters, envelopes and LFOs, modulation, effects, arpeggiator, use in a DAW, keys and mouse, when something does not work
+- [ ] Learning book inside the app (same wish), in German and English; the names of the controls stay English: chapters at the left, one page each at the right, with pictures of the real controls and "Try it" buttons that set a sound. Chapters: first sound, oscillators and wavetables, warps, recordings and grains, filters, envelopes and LFOs, modulation, effects, arpeggiator, use in a DAW, keys and mouse, when something does not work
 - [x] Package with self-update for Ubuntu, Zorin and Debian (.deb)
 - [ ] The same for Fedora (.rpm)
 - [ ] Performance: SIMD, skipping of silent parts

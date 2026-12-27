@@ -71,6 +71,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             decay: 0.1,
             sustain: 0.5,
             release: 0.1,
+            ..Default::default()
         },
         effects: EffectSettings::default(),
         master_gain: 1.0,

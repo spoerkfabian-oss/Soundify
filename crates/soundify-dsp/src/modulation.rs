@@ -3,17 +3,18 @@
 //! The engine does not know the knobs. A [`Route`] carries the number of its target, and
 //! [`Modulation::adjust`] writes a new knob position into the settings.
 
-use crate::envelope::{Envelope, EnvelopeRates, EnvelopeSettings};
+use crate::envelope::{bent, Envelope, EnvelopeRates, EnvelopeSettings};
+use crate::lfo::{random, LfoRun, FREE_SEED};
 use crate::patch::Patch;
 
 /// Most assignments at the same time.
-pub const MAX_ROUTES: usize = 32;
+pub const MAX_ROUTES: usize = 64;
 /// Number of envelopes besides the one for the volume.
-pub const EXTRA_ENVELOPES: usize = 2;
+pub const EXTRA_ENVELOPES: usize = 3;
 /// Number of LFOs.
-pub const LFO_COUNT: usize = 4;
+pub const LFO_COUNT: usize = 10;
 /// Number of macro knobs.
-pub const MACRO_COUNT: usize = 4;
+pub const MACRO_COUNT: usize = 8;
 /// Most points of an LFO shape.
 pub const MAX_LFO_POINTS: usize = 24;
 const SOURCES: usize = 1 + EXTRA_ENVELOPES + LFO_COUNT + 3 + MACRO_COUNT;
@@ -184,18 +185,6 @@ impl LfoShape {
     }
 }
 
-/// A way from 0 to 1 that starts slowly (bend above 0) or fast (below 0).
-fn bent(t: f32, bend: f32) -> f32 {
-    const STRONGEST: f32 = 8.0;
-    if bend == 0.0 {
-        t
-    } else if bend > 0.0 {
-        t.powf(STRONGEST.powf(bend))
-    } else {
-        1.0 - (1.0 - t).powf(STRONGEST.powf(-bend))
-    }
-}
-
 /// Names of the ready-made LFO shapes.
 pub const LFO_SHAPES: [&str; 5] = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square"];
 
@@ -240,6 +229,35 @@ impl Default for LfoShape {
     }
 }
 
+/// What an LFO gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LfoKind {
+    /// Its drawn shape.
+    #[default]
+    Shape,
+    /// A new random value every round.
+    Random,
+    /// Glides from one random value to the next.
+    SmoothRandom,
+    /// The Lorenz attractor: swings around two centres and never repeats.
+    Chaos,
+}
+
+/// Names of the kinds. The order is part of saved sounds: never change it.
+pub const LFO_KINDS: [&str; 4] = ["Shape", "Random", "Smooth Random", "Chaos"];
+
+impl LfoKind {
+    /// The kind by its place in [`LFO_KINDS`]; the first for unknown ones.
+    pub fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::Random,
+            2 => Self::SmoothRandom,
+            3 => Self::Chaos,
+            _ => Self::Shape,
+        }
+    }
+}
+
 /// Settings of one LFO.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LfoSettings {
@@ -247,8 +265,41 @@ pub struct LfoSettings {
     pub rate: LfoRate,
     /// How it starts.
     pub mode: LfoMode,
-    /// Its shape.
+    /// What it gives.
+    pub kind: LfoKind,
+    /// Its shape, for [`LfoKind::Shape`].
     pub shape: LfoShape,
+    /// Seconds after the key was pressed until it moves anything.
+    pub delay: f32,
+    /// Seconds from there until it moves as far as assigned.
+    pub rise: f32,
+    /// Rounds corners and jumps, 0 to 1.
+    pub smooth: f32,
+}
+
+impl LfoSettings {
+    /// How far it moves things, 0 to 1, some time after the key was pressed.
+    fn strength(&self, seconds: f32) -> f32 {
+        if seconds < self.delay {
+            0.0
+        } else if self.rise <= 0.0 {
+            1.0
+        } else {
+            ((seconds - self.delay) / self.rise).min(1.0)
+        }
+    }
+
+    /// Part of the way to a new value that is done after some time.
+    fn smoothing(&self, seconds: f32) -> f32 {
+        /// Seconds for most of the way at the strongest setting.
+        const SLOWEST: f32 = 0.5;
+        let time = SLOWEST * self.smooth * self.smooth;
+        if time <= 1.0e-5 {
+            1.0
+        } else {
+            1.0 - (-seconds / time).exp()
+        }
+    }
 }
 
 impl Default for LfoSettings {
@@ -256,7 +307,11 @@ impl Default for LfoSettings {
         Self {
             rate: LfoRate::Beats(1.0),
             mode: LfoMode::default(),
+            kind: LfoKind::default(),
             shape: LfoShape::default(),
+            delay: 0.0,
+            rise: 0.0,
+            smooth: 0.0,
         }
     }
 }
@@ -284,6 +339,7 @@ impl Default for Modulation {
             decay: 0.5,
             sustain: 0.0,
             release: 0.5,
+            ..EnvelopeSettings::default()
         };
         Self {
             envelopes: [envelope; EXTRA_ENVELOPES],
@@ -295,8 +351,54 @@ impl Default for Modulation {
     }
 }
 
-/// Values of all sources.
-type Values = [f32; SOURCES];
+/// Values of all sources, and how strongly they move things.
+struct Values {
+    values: [f32; SOURCES],
+    strengths: [f32; SOURCES],
+}
+
+impl Default for Values {
+    fn default() -> Self {
+        Self {
+            values: [0.0; SOURCES],
+            strengths: [1.0; SOURCES],
+        }
+    }
+}
+
+impl Values {
+    fn set(&mut self, source: ModSource, value: f32) {
+        self.values[source.index()] = value;
+    }
+
+    fn set_strength(&mut self, source: ModSource, strength: f32) {
+        self.strengths[source.index()] = strength;
+    }
+
+    /// How far a route moves its knob.
+    fn offset(&self, route: &Route) -> f32 {
+        let source = route.source.index();
+        let value = self.values[source];
+        let way = if route.bipolar {
+            2.0 * value - 1.0
+        } else {
+            value
+        };
+        route.depth * self.strengths[source] * way
+    }
+}
+
+/// A set of sources.
+#[derive(Clone, Copy)]
+struct Used(u32);
+
+impl Used {
+    fn contains(self, source: ModSource) -> bool {
+        self.0 & 1 << source.index() != 0
+    }
+}
+const _: () = assert!(SOURCES <= 32);
+
 /// Knob positions with modulation, one per route.
 pub type Positions = [f32; MAX_ROUTES];
 
@@ -315,8 +417,8 @@ impl Modulation {
         self.routes().any(|r| r.part == part)
     }
 
-    fn uses(&self, source: ModSource) -> bool {
-        self.routes().any(|r| r.source == source)
+    fn used(&self) -> Used {
+        Used(self.routes().fold(0, |u, r| u | 1 << r.source.index()))
     }
 
     /// Moves the knobs in `patch`. Returns where they stand.
@@ -329,13 +431,7 @@ impl Modulation {
             let end = start + group.len();
             let mut routes = group.iter().flatten();
             if let Some(first) = routes.clone().next() {
-                let offset: f32 = routes
-                    .by_ref()
-                    .map(|r| {
-                        let value = values.get(r.source.index()).copied().unwrap_or(0.0);
-                        r.depth * if r.bipolar { 2.0 * value - 1.0 } else { value }
-                    })
-                    .sum();
+                let offset: f32 = routes.by_ref().map(|r| values.offset(r)).sum();
                 let position = (first.position + offset).clamp(0.0, 1.0);
                 (self.adjust)(patch, first.target, position);
                 if let Some(places) = positions.get_mut(start..end) {
@@ -378,8 +474,12 @@ pub struct BlockTime {
 }
 
 impl BlockTime {
+    fn seconds(&self) -> f32 {
+        self.len as f32 / self.sample_rate
+    }
+
     fn rounds(&self, rate: LfoRate) -> f32 {
-        let seconds = self.len as f32 / self.sample_rate;
+        let seconds = self.seconds();
         match rate {
             LfoRate::Hertz(hz) => hz * seconds,
             LfoRate::Beats(beats) => seconds * self.tempo / 60.0 / beats.max(1.0e-3),
@@ -389,24 +489,22 @@ impl BlockTime {
 
 /// The LFOs that run the same for all notes.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct FreeLfos {
-    phases: [f32; LFO_COUNT],
-}
+pub struct FreeLfos([LfoRun; LFO_COUNT]);
 
 impl FreeLfos {
     /// Puts the LFOs that follow the tempo where they belong in the song.
     pub fn follow_song(&mut self, modulation: &Modulation, beat: f64) {
-        for (phase, lfo) in self.phases.iter_mut().zip(&modulation.lfos) {
+        for (run, lfo) in self.0.iter_mut().zip(&modulation.lfos) {
             if let (LfoRate::Beats(beats), true) = (lfo.rate, beat.is_finite()) {
-                *phase = (beat / f64::from(beats.max(1.0e-3))).rem_euclid(1.0) as f32;
+                run.go_to(beat / f64::from(beats.max(1.0e-3)));
             }
         }
     }
 
     /// Call once per block.
     pub fn advance(&mut self, modulation: &Modulation, time: &BlockTime) {
-        for (phase, lfo) in self.phases.iter_mut().zip(&modulation.lfos) {
-            *phase = (*phase + time.rounds(lfo.rate)).fract();
+        for (run, lfo) in self.0.iter_mut().zip(&modulation.lfos) {
+            run.advance(lfo, time.rounds(lfo.rate), false);
         }
     }
 }
@@ -431,20 +529,30 @@ pub struct ModulationState {
     pub positions: Positions,
     /// Times in the LFO shapes, 0 to 1.
     pub lfo_phases: [f32; LFO_COUNT],
+    /// What the LFOs give, 0 to 1; 0 for those that move nothing.
+    pub lfo_values: [f32; LFO_COUNT],
 }
 
 /// The envelopes and LFOs of one note.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoteModulation {
     envelopes: [Envelope; EXTRA_ENVELOPES],
-    phases: [f32; LFO_COUNT],
+    lfos: [LfoRun; LFO_COUNT],
+    /// Outputs of the LFOs behind [`LfoSettings::smooth`]; none before their first block.
+    smoothed: [Option<f32>; LFO_COUNT],
+    /// Seconds since the key was pressed.
+    seconds: f32,
+    /// Different for every note, for the random LFOs.
+    seed: u32,
 }
 
 impl NoteModulation {
-    /// A key was pressed.
-    pub fn press(&mut self) {
+    /// A key was pressed. `seed` makes the random LFOs of this note different from others.
+    pub fn press(&mut self, seed: u32) {
         self.envelopes.iter_mut().for_each(Envelope::press);
-        self.phases = [0.0; LFO_COUNT];
+        self.seed = seed;
+        self.seconds = 0.0;
+        self.lfos = std::array::from_fn(|i| LfoRun::new(random(seed, i as u32, 0)));
     }
 
     /// The key was released.
@@ -462,47 +570,62 @@ impl NoteModulation {
         time: &BlockTime,
         patch: &mut Patch,
     ) -> ModulationState {
-        let mut values = [0.0; SOURCES];
-        let mut set = |source: ModSource, value: f32| {
-            if let Some(v) = values.get_mut(source.index()) {
-                *v = value;
-            }
-        };
-        set(ModSource::Envelope(0), input.amp);
-        set(ModSource::Velocity, input.velocity);
-        set(ModSource::Note, f32::from(input.note.min(127)) / 127.0);
-        set(ModSource::Wheel, input.wheel);
+        let used = modulation.used();
+        let mut values = Values::default();
+        values.set(ModSource::Envelope(0), input.amp);
+        values.set(ModSource::Velocity, input.velocity);
+        values.set(ModSource::Note, f32::from(input.note.min(127)) / 127.0);
+        values.set(ModSource::Wheel, input.wheel);
         for (i, position) in modulation.macros.iter().enumerate() {
-            set(ModSource::Macro(i), *position);
+            values.set(ModSource::Macro(i), *position);
         }
         let envelopes = self.envelopes.iter_mut().zip(&modulation.envelopes);
         for (i, (envelope, settings)) in envelopes.enumerate() {
             let source = ModSource::Envelope(i + 1);
-            set(source, envelope.level());
-            if modulation.uses(source) {
+            values.set(source, envelope.level());
+            if used.contains(source) {
                 let rates = EnvelopeRates::new(settings, time.sample_rate);
                 for _ in 0..time.len {
                     envelope.next(&rates);
                 }
             }
         }
-        let mut lfo_phases = free.phases;
-        for (i, lfo) in modulation.lfos.iter().enumerate() {
-            let own = &mut self.phases[i];
-            let next = *own + time.rounds(lfo.rate);
-            let phase = match lfo.mode {
-                LfoMode::Free => free.phases[i],
-                LfoMode::Trigger => std::mem::replace(own, next.fract()),
-                LfoMode::Envelope => std::mem::replace(own, next.min(1.0)),
+        let seconds = time.seconds();
+        let mut lfo_phases = [0.0; LFO_COUNT];
+        let mut lfo_values = [0.0; LFO_COUNT];
+        let own = self.lfos.iter_mut().zip(&mut self.smoothed);
+        for (i, ((own, smoothed), lfo)) in own.zip(&modulation.lfos).enumerate() {
+            let source = ModSource::Lfo(i);
+            let (run, seed) = match lfo.mode {
+                LfoMode::Free => (free.0[i], FREE_SEED),
+                LfoMode::Trigger | LfoMode::Envelope => (*own, self.seed),
             };
-            lfo_phases[i] = phase;
-            if modulation.uses(ModSource::Lfo(i)) {
-                set(ModSource::Lfo(i), lfo.shape.value(phase));
+            lfo_phases[i] = run.phase;
+            if used.contains(source) {
+                let target = run.value(lfo, random(seed, i as u32, 0));
+                let value = match *smoothed {
+                    Some(before) => before + (target - before) * lfo.smoothing(seconds),
+                    None => target,
+                };
+                *smoothed = Some(value);
+                lfo_values[i] = value;
+                values.set(source, value);
+                values.set_strength(source, lfo.strength(self.seconds));
+            } else {
+                *smoothed = None;
+            }
+            // The own one waits; a free one runs all the time.
+            if self.seconds >= lfo.delay {
+                let once = lfo.mode == LfoMode::Envelope;
+                own.advance(lfo, time.rounds(lfo.rate), once);
             }
         }
+        // More precise than needed for hours.
+        self.seconds = (self.seconds + seconds).min(10_000.0);
         ModulationState {
             positions: modulation.apply(&values, patch),
             lfo_phases,
+            lfo_values,
         }
     }
 }

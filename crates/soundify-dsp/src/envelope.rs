@@ -1,10 +1,16 @@
-//! ADSR envelope.
+//! Envelope: delay, attack, hold, decay, sustain, release.
 
 /// Times and sustain level of an envelope.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct EnvelopeSettings {
-    /// Seconds from silence to full level (linear).
+    /// Seconds until the attack begins.
+    pub delay: f32,
+    /// Seconds from silence to full level.
     pub attack: f32,
+    /// Way of the attack: 0 is straight, up to 1 starts slowly, down to -1 starts fast.
+    pub curve: f32,
+    /// Seconds at full level.
+    pub hold: f32,
     /// Seconds until the way to the sustain level is practically done (exponential).
     pub decay: f32,
     /// Level while the key is held, 0 to 1.
@@ -25,6 +31,10 @@ const SHORTEST_SECONDS: f32 = 0.001;
 /// Per-sample rates computed from [`EnvelopeSettings`] once per block.
 #[derive(Debug, Clone, Copy)]
 pub struct EnvelopeRates {
+    /// Samples.
+    delay: f32,
+    hold: f32,
+    curve: f32,
     attack_step: f32,
     decay: f32,
     sustain: f32,
@@ -39,6 +49,9 @@ impl EnvelopeRates {
             1.0 - (-TIME_CONSTANTS_FOR_60_DB / samples).exp()
         };
         Self {
+            delay: s.delay.max(0.0) * sample_rate,
+            hold: s.hold.max(0.0) * sample_rate,
+            curve: s.curve.clamp(-1.0, 1.0),
             attack_step: 1.0 / (s.attack.max(SHORTEST_SECONDS) * sample_rate),
             decay: fall(s.decay),
             sustain: s.sustain.clamp(0.0, 1.0),
@@ -51,7 +64,9 @@ impl EnvelopeRates {
 enum Stage {
     #[default]
     Idle,
+    Delay,
     Attack,
+    Hold,
     /// Decay, then sustain: the level just keeps approaching the sustain level.
     Decay,
     Release,
@@ -62,12 +77,44 @@ enum Stage {
 pub struct Envelope {
     stage: Stage,
     level: f32,
+    /// Samples since the delay or the hold began.
+    waited: f32,
+    /// Way through the attack, 0 to 1, and its curve. The curve stays for the whole attack,
+    /// or turning its knob would click.
+    progress: f32,
+    curve: f32,
 }
+
+/// A way from 0 to 1 that starts slowly (bend above 0) or fast (below 0), up to 1 and -1.
+pub(crate) fn bent(t: f32, bend: f32) -> f32 {
+    if bend == 0.0 {
+        t
+    } else if bend > 0.0 {
+        t.powf(STRONGEST.powf(bend))
+    } else {
+        1.0 - (1.0 - t).powf(STRONGEST.powf(-bend))
+    }
+}
+
+/// Where [`bent`] reaches `level`.
+fn unbent(level: f32, bend: f32) -> f32 {
+    if bend == 0.0 {
+        level
+    } else if bend > 0.0 {
+        level.powf(STRONGEST.powf(-bend))
+    } else {
+        1.0 - (1.0 - level).powf(STRONGEST.powf(bend))
+    }
+}
+
+/// Exponent of the strongest curve.
+const STRONGEST: f32 = 8.0;
 
 impl Envelope {
     /// Starts the attack from the current level, so a retriggered note does not click.
     pub fn press(&mut self) {
-        self.stage = Stage::Attack;
+        self.stage = Stage::Delay;
+        self.waited = 0.0;
     }
 
     /// Starts the release (no effect on a finished envelope).
@@ -97,12 +144,26 @@ impl Envelope {
     pub fn next(&mut self, rates: &EnvelopeRates) -> f32 {
         match self.stage {
             Stage::Idle => {}
+            Stage::Delay if self.waited < rates.delay => self.waited += 1.0,
+            Stage::Delay => {
+                self.stage = Stage::Attack;
+                self.curve = rates.curve;
+                self.progress = unbent(self.level.clamp(0.0, 1.0), self.curve);
+                return self.next(rates);
+            }
             Stage::Attack => {
-                self.level += rates.attack_step;
-                if self.level >= 1.0 {
+                self.progress += rates.attack_step;
+                self.level = bent(self.progress.min(1.0), self.curve);
+                if self.progress >= 1.0 {
                     self.level = 1.0;
-                    self.stage = Stage::Decay;
+                    self.waited = 0.0;
+                    self.stage = Stage::Hold;
                 }
+            }
+            Stage::Hold if self.waited < rates.hold => self.waited += 1.0,
+            Stage::Hold => {
+                self.stage = Stage::Decay;
+                return self.next(rates);
             }
             Stage::Decay => {
                 let distance = rates.sustain - self.level;
@@ -137,6 +198,7 @@ mod tests {
                 decay: 0.1,
                 sustain: 0.5,
                 release: 0.2,
+                ..EnvelopeSettings::default()
             },
             RATE,
         )
@@ -166,6 +228,64 @@ mod tests {
     }
 
     #[test]
+    fn delay_hold_and_curve_shape_the_beginning() {
+        let settings = EnvelopeSettings {
+            delay: 0.1,
+            attack: 0.1,
+            curve: 0.5,
+            hold: 0.1,
+            decay: 0.01,
+            sustain: 0.0,
+            release: 0.1,
+        };
+        let r = EnvelopeRates::new(&settings, RATE);
+        let mut e = Envelope::default();
+        e.press();
+        let levels: Vec<f32> = (0..(0.5 * RATE) as usize).map(|_| e.next(&r)).collect();
+        let at = |seconds: f32| levels[(seconds * RATE) as usize];
+        assert_eq!(at(0.099), 0.0);
+        assert!(at(0.15) > 0.1 && at(0.15) < 0.2, "{}", at(0.15));
+        assert_eq!((at(0.2005), at(0.299)), (1.0, 1.0));
+        assert!(at(0.32) < 0.01);
+        // Released before it began: nothing sounds.
+        let mut e = Envelope::default();
+        e.press();
+        e.next(&r);
+        e.release();
+        assert_eq!(e.next(&r), 0.0);
+        assert!(!e.is_active());
+    }
+
+    #[test]
+    fn a_curved_attack_starts_at_the_current_level() {
+        for curve in [-1.0, -0.3, 0.6, 1.0] {
+            let settings = EnvelopeSettings {
+                attack: 0.05,
+                curve,
+                decay: 0.1,
+                sustain: 0.4,
+                ..EnvelopeSettings::default()
+            };
+            let r = EnvelopeRates::new(&settings, RATE);
+            let mut e = Envelope::default();
+            e.press();
+            let mut before = 0.0;
+            for i in 0..RATE as usize {
+                if i % 7_001 == 7_000 {
+                    e.press();
+                }
+                let level = e.next(&r);
+                // At most the steepest part of the strongest curve.
+                assert!(
+                    (level - before).abs() < 0.0035,
+                    "{curve}: {before} to {level}"
+                );
+                before = level;
+            }
+        }
+    }
+
+    #[test]
     fn retriggering_continues_from_the_current_level() {
         let mut e = Envelope::default();
         e.press();
@@ -188,6 +308,7 @@ mod tests {
             decay: 0.1,
             sustain: 0.0,
             release: 0.2,
+            ..EnvelopeSettings::default()
         };
         let r = EnvelopeRates::new(&settings, RATE);
         let mut e = Envelope::default();
@@ -206,6 +327,7 @@ mod tests {
             decay: 0.0,
             sustain: 0.0,
             release: 0.0,
+            ..EnvelopeSettings::default()
         };
         let r = EnvelopeRates::new(&zero, RATE);
         let mut e = Envelope::default();

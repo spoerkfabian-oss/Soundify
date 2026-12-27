@@ -156,7 +156,7 @@ impl Instrument {
         self.engine.process(left, right);
         self.shared.report_arp_step(self.engine.arpeggiator_step());
         let state = self.engine.modulation_state();
-        self.shared.report_lfos(state.map(|s| s.lfo_phases));
+        self.shared.report_lfos(state);
         let assigned = self.matrix.output_buffer();
         for (i, assignment) in assigned.active.iter().enumerate() {
             if let Some(a) = assignment {

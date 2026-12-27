@@ -2,10 +2,12 @@
 
 use std::io::Cursor;
 
+use symphonia::core::codecs::audio::well_known::CODEC_ID_MP3;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::TrackType;
 use symphonia::core::io::MediaSourceStream;
+use symphonia::core::units::Duration;
 
 use crate::wav::WavError;
 
@@ -14,6 +16,9 @@ pub type Decoded = (u32, Vec<[f32; 2]>);
 
 /// Never more samples than this, whatever rate a file claims: 30 seconds at 384 kHz.
 const MAX_FRAMES: usize = 30 * 384_000;
+
+/// Files with more channels are damaged or hostile: they would take very much memory.
+const MAX_CHANNELS: usize = 32;
 
 /// Reads the beginning of a file; `longest` gives its length in samples for a rate. Damaged
 /// places are left out.
@@ -38,16 +43,26 @@ fn decode_trusting(bytes: &[u8], longest: impl Fn(u32) -> usize) -> Result<Decod
         .ok_or(WavError::Empty)?;
     let id = track.id;
     let kind = track.codec_params.as_ref().and_then(|p| p.audio());
-    let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(kind.ok_or(WavError::Empty)?, &Default::default())?;
+    let kind = kind.ok_or(WavError::Empty)?;
+    if kind.channels.as_ref().map_or(0, |c| c.count()) > MAX_CHANNELS {
+        return Err(Error::Unsupported("too many channels").into());
+    }
+    // Without a note of its length in the file, the length of an MP3 is guessed from its
+    // beginning, and everything behind it would be cut off.
+    let guessed = kind.codec == CODEC_ID_MP3 && track.delay.is_none();
+    let mut decoder =
+        symphonia::default::get_codecs().make_audio_decoder(kind, &Default::default())?;
 
     let mut frames = Vec::new();
     let mut rate = None;
     let mut part: Vec<f32> = Vec::new();
     // A file that ends too early still has a beginning.
-    while let Ok(Some(packet)) = file.next_packet() {
+    while let Ok(Some(mut packet)) = file.next_packet() {
         if packet.track_id != id {
             continue;
+        }
+        if guessed {
+            packet.trim_end = Duration::ZERO;
         }
         let sound = match decoder.decode(&packet) {
             Ok(sound) => sound,
@@ -104,6 +119,22 @@ mod tests {
                 assert!((right - 0.125 * wave).abs() < 0.03, "{kind} {i}: {right}");
             }
         }
+    }
+
+    /// 0.6 s of noise and 1.4 s of silence, with a changing bit rate and no note of its length.
+    #[test]
+    fn an_mp3_without_its_length_is_read_to_the_end() {
+        let bytes = include_bytes!("../tests/sounds/no-length.mp3");
+        let (_, frames) = decode(bytes, |_| usize::MAX).unwrap();
+        assert!((88_200..92_000).contains(&frames.len()), "{}", frames.len());
+    }
+
+    #[test]
+    fn a_file_with_countless_channels_is_refused() {
+        let mut bytes = FILES[3].1.to_vec();
+        let at = bytes.windows(4).position(|w| w == b"COMM").unwrap() + 8;
+        bytes[at..at + 2].copy_from_slice(&u16::MAX.to_be_bytes());
+        assert!(decode(&bytes, |_| 1000).is_err());
     }
 
     #[test]
