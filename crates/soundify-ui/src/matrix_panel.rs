@@ -1,7 +1,7 @@
 //! The page with all assignments.
 
 use egui::Ui;
-use soundify_dsp::{ModSource, MAX_ROUTES};
+use soundify_dsp::{ModSource, CHAIN_NAMES, MAX_ROUTES};
 use soundify_model::{source_name, ParamId};
 
 use crate::editor::section;
@@ -98,13 +98,29 @@ fn target_menu(ui: &mut Ui) -> Option<ParamId> {
             groups.push(target.spec().group);
         }
     }
-    for group in groups {
-        ui.menu_button(group, |ui| {
+    let mut section = |ui: &mut Ui, group: &str, title: &str| {
+        ui.menu_button(title, |ui| {
             for target in targets.iter().filter(|t| t.spec().group == group) {
                 if ui.button(&target.spec().name).clicked() {
                     chosen = Some(*target);
                     ui.close_menu();
                 }
+            }
+        });
+    };
+    // The effects of FX 1 and FX 2 would make the list three times as long.
+    let sides = &CHAIN_NAMES[1..];
+    for group in groups
+        .iter()
+        .filter(|g| !sides.iter().any(|s| g.starts_with(s)))
+    {
+        section(ui, group, group);
+    }
+    for side in sides {
+        ui.menu_button(*side, |ui| {
+            for group in groups.iter().filter(|g| g.starts_with(side)) {
+                let title = group.strip_prefix(side).unwrap_or(group).trim_start();
+                section(ui, group, if title.is_empty() { "Level" } else { title });
             }
         });
     }

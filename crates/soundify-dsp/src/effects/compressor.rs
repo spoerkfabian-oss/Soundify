@@ -1,7 +1,7 @@
 //! Compressor: makes loud parts softer. With three bands it also lifts quiet parts, so that
 //! everything comes to the front.
 
-use super::parts::{blend, Filter, FilterShape, Frame, Glide, Time, FLAT};
+use super::parts::{blend, Frame, Glide, Splitter, Time};
 use super::{Effect, EffectSettings};
 use crate::oscillator::StereoBlock;
 
@@ -82,49 +82,6 @@ impl Law {
     }
 }
 
-/// Splits a sound into three bands that together are as loud as before.
-#[derive(Debug, Clone, Copy, Default)]
-struct Splitter {
-    /// Twice each, for steep slopes.
-    low: [Filter; 2],
-    high: [Filter; 2],
-    /// Turns the low band as the second crossover turns the others.
-    turn: Filter,
-    middle: [Filter; 2],
-    top: [Filter; 2],
-}
-
-impl Splitter {
-    fn follow(&mut self, time: &Time) {
-        let rate = time.sample_rate;
-        let [first, second] = CROSSOVERS;
-        let all = |filters: &mut [Filter], shape: FilterShape| {
-            filters.iter_mut().for_each(|f| f.follow(&shape, time));
-        };
-        all(&mut self.low, FilterShape::low_pass(first, FLAT, rate));
-        all(&mut self.high, FilterShape::high_pass(first, FLAT, rate));
-        all(&mut self.middle, FilterShape::low_pass(second, FLAT, rate));
-        all(&mut self.top, FilterShape::high_pass(second, FLAT, rate));
-        self.turn
-            .follow(&FilterShape::all_pass(second, FLAT, rate), time);
-    }
-
-    #[inline]
-    fn run(&mut self, x: Frame) -> [Frame; BANDS] {
-        let twice = |filters: &mut [Filter; 2], x| {
-            let [a, b] = filters;
-            b.run(a.run(x))
-        };
-        let low = twice(&mut self.low, x);
-        let high = twice(&mut self.high, x);
-        [
-            self.turn.run(low),
-            twice(&mut self.middle, high),
-            twice(&mut self.top, high),
-        ]
-    }
-}
-
 /// The effect.
 #[derive(Debug, Clone, Default)]
 pub struct Compressor {
@@ -153,7 +110,7 @@ impl Effect for Compressor {
                 coefficient: 1.0,
                 ..*time
             };
-            self.splitter.follow(&jump);
+            self.splitter.follow(CROSSOVERS, &jump);
         }
         self.split.follow(if s.multiband { 1.0 } else { 0.0 }, time);
         self.threshold.follow(decibels(s.threshold), time);
@@ -165,7 +122,7 @@ impl Effect for Compressor {
         }
         let three = s.multiband || self.split.now() > 0.0;
         if three {
-            self.splitter.follow(time);
+            self.splitter.follow(CROSSOVERS, time);
         }
 
         let [left, right] = block;
@@ -189,7 +146,7 @@ impl Effect for Compressor {
             }
             if three {
                 law.lifts = true;
-                let bands = self.splitter.run(input);
+                let bands = self.splitter.three(input);
                 let parts = self.levels.iter_mut().zip(&mut self.bands);
                 for (band, (level, own)) in bands.into_iter().zip(parts) {
                     let level = level.next(band, attack, release);

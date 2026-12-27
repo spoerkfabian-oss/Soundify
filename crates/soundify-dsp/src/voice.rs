@@ -1,15 +1,17 @@
 //! One playing note.
 
+use crate::buses::CHAINS;
 use crate::controls::{ControlInput, Controls, OwnControls};
 use crate::envelope::{Envelope, EnvelopeRates};
-use crate::filter::{pass_on, route, Filter, FilterBlock};
+use crate::filter::{pass_on, route, send, Filter, FilterBlock, Way};
 use crate::modulation::{
     BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation,
 };
 use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
 use crate::patch::{
-    Patch, FILTER_COUNT, MODULATORS, NOISE_PLACE, OSCILLATOR_COUNT, OSCILLATOR_PLACES, SUB_PLACE,
+    Patch, FILTER_COUNT, FILTER_SOURCES, MODULATORS, NOISE_PLACE, OSCILLATOR_COUNT,
+    OSCILLATOR_PLACES, OUTPUTS, SUB_PLACE,
 };
 use crate::CONTROL_BLOCK;
 
@@ -24,6 +26,8 @@ pub struct VoiceBlock {
     pub noise: NoiseBlock,
     /// Filters.
     pub filters: [FilterBlock; FILTER_COUNT],
+    /// The effect chains that sources and filters go to.
+    pub ways: [Way; OUTPUTS],
     /// Factor for the pitch of all notes: pitch bend and vibrato.
     pub pitch_factor: f32,
     /// Rates of the volume envelope.
@@ -209,14 +213,17 @@ impl Voice {
         waves: &Waves,
         random: &mut impl FnMut() -> u32,
         len: usize,
-        out: &mut StereoBlock,
+        out: &mut [StereoBlock; CHAINS],
     ) {
         if !self.is_active() {
             return;
         }
         let pitch = self.pitch * block.pitch_factor;
-        let mut raw: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
-        let mut wet = [raw; FILTER_COUNT];
+        let silence: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
+        // What goes into every effect chain, and into every filter.
+        let mut raw = [silence; CHAINS];
+        let mut wet = [silence; FILTER_COUNT];
+        let ways = &block.ways;
         if self.fresh {
             self.filters.iter_mut().for_each(Filter::clear);
         }
@@ -231,8 +238,10 @@ impl Voice {
                 oscillator.start(own, pitch, velocity, numbers(self.age));
             }
             let place = OSCILLATOR_PLACES[i];
-            route(&block.filters, place, len, &mut raw, &mut wet, |out| {
-                oscillator.render(own, other, waves, pitch, velocity, len, out);
+            send(&ways[place], len, &mut raw, |past| {
+                route(&block.filters, place, len, past, &mut wet, |out| {
+                    oscillator.render(own, other, waves, pitch, velocity, len, out);
+                });
             });
         }
         if self.fresh {
@@ -241,39 +250,42 @@ impl Voice {
             self.noise.start(&block.noise, velocity, self.age);
         }
         let sub = &mut self.sub;
-        route(&block.filters, SUB_PLACE, len, &mut raw, &mut wet, |out| {
-            sub.render(&block.sub, &block.sub, waves, pitch, velocity, len, out);
+        send(&ways[SUB_PLACE], len, &mut raw, |past| {
+            route(&block.filters, SUB_PLACE, len, past, &mut wet, |out| {
+                sub.render(&block.sub, &block.sub, waves, pitch, velocity, len, out);
+            });
         });
         let noise = &mut self.noise;
-        route(
-            &block.filters,
-            NOISE_PLACE,
-            len,
-            &mut raw,
-            &mut wet,
-            |out| {
+        send(&ways[NOISE_PLACE], len, &mut raw, |past| {
+            route(&block.filters, NOISE_PLACE, len, past, &mut wet, |out| {
                 noise.render(&block.noise, velocity, len, out);
-            },
-        );
+            });
+        });
         let ([first, second], halfband) = (&mut self.filters, waves.halfband);
         let ([to_first, to_second], [block_1, block_2]) = (&mut wet, &block.filters);
-        pass_on(block_2, len, &mut raw, to_second, |out| {
-            first.render(block_1, halfband, pitch, to_first, len, out);
+        send(&ways[FILTER_SOURCES], len, &mut raw, |past| {
+            pass_on(block_2, len, past, to_second, |out| {
+                first.render(block_1, halfband, pitch, to_first, len, out);
+            });
         });
-        second.render(block_2, halfband, pitch, to_second, len, &mut raw);
+        send(&ways[FILTER_SOURCES + 1], len, &mut raw, |out| {
+            second.render(block_2, halfband, pitch, to_second, len, out);
+        });
         self.fresh = false;
-        let [raw_left, raw_right] = &raw;
-        let [left, right] = out;
-        for (((l, r), rl), rr) in left
-            .iter_mut()
-            .zip(right.iter_mut())
-            .zip(raw_left)
-            .zip(raw_right)
-            .take(len)
-        {
-            let level = self.envelope.next(&block.envelope);
-            *l += rl * level;
-            *r += rr * level;
+        let mut levels = [0.0; CONTROL_BLOCK];
+        for level in levels.iter_mut().take(len) {
+            *level = self.envelope.next(&block.envelope);
+        }
+        let used = |chain: usize| ways.iter().any(|way| way[chain] != [0.0, 0.0]);
+        for (chain, (out, raw)) in out.iter_mut().zip(&raw).enumerate() {
+            if !used(chain) {
+                continue;
+            }
+            for (out, raw) in out.iter_mut().zip(raw) {
+                for ((x, raw), level) in out.iter_mut().zip(raw).zip(&levels).take(len) {
+                    *x += raw * level;
+                }
+            }
         }
     }
 }

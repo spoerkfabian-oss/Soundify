@@ -2,7 +2,7 @@
 
 A wavetable synthesizer for Windows 10/11 and Linux: a desktop app that updates itself, and a VST3/CLAP plugin.
 
-Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import sound files, draw, set harmonics), recordings (WAV, MP3, FLAC, OGG, AIFF) played over the keys, in loops or as grains, two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, four envelopes, ten LFOs with shapes you draw, random values or chaos, eight macros, a live view of waveform and frequencies, an arpeggiator, on-screen piano, twelve effects in any order (Hyper/Dimension, twelve distortions, flanger, phaser, chorus, delay, compressor with multiband, reverb as hall, plate, vintage or shimmer, EQ, frequency shifter, utility, convolver with ten rooms or your own). Coming: presets — see [ROADMAP.md](ROADMAP.md).
+Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import sound files, draw, set harmonics), recordings (WAV, MP3, FLAC, OGG, AIFF) played over the keys, in loops or as grains, two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, four envelopes, ten LFOs with shapes you draw, random values or chaos, eight macros, a live view of waveform and frequencies, an arpeggiator, on-screen piano, twelve effects in any order (Hyper/Dimension, twelve distortions, flanger, phaser, chorus, delay, compressor with multiband, reverb as hall, plate, vintage or shimmer, EQ, frequency shifter, utility, convolver with ten rooms or your own), three effect chains and a splitter. Coming: presets — see [ROADMAP.md](ROADMAP.md).
 
 ## Install on Windows
 
@@ -43,6 +43,8 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 - **ARP** plays held keys one after the other: switch it on, hold a chord, paint the bars (loudness of every step, at the bottom a rest); the numbers below are semitones. **HOLD** goes on after you let go.
 - **MIX** shows loudness, place and filters of all sources. In the filter section, **1** and **2** choose the filter; **1 ➡ 2** puts them in series.
 - Small number fields (OCT, SEMI, FINE, UNISON) work like knobs: drag up/down.
+- Effect chains: **Main**, **FX 1** and **FX 2** stand above the list of effects, each with all twelve effects, so an effect can be used up to three times. On the page **MIX**, the menu below a source or filter sends it to a chain. FX 1 and FX 2 end past the effects of Main, or with **INTO MAIN** go through them.
+- Splitter: **SPLIT** in the chain Main shares the sound: low and high, low, middle and high, or middle and sides. The first part stays in Main, the others go to FX 1 and FX 2, so that for example only the high tones are distorted.
 - Rooms: switch **Convolver** on in **FX** and choose a room in its menu. **Import room…** takes an impulse response (WAV, AIFF, FLAC, MP3, OGG), of which the first 6 seconds count. It is saved with the DAW project.
 - Effects: click **FX** below the name (**OSC** goes back). Click an effect to switch it on, drag it up or down to change the order. ENV, LFO and macros can be dragged onto its knobs too.
 

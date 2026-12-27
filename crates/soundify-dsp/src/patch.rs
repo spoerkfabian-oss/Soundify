@@ -1,5 +1,6 @@
 //! The settings of a sound, as plain values the engine reads.
 
+use crate::buses::{SideChain, SplitSettings, SIDE_CHAINS};
 use crate::effects::EffectSettings;
 use crate::envelope::EnvelopeSettings;
 use crate::sampler::SampleSettings;
@@ -149,6 +150,9 @@ pub(crate) const NOISE_PLACE: usize = 3;
 /// Number of filters.
 pub const FILTER_COUNT: usize = 2;
 
+/// Everything that is sent to one of the effect chains: sources and filters.
+pub const OUTPUTS: usize = FILTER_SOURCES + FILTER_COUNT;
+
 /// Settings of a filter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FilterSettings {
@@ -200,6 +204,14 @@ pub struct Patch {
     pub amp_envelope: EnvelopeSettings,
     /// The effects that all notes go through together.
     pub effects: EffectSettings,
+    /// The chains of effects beside the main one.
+    pub side_chains: [SideChain; SIDE_CHAINS],
+    /// Shares the main sound between the chains.
+    pub split: SplitSettings,
+    /// The chain that each of [`OUTPUTS`] places goes to: the sources in the order of
+    /// [`FilterSettings::sources`] as far as they go past the filters, then the filters. The
+    /// main one for unknown ones.
+    pub outputs: [usize; OUTPUTS],
     /// Linear output gain.
     pub master_gain: f32,
     /// How far pitch bend goes, in semitones.

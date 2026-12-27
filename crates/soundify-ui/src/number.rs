@@ -28,7 +28,12 @@ pub fn number(ui: &mut Ui, sound: &Sound, id: ParamId, width: f32, accent: Color
     let name = painter.text(left, Align2::LEFT_CENTER, spec.label, font, theme::TEXT_DIM);
     // The unit is known here, and there is little room.
     let text = spec.text(shown);
-    let text = text.split(' ').next().unwrap_or_default();
+    // Without the unit, but 2 kHz must not look like 2 Hz.
+    let text = match text.strip_suffix(" kHz") {
+        Some(number) => format!("{number}k"),
+        None => text.split(' ').next().unwrap_or_default().to_owned(),
+    };
+    let text = text.as_str();
     let right = rect.right_center() - vec2(5.0, 0.0);
     let font = theme::small_font();
     let width = |text: &str| {

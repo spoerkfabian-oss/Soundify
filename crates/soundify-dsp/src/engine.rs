@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use crate::arpeggiator::{ArpSettings, Arpeggiator};
+use crate::buses::{Buses, Surroundings, CHAINS};
 use crate::controls::{ControlInput, Controls};
-use crate::effects::Rack;
 use crate::halfband::Halfband;
 use crate::modulation::{
     BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation, Part, Transport,
@@ -44,7 +44,7 @@ pub struct Engine {
     modulation_state: Option<ModulationState>,
     /// The modulation of the newest note. It moves the effects on while they fade away.
     last_note: Option<(NoteModulation, NoteInput)>,
-    effects: Rack,
+    effects: Buses,
     warped: [WarpedCycle; OSCILLATOR_COUNT],
     /// The oscillator that may compute a new warped cycle in this block.
     turn: usize,
@@ -79,7 +79,7 @@ impl Engine {
             tempo: Transport::default().tempo,
             modulation_state: None,
             last_note: None,
-            effects: Rack::new(sample_rate),
+            effects: Buses::new(sample_rate),
             warped: std::array::from_fn(|_| WarpedCycle::new()),
             turn: 0,
             halfband: Halfband::new(),
@@ -381,7 +381,8 @@ impl Engine {
             self.modulation_state = None;
             if self.effects.rings() {
                 let patch = self.resting_patch(&time);
-                self.finish(&patch, [[0.0; CONTROL_BLOCK]; 2], left, right);
+                let silence = [[[0.0; CONTROL_BLOCK]; 2]; CHAINS];
+                self.finish(&patch, silence, left, right);
             } else {
                 // New settings can apply at once, without a glide.
                 self.last_master = self.master.snap(self.patch.master_gain);
@@ -445,7 +446,8 @@ impl Engine {
         };
         let before = self.controls;
         let block = self.controls.next_block(&self.patch, &input);
-        let mut mix = [[0.0; CONTROL_BLOCK]; 2];
+        // What goes into every effect chain.
+        let mut mix = [[[0.0; CONTROL_BLOCK]; 2]; CHAINS];
         let state = &mut self.random_state;
         let mut random = || {
             // xorshift32
@@ -472,7 +474,8 @@ impl Engine {
             };
             voice.render(block, &waves, &mut random, len, &mut mix);
         }
-        mix.iter_mut().flatten().for_each(|s| *s *= HEADROOM);
+        let samples = mix.iter_mut().flatten().flatten();
+        samples.for_each(|s| *s *= HEADROOM);
         if silent && !self.effects.rings() {
             self.last_master = self.master.snap(lead.master_gain);
         }
@@ -496,17 +499,27 @@ impl Engine {
     }
 
     /// Sends the notes of a block through the effects and the output volume.
-    fn finish(&mut self, patch: &Patch, mut mix: StereoBlock, left: &mut [f32], right: &mut [f32]) {
+    fn finish(
+        &mut self,
+        patch: &Patch,
+        chains: [StereoBlock; CHAINS],
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
         soundify_profiling::zone!("Effects");
         let len = left.len().min(right.len()).min(CONTROL_BLOCK);
         let coefficient = block_coefficient(len, self.sample_rate);
-        self.effects.process(
+        let mix = self.effects.process(
             &patch.effects,
-            &mut mix,
-            len,
-            self.sample_rate,
-            self.tempo,
-            coefficient,
+            &patch.side_chains,
+            &patch.split,
+            chains,
+            &Surroundings {
+                len,
+                sample_rate: self.sample_rate,
+                tempo: self.tempo,
+                coefficient,
+            },
         );
         let master = self.master.advance(patch.master_gain, coefficient);
         let mut gain = std::mem::replace(&mut self.last_master, master);

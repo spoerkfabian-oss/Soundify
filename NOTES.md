@@ -81,6 +81,8 @@
 | 2026-12-27 | The plugin's window offers seven sizes that apply when it opens | nih-plug's egui window cannot change its scale while it is open |
 | 2026-12-27 | Shimmer sends an octave above into the reverb once instead of feeding the reverb back an octave higher | no loop that could grow louder; it sounds softer than the known one |
 | 2026-12-27 | Bass Mono also turns the phase of the sides a little above its frequency | a filter without that would come late |
+| 2026-12-27 | The splitter shares the sound between the three chains instead of being an effect with chains inside | two or three bands with own effects without a second kind of list; it works once per sound |
+| 2026-12-27 | All chains share one room | a second room would need a second menu and up to 1.5 MB more in every project |
 | 2026-12-27 | The built-in rooms are calculated, not recorded | no foreign recordings with a licence of their own, and no larger download |
 | 2026-12-27 | The room is saved as an own field (`room_data`), a sound without it has Concert Hall | a recording does not fit into a parameter; a DAW therefore cannot automate the room |
 ## Open issues

@@ -51,7 +51,7 @@ The owner wants its range of functions with a similar way of working, in a look 
 Chosen by the owner on 2026-12-27, in this order. Every finished part is released as soon as it is checked and green on Windows and Linux (standing approval of the owner).
 1. [x] Modulation: 10 LFOs with random and chaos, delay, rise and smoothing; 4 envelopes with delay, hold and curve; 8 macros; 64 assignments
 2. [x] See the sound: live waveform and frequencies; window of any size (app) or in seven sizes (plugin)
-3. [ ] Effects: convolution reverb with own rooms, frequency shifter, utility, more reverbs and distortions; two more effect chains (FX 1, FX 2), the same effect several times, splitters for bands and mid/side
+3. [x] Effects: convolution reverb with own rooms, frequency shifter, utility, more reverbs and distortions; two more effect chains (FX 1, FX 2), the same effect several times, splitters for bands and mid/side
 4. [ ] Clip sequencer: piano roll, 12 patterns, MIDI import, chance per note; a key starts a pattern in its pitch, or it runs by itself with start and stop
 5. [ ] Spectral oscillator: stretch and freeze; filter, shift and smear partials
 6. [ ] Instruments of many recordings: own SFZ files, a few small free ones built in, more to download (CC0 only; where they are stored is open)

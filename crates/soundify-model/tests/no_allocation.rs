@@ -17,7 +17,7 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
     let mut keyboard = MidiSource::new(shared.clone());
     let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
     let is_effect_switch =
-        |id: ParamId| (0..EFFECTS).any(|e| ParamId::effect(e).next() == Some(id));
+        |id: ParamId| (0..EFFECTS).any(|e| ParamId::effect(0, e).next() == Some(id));
     let switches: Vec<ParamId> = ParamId::all().filter(|id| is_effect_switch(*id)).collect();
     let targets: Vec<ParamId> = ParamId::all().filter(|t| t.part().is_some()).collect();
     let kinds: Vec<ParamId> = (0..LFO_COUNT).map(|l| ParamId::lfo(l).kind).collect();

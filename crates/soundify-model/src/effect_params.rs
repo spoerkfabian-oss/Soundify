@@ -1,8 +1,8 @@
 //! The parameters of the effects: one row each, from its name to the setting it changes.
 
 use soundify_dsp::{
-    EffectSettings, BAND_TYPES, DELAY_MODES, DISTORTION_TYPES, EFFECTS, EFFECT_NAMES, MAX_COPIES,
-    REVERB_TYPES, SHIFTER_MODES,
+    EffectSettings, SplitSettings, BAND_TYPES, CHAIN_NAMES, DELAY_MODES, DISTORTION_TYPES, EFFECTS,
+    EFFECT_NAMES, MAX_COPIES, OUTPUTS, REVERB_TYPES, SHIFTER_MODES, SIDE_CHAINS, SPLIT_MODES,
 };
 
 use crate::params::{ParamSpec, SYNC_NAMES, SYNC_RATES};
@@ -67,6 +67,11 @@ const fn seconds(max: f32) -> Curve {
     Curve::Power { max, exponent: 3.0 }
 }
 const AMOUNT: Curve = Curve::Linear { min: 0.0, max: 1.0 };
+/// Loudness from silence to 6 dB up.
+const LEVEL: Curve = Curve::Power {
+    max: 2.0,
+    exponent: 3.0,
+};
 const SWITCH: Curve = steps(0, 1);
 const SPEED: Curve = hertz(0.02, 20.0);
 const ROUNDS: Curve = steps(0, SYNC_NAMES.len() as i32 - 1);
@@ -108,14 +113,18 @@ impl Row {
         Self { shown, ..self }
     }
 
-    /// Its description.
-    pub fn spec(&self) -> ParamSpec {
+    /// Its description in one of the effect chains.
+    pub fn spec(&self, chain: usize) -> ParamSpec {
         let effect = EFFECT_NAMES[self.effect];
+        let (key, name) = chain_prefix(chain);
         ParamSpec {
-            key: format!("fx_{}_{}", EFFECT_KEYS[self.effect], self.key),
-            name: format!("{effect} {}", self.name),
+            key: format!("fx_{key}{}_{}", EFFECT_KEYS[self.effect], self.key),
+            name: format!("{name}{effect} {}", self.name),
             label: self.label,
-            group: effect,
+            group: match chain.checked_sub(1).and_then(|side| SIDE_GROUPS.get(side)) {
+                Some(groups) => groups[self.effect],
+                None => effect,
+            },
             curve: self.curve,
             format: self.format,
             default: self.curve.position(self.default),
@@ -219,7 +228,8 @@ pub(crate) const ROWS: [Row; 77] = [
     row(8, "high_gain", "High Gain", "GAIN", BAND_GAIN, Format::Decibels, 1.0, |e, v| e.equalizer.bands[1].gain = v),
 ];
 
-/// What came later. Saved sounds know them by key, so rows may be added at the end.
+/// What came later. FX 1 and FX 2 have everything up to here, and stand behind it in the list:
+/// once released, further rows need a table of their own at the end.
 #[rustfmt::skip]
 pub(crate) const LATER_ROWS: [Row; 21] = [
     row(7, "type", "Type", "TYPE", KEPT, Format::Choice(&REVERB_TYPES), 0.0, |e, v| e.reverb.kind = v as usize),
@@ -248,11 +258,128 @@ pub(crate) const LATER_ROWS: [Row; 21] = [
     row(11, "mix", "Mix", "MIX", AMOUNT, Format::Percent, 0.25, |e, v| e.convolver.mix = v),
 ];
 
-/// Description of a place in the order of the effects.
-pub(crate) fn slot_spec(place: usize) -> ParamSpec {
+/// Sections of the parameters of FX 1 and FX 2: like the effects, with the chain in front.
+const SIDE_GROUPS: [[&str; EFFECTS]; SIDE_CHAINS] = [
+    [
+        "FX 1 Hyper",
+        "FX 1 Distortion",
+        "FX 1 Flanger",
+        "FX 1 Phaser",
+        "FX 1 Chorus",
+        "FX 1 Delay",
+        "FX 1 Compressor",
+        "FX 1 Reverb",
+        "FX 1 EQ",
+        "FX 1 Shifter",
+        "FX 1 Utility",
+        "FX 1 Convolver",
+    ],
+    [
+        "FX 2 Hyper",
+        "FX 2 Distortion",
+        "FX 2 Flanger",
+        "FX 2 Phaser",
+        "FX 2 Chorus",
+        "FX 2 Delay",
+        "FX 2 Compressor",
+        "FX 2 Reverb",
+        "FX 2 EQ",
+        "FX 2 Shifter",
+        "FX 2 Utility",
+        "FX 2 Convolver",
+    ],
+];
+
+/// What stands in front of keys and names of a chain; nothing for the main one.
+fn chain_prefix(chain: usize) -> (String, String) {
+    match chain {
+        0 => Default::default(),
+        _ => (format!("{chain}_"), format!("FX {chain} ")),
+    }
+}
+
+/// Loudness at the end of FX 1 or FX 2, and the switch into the main chain.
+pub(crate) fn end_specs(chain: usize) -> [ParamSpec; 2] {
+    let (key, name) = chain_prefix(chain);
+    let group = CHAIN_NAMES[chain];
+    [
+        ParamSpec {
+            key: format!("fx_{key}level"),
+            name: format!("{name}Level"),
+            label: "LEVEL",
+            group,
+            curve: LEVEL,
+            format: Format::Decibels,
+            default: LEVEL.position(1.0),
+        },
+        ParamSpec {
+            key: format!("fx_{key}into_main"),
+            name: format!("{name}Into Main"),
+            label: "INTO MAIN",
+            group,
+            curve: SWITCH,
+            format: Format::Switch,
+            default: 0.0,
+        },
+    ]
+}
+
+/// The splitter in front of the main chain: its mode and where the bands meet.
+pub(crate) fn split_specs() -> [ParamSpec; 3] {
+    let split = SplitSettings::default();
+    let spec = |key: &str, name: &str, label, curve: Curve, format, value| ParamSpec {
+        key: format!("fx_split{key}"),
+        name: format!("Split{name}"),
+        label,
+        group: "Split",
+        curve,
+        format,
+        default: curve.position(value),
+    };
+    let bands = hertz(20.0, 18_000.0);
+    [
+        spec("", "", "SPLIT", KEPT, Format::Choice(&SPLIT_MODES), 0.0),
+        spec("_low", " Low", "LOW", bands, Format::Hertz, split.hertz[0]),
+        spec(
+            "_high",
+            " High",
+            "HIGH",
+            bands,
+            Format::Hertz,
+            split.hertz[1],
+        ),
+    ]
+}
+
+/// The effect chain that a source or a filter goes to.
+pub(crate) fn output_spec(place: usize) -> ParamSpec {
+    const NAMES: [(&str, &str); OUTPUTS] = [
+        ("osc_a", "Osc A"),
+        ("osc_b", "Osc B"),
+        ("sub", "Sub"),
+        ("noise", "Noise"),
+        ("osc_c", "Osc C"),
+        ("filter", "Filter 1"),
+        ("filter_2", "Filter 2"),
+    ];
+    let (key, name) = NAMES[place];
     ParamSpec {
-        key: format!("fx_order_{}", place + 1),
-        name: format!("Effect {}", place + 1),
+        key: format!("{key}_output"),
+        name: format!("{name} Output"),
+        label: "OUTPUT",
+        group: "Outputs",
+        curve: KEPT,
+        format: Format::Choice(&CHAIN_NAMES),
+        default: 0.0,
+    }
+}
+
+/// Description of a place in the order of the effects of a chain.
+pub(crate) fn slot_spec(chain: usize, place: usize) -> ParamSpec {
+    let (key, name) = chain_prefix(chain);
+    ParamSpec {
+        key: format!("fx_{key}order_{}", place + 1),
+        name: format!("{name}Effect {}", place + 1),
         label: "PLACE",
         group: "Effect Order",
         curve: KEPT,

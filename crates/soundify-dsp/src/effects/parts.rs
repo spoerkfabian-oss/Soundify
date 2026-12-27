@@ -338,6 +338,57 @@ impl Filter {
     }
 }
 
+/// Splits a sound into two or three bands that together are as loud as before.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Splitter {
+    /// Twice each, for steep slopes.
+    low: [Filter; 2],
+    high: [Filter; 2],
+    /// Turns the low band as the second crossover turns the others.
+    turn: Filter,
+    middle: [Filter; 2],
+    top: [Filter; 2],
+}
+
+impl Splitter {
+    /// Moves towards bands that meet at these frequencies, in Hertz.
+    pub fn follow(&mut self, [first, second]: [f32; 2], time: &Time) {
+        let rate = time.sample_rate;
+        let all = |filters: &mut [Filter], shape: FilterShape| {
+            filters.iter_mut().for_each(|f| f.follow(&shape, time));
+        };
+        all(&mut self.low, FilterShape::low_pass(first, FLAT, rate));
+        all(&mut self.high, FilterShape::high_pass(first, FLAT, rate));
+        all(&mut self.middle, FilterShape::low_pass(second, FLAT, rate));
+        all(&mut self.top, FilterShape::high_pass(second, FLAT, rate));
+        self.turn
+            .follow(&FilterShape::all_pass(second, FLAT, rate), time);
+    }
+
+    /// The bands below and above the first frequency.
+    #[inline]
+    pub fn two(&mut self, x: Frame) -> [Frame; 2] {
+        [twice(&mut self.low, x), twice(&mut self.high, x)]
+    }
+
+    /// All three bands.
+    #[inline]
+    pub fn three(&mut self, x: Frame) -> [Frame; 3] {
+        let [low, high] = self.two(x);
+        [
+            self.turn.run(low),
+            twice(&mut self.middle, high),
+            twice(&mut self.top, high),
+        ]
+    }
+}
+
+#[inline]
+fn twice(filters: &mut [Filter; 2], x: Frame) -> Frame {
+    let [a, b] = filters;
+    b.run(a.run(x))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

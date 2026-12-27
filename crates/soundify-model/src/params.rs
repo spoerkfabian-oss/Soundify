@@ -5,16 +5,19 @@ use std::sync::LazyLock;
 
 use soundify_dsp::{
     effect_order, ArpSettings, EffectSettings, EnvelopeSettings, FilterSettings, LfoKind, LfoMode,
-    LfoRate, Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SampleSettings,
-    SubSettings, WarpMode, ARP_MODES, ARP_STEPS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES,
-    FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LFO_KINDS, LOOP_MODES, MACRO_COUNT,
-    MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES, WARP_MODES,
+    LfoRate, Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SampleSettings, SideChain,
+    SplitSettings, SubSettings, WarpMode, ARP_MODES, ARP_STEPS, CHAINS, EFFECTS, EXTRA_ENVELOPES,
+    FACTORY_NAMES, FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LFO_KINDS, LOOP_MODES,
+    MACRO_COUNT, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, OSCILLATOR_KINDS, OUTPUTS, SIDE_CHAINS,
+    SPLIT_MODES, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::choices::{
     Choice, FIRST_FILTERS, FIRST_TABLES, FIRST_WARPS, MORE_FILTERS, MORE_TABLES, MORE_WARPS,
 };
-use crate::effect_params::{slot_spec, Row, Shown, LATER_ROWS, ROWS};
+use crate::effect_params::{
+    end_specs, output_spec, slot_spec, split_specs, Row, Shown, LATER_ROWS, ROWS,
+};
 use crate::value::{Curve, Format};
 
 /// A parameter, as its place in the list of all parameters.
@@ -128,6 +131,12 @@ const AFTER_OSCILLATORS: usize = 2 * OSC_PARAMS.len();
 static ROWS_TABLE: [Row; ROWS.len()] = ROWS;
 static LATER_TABLE: [Row; LATER_ROWS.len()] = LATER_ROWS;
 
+/// First parameter of FX 1 or FX 2; the main chain is spread over the list.
+fn side_start(chain: usize) -> Option<usize> {
+    let side = chain.checked_sub(1)?.min(SIDE_CHAINS - 1);
+    Some(AFTER_LATER_ORDER + side * CHAIN_LEN)
+}
+
 /// The sub oscillator has 4 parameters, the noise source 3.
 const AFTER_SOURCES: usize = AFTER_OSCILLATORS + 7;
 /// Volume envelope, master, bend range and filter.
@@ -161,6 +170,11 @@ const AFTER_ORDER: usize = AFTER_EFFECTS + FIRST_EFFECTS;
 const FIRST_EFFECTS: usize = 9;
 const AFTER_LATER_EFFECTS: usize = AFTER_LFO_EXTRAS + LATER_ROWS.len();
 const AFTER_LATER_ORDER: usize = AFTER_LATER_EFFECTS + EFFECTS - FIRST_EFFECTS;
+/// FX 1 and FX 2: all settings of all effects, their order, then level and way of the chain.
+const CHAIN_ROWS: usize = ROWS.len() + LATER_ROWS.len();
+const CHAIN_LEN: usize = CHAIN_ROWS + EFFECTS + 2;
+const AFTER_CHAINS: usize = AFTER_LATER_ORDER + SIDE_CHAINS * CHAIN_LEN;
+const AFTER_SPLIT: usize = AFTER_CHAINS + 3;
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
 /// The button that sends oscillator C through the first filter, the second filter and the
 /// button that puts the filters in series.
@@ -335,8 +349,8 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         specs.extend(lfo_specs(number));
     }
     specs.extend((1..=FIRST_MACROS).map(macro_spec));
-    specs.extend(ROWS.iter().map(|row| row.spec()));
-    specs.extend((0..FIRST_EFFECTS).map(slot_spec));
+    specs.extend(ROWS.iter().map(|row| row.spec(0)));
+    specs.extend((0..FIRST_EFFECTS).map(|place| slot_spec(0, place)));
     specs.extend(OSC_PARAMS.map(|p| oscillator_spec(Oscillator::C, p)));
     specs.extend(from_c);
     specs.extend(filter_2);
@@ -380,8 +394,15 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     for number in 1..=LFO_COUNT {
         specs.extend(more_lfo_specs(number));
     }
-    specs.extend(LATER_ROWS.iter().map(|row| row.spec()));
-    specs.extend((FIRST_EFFECTS..EFFECTS).map(slot_spec));
+    specs.extend(LATER_ROWS.iter().map(|row| row.spec(0)));
+    specs.extend((FIRST_EFFECTS..EFFECTS).map(|place| slot_spec(0, place)));
+    for chain in 1..CHAINS {
+        specs.extend(ROWS.iter().chain(&LATER_ROWS).map(|row| row.spec(chain)));
+        specs.extend((0..EFFECTS).map(|place| slot_spec(chain, place)));
+        specs.extend(end_specs(chain));
+    }
+    specs.extend(split_specs());
+    specs.extend((0..OUTPUTS).map(output_spec));
     specs
 });
 
@@ -857,7 +878,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_LATER_ORDER;
+    pub const COUNT: usize = AFTER_SPLIT + OUTPUTS;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -1027,35 +1048,57 @@ impl ParamId {
         })
     }
 
-    /// The parameters of an effect, by its place in [`EFFECT_NAMES`](soundify_dsp::EFFECT_NAMES).
-    /// The first one switches it on.
-    pub fn effect(which: usize) -> impl Iterator<Item = Self> {
+    /// The parameters of an effect in a chain (by its place in
+    /// [`CHAIN_NAMES`](soundify_dsp::CHAIN_NAMES)), by its place in
+    /// [`EFFECT_NAMES`](soundify_dsp::EFFECT_NAMES). The first one switches it on.
+    pub fn effect(chain: usize, which: usize) -> impl Iterator<Item = Self> {
         let own = move |(_, row): &(Self, &Row)| row.effect == which;
-        Self::effect_rows().filter(own).map(|(id, _)| id)
+        Self::effect_rows(chain).filter(own).map(|(id, _)| id)
     }
 
-    /// A place in the order of the effects. It holds the number of an effect.
-    pub fn effect_place(place: usize) -> Self {
+    /// A place in the order of the effects of a chain. It holds the number of an effect.
+    pub fn effect_place(chain: usize, place: usize) -> Self {
         let place = place.min(EFFECTS - 1);
-        Self(match place.checked_sub(FIRST_EFFECTS) {
-            None => AFTER_EFFECTS + place,
-            Some(later) => AFTER_LATER_EFFECTS + later,
+        Self(if let Some(start) = side_start(chain) {
+            start + CHAIN_ROWS + place
+        } else if let Some(later) = place.checked_sub(FIRST_EFFECTS) {
+            AFTER_LATER_EFFECTS + later
+        } else {
+            AFTER_EFFECTS + place
         })
     }
 
-    /// All settings of all effects.
-    fn effect_rows() -> impl Iterator<Item = (Self, &'static Row)> {
-        let first = ROWS_TABLE.iter().enumerate();
-        let later = LATER_TABLE.iter().enumerate();
-        first
-            .map(|(i, row)| (Self(AFTER_MACROS + i), row))
-            .chain(later.map(|(i, row)| (Self(AFTER_LFO_EXTRAS + i), row)))
+    /// Level of FX 1 or FX 2, and the switch that sends it through the main chain. The main
+    /// chain has none.
+    pub fn chain_end(chain: usize) -> Option<[Self; 2]> {
+        let end = side_start(chain)? + CHAIN_ROWS + EFFECTS;
+        Some([Self(end), Self(end + 1)])
+    }
+
+    /// How the main sound is shared between the chains.
+    pub const SPLIT_MODE: Self = Self(AFTER_CHAINS);
+    /// Where the bands of the splitter meet.
+    pub const SPLIT_HERTZ: [Self; 2] = [Self(AFTER_CHAINS + 1), Self(AFTER_CHAINS + 2)];
+
+    /// The chain that a source or a filter goes to; `place` as in
+    /// [`Patch::outputs`](soundify_dsp::Patch::outputs).
+    pub fn output(place: usize) -> Self {
+        Self(AFTER_SPLIT + place.min(OUTPUTS - 1))
+    }
+
+    /// All settings of all effects of a chain.
+    fn effect_rows(chain: usize) -> impl Iterator<Item = (Self, &'static Row)> {
+        let side = side_start(chain);
+        let first = side.unwrap_or(AFTER_MACROS);
+        let later = side.map_or(AFTER_LFO_EXTRAS, |start| start + ROWS.len());
+        let ids = (first..).map(Self).zip(&ROWS_TABLE);
+        ids.chain((later..).map(Self).zip(&LATER_TABLE))
     }
 
     /// Whether a parameter of an effect does something at the moment. `effects` are the
     /// current settings.
     pub fn is_shown(self, effects: &EffectSettings) -> bool {
-        let Some(row) = self.effect_row() else {
+        let Some((_, row)) = self.effect_row() else {
             return true;
         };
         let synced = match row.effect {
@@ -1072,9 +1115,26 @@ impl ParamId {
         }
     }
 
-    fn effect_row(self) -> Option<&'static crate::effect_params::Row> {
-        let row = ROWS_TABLE.get(self.0.checked_sub(AFTER_MACROS)?);
-        row.or_else(|| LATER_TABLE.get(self.0.checked_sub(AFTER_LFO_EXTRAS)?))
+    /// The chain and the effect setting that it is, if it is one.
+    fn effect_row(self) -> Option<(usize, &'static Row)> {
+        let find = |first: usize, later: usize| {
+            let row = self.0.checked_sub(first).and_then(|i| ROWS_TABLE.get(i));
+            row.or_else(|| LATER_TABLE.get(self.0.checked_sub(later)?))
+        };
+        match self.0.checked_sub(AFTER_LATER_ORDER) {
+            None => Some((0, find(AFTER_MACROS, AFTER_LFO_EXTRAS)?)),
+            Some(place) if self.0 < AFTER_CHAINS => {
+                let chain = 1 + place / CHAIN_LEN;
+                let start = side_start(chain)?;
+                Some((chain, find(start, start + ROWS.len())?))
+            }
+            Some(_) => None,
+        }
+    }
+
+    /// FX 1 or FX 2, if it is the level of one.
+    fn chain_level(self) -> Option<usize> {
+        (1..CHAINS).find(|c| Self::chain_end(*c).is_some_and(|[level, _]| level == self))
     }
 
     /// The part of a note it belongs to if it can be modulated. Switches, tables, modes and
@@ -1106,8 +1166,9 @@ impl ParamId {
                 (_, 0 | 1) => return None,
                 (which, _) => Part::Filter(which),
             },
+            _ if Self::SPLIT_HERTZ.contains(&self) || self.chain_level().is_some() => Part::Effects,
             _ => {
-                let row = self.effect_row()?;
+                let (_, row) = self.effect_row()?;
                 return row.can_be_modulated().then_some(Part::Effects);
             }
         })
@@ -1322,8 +1383,18 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
         ParamId::AMP_RELEASE => amp.release = value,
         ParamId::MASTER => patch.master_gain = value,
         _ => {
-            if let Some(row) = id.effect_row().filter(|r| r.can_be_modulated()) {
-                (row.set)(&mut patch.effects, value);
+            if let Some((chain, row)) = id.effect_row().filter(|(_, r)| r.can_be_modulated()) {
+                let effects = match chain.checked_sub(1) {
+                    Some(side) => &mut patch.side_chains[side].effects,
+                    None => &mut patch.effects,
+                };
+                (row.set)(effects, value);
+            }
+            if let Some(chain) = id.chain_level() {
+                patch.side_chains[chain - 1].level = value;
+            }
+            if let Some(which) = ParamId::SPLIT_HERTZ.iter().position(|i| *i == id) {
+                patch.split.hertz[which] = value;
             }
             if let Some((which, place)) = id.filter_place() {
                 let filter = &mut patch.filters[which];
@@ -1416,14 +1487,39 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             },
         }
     };
-    let mut effects = EffectSettings::default();
-    for (id, row) in ParamId::effect_rows() {
-        (row.set)(&mut effects, value(id));
-    }
-    let places = std::array::from_fn(|i| value(ParamId::effect_place(i)) as usize);
-    effects.order = effect_order(&places);
+    let effects = |chain: usize| {
+        let mut effects = EffectSettings::default();
+        for (id, row) in ParamId::effect_rows(chain) {
+            (row.set)(&mut effects, value(id));
+        }
+        let places = std::array::from_fn(|i| value(ParamId::effect_place(chain, i)) as usize);
+        effects.order = effect_order(&places);
+        effects
+    };
     Patch {
-        effects,
+        effects: effects(0),
+        side_chains: std::array::from_fn(|side| {
+            let end = ParamId::chain_end(side + 1).map(|ids| ids.map(value));
+            let [level, into_main] = end.unwrap_or([1.0, 0.0]);
+            SideChain {
+                effects: effects(side + 1),
+                level,
+                into_main: into_main >= 0.5,
+            }
+        }),
+        split: SplitSettings {
+            mode: (value(ParamId::SPLIT_MODE) as usize).min(SPLIT_MODES.len() - 1),
+            hertz: ParamId::SPLIT_HERTZ.map(value),
+        },
+        // Places kept for later chains lead to the main one.
+        outputs: std::array::from_fn(|place| {
+            let chain = value(ParamId::output(place)) as usize;
+            if chain < CHAINS {
+                chain
+            } else {
+                0
+            }
+        }),
         oscillators: Oscillator::ALL.map(oscillator),
         sub: SubSettings {
             enabled: value(ParamId::SUB_ENABLED) >= 0.5,
@@ -1546,16 +1642,39 @@ mod tests {
             assert_eq!(key(p.kind), format!("{name}_kind"));
             assert_eq!(key(p.smooth), format!("{name}_smooth"));
         }
-        assert_eq!(key(ParamId::effect(0).next().unwrap()), "fx_hyper_enabled");
-        assert_eq!(key(ParamId::effect(8).next().unwrap()), "fx_eq_enabled");
+        assert_eq!(
+            key(ParamId::effect(0, 0).next().unwrap()),
+            "fx_hyper_enabled"
+        );
+        assert_eq!(key(ParamId::effect(0, 8).next().unwrap()), "fx_eq_enabled");
         for which in 0..EFFECTS {
-            let first = ParamId::effect(which).next().unwrap();
+            let first = ParamId::effect(0, which).next().unwrap();
             assert!(key(first).ends_with("_enabled"));
         }
-        assert_eq!(key(ParamId::effect_place(8)), "fx_order_9");
-        assert_eq!(key(ParamId::effect_place(9)), "fx_order_10");
+        assert_eq!(key(ParamId::effect_place(0, 8)), "fx_order_9");
+        assert_eq!(key(ParamId::effect_place(0, 9)), "fx_order_10");
         assert_eq!(key(ParamId(AFTER_LFO_EXTRAS - 1)), "lfo_10_smooth");
         assert_eq!(key(ParamId(AFTER_LFO_EXTRAS)), "fx_reverb_type");
+        for (chain, name) in (1..CHAINS).map(|c| (c, format!("fx_{c}"))) {
+            for which in 0..EFFECTS {
+                let own = ParamId::effect(chain, which);
+                for (own, main) in own.zip(ParamId::effect(0, which)) {
+                    let wanted = key(main).replacen("fx", &name, 1);
+                    assert_eq!(key(own), wanted);
+                    let group = format!("FX {chain} {}", main.spec().group);
+                    assert_eq!(own.spec().group, group);
+                }
+            }
+            let place = ParamId::effect_place(chain, 11);
+            assert_eq!(key(place), format!("{name}_order_12"));
+            let [level, into_main] = ParamId::chain_end(chain).unwrap();
+            assert_eq!(key(level), format!("{name}_level"));
+            assert_eq!(key(into_main), format!("{name}_into_main"));
+        }
+        assert_eq!(key(ParamId::SPLIT_MODE), "fx_split");
+        assert_eq!(key(ParamId::SPLIT_HERTZ[1]), "fx_split_high");
+        assert_eq!(key(ParamId::output(0)), "osc_a_output");
+        assert_eq!(key(ParamId::output(6)), "filter_2_output");
         for (i, p) in OSC_PARAMS.into_iter().enumerate() {
             assert_eq!(p as usize, i);
         }

@@ -1,10 +1,11 @@
 //! The mixer: loudness, place and way of every sound source.
 
 use egui::{vec2, Color32, RichText, Ui};
-use soundify_dsp::FILTER_COUNT;
+use soundify_dsp::{CHAIN_NAMES, FILTER_COUNT, FILTER_SOURCES};
 use soundify_model::{OscParam, Oscillator, ParamAccess, ParamId};
 
 use crate::editor::{section, switch, title};
+use crate::effects_panel::menu;
 use crate::filter_panel::series_button;
 use crate::knob::knob;
 use crate::sources::Sound;
@@ -98,6 +99,21 @@ fn source(ui: &mut Ui, sound: &Sound, strip: &Strip) {
             let hint = format!("Send it through filter {}", which + 1);
             toggle(ui, params, id, &name, &hint, strip.accent);
         }
+        output(ui, params, strip.place);
+    });
+}
+
+/// The effect chain that a source or a filter goes to.
+fn output(ui: &mut Ui, params: &dyn ParamAccess, place: usize) {
+    let id = ParamId::output(place);
+    let hint = if place < FILTER_SOURCES {
+        "The effects it goes through, as far as no filter takes it"
+    } else {
+        "The effects that the filtered sound goes through"
+    };
+    // A menu does not center itself.
+    ui.allocate_ui(vec2(62.0, 24.0), |ui| {
+        menu(ui, params, id, &CHAIN_NAMES, 62.0).on_hover_text(hint);
     });
 }
 
@@ -112,7 +128,10 @@ fn filters(ui: &mut Ui, sound: &Sound) {
             switch(ui, params, p.enabled);
             title(ui, &format!("FILTER {}", which + 1), accent);
         });
-        ui.vertical_centered(|ui| knob(ui, sound, p.cutoff, accent));
+        ui.vertical_centered(|ui| {
+            knob(ui, sound, p.cutoff, accent);
+            output(ui, params, FILTER_SOURCES + which);
+        });
         ui.add_space(8.0);
     }
     ui.vertical_centered(|ui| series_button(ui, params));

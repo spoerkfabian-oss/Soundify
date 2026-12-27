@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use soundify_dsp::{
     built_in_room, factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch,
-    Room, Sample, WarpMode, EFFECT_NAMES, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS,
+    Room, Sample, SideChain, WarpMode, EFFECT_NAMES, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS,
     SELF_TEST_SECONDS,
 };
 use soundify_model::{patch, Instrument, OscParam, Oscillator, ParamId, SharedState};
@@ -141,6 +141,13 @@ fn main() -> anyhow::Result<()> {
     patch.effects.enabled = effects.map(|_| true);
     patch.effects.compressor.multiband = true;
     measure("the same with all effects", patch);
+    patch.side_chains = std::array::from_fn(|_| SideChain {
+        effects: patch.effects,
+        ..Default::default()
+    });
+    patch.split.mode = 2;
+    measure("the same with all effects in all three chains", patch);
+    patch.split.mode = 0;
     patch.effects.enabled = effects;
     // Every effect alone behind a single simple note.
     for (which, name) in EFFECT_NAMES.iter().enumerate() {

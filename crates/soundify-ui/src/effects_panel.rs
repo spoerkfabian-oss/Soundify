@@ -1,16 +1,20 @@
 //! The effects: a list to switch and reorder them, and the knobs of those that are on.
 
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText, Sense, Ui};
-use soundify_dsp::{EffectSettings, EFFECTS, EFFECT_NAMES};
+use soundify_dsp::{EffectSettings, CHAINS, CHAIN_NAMES, EFFECTS, EFFECT_NAMES, SPLIT_MODES};
 use soundify_model::{patch, Format, ParamAccess, ParamId, SharedState};
 
 use crate::knob::{knob, KNOB_WIDTH};
+use crate::number::number;
 use crate::room_menu::RoomMenu;
 use crate::sources::Sound;
 use crate::theme;
 
 const LIST_WIDTH: f32 = 176.0;
 const ROW_GAP: f32 = 3.0;
+/// Height of the line with the chains, and the space around it.
+const CHAIN_HEIGHT: f32 = 24.0;
+const CHAIN_GAP: f32 = 4.0;
 /// Width of the place that switches an effect on.
 const SWITCH_WIDTH: f32 = 30.0;
 /// Width of a menu among the knobs.
@@ -38,6 +42,8 @@ const CONVOLVER: usize = 11;
 pub struct EffectsPanel {
     /// The effect that is being dragged.
     dragged: Option<usize>,
+    /// The chain that is shown.
+    chain: usize,
     room: RoomMenu,
 }
 
@@ -49,19 +55,57 @@ impl EffectsPanel {
 
     /// Draws list and knobs with a fixed height.
     pub fn show(&mut self, ui: &mut Ui, sound: &Sound, height: f32) {
-        let effects = patch(|id| sound.params.get(id)).effects;
+        let patch = patch(|id| sound.params.get(id));
+        let effects = match self.chain.checked_sub(1) {
+            Some(side) => patch.side_chains[side].effects,
+            None => patch.effects,
+        };
         ui.horizontal_top(|ui| {
-            self.list(ui, sound.params, &effects, height);
+            let layout = egui::Layout::top_down(egui::Align::Min);
+            ui.allocate_ui_with_layout(vec2(LIST_WIDTH, height), layout, |ui| {
+                ui.spacing_mut().item_spacing = vec2(CHAIN_GAP, CHAIN_GAP);
+                self.chains(ui);
+                let rest = height - CHAIN_HEIGHT - CHAIN_GAP;
+                self.list(ui, sound.params, &effects, rest);
+            });
             let size = vec2(ui.available_width(), height);
             let layout = egui::Layout::top_down(egui::Align::Min);
             ui.allocate_ui_with_layout(size, layout, |ui| {
+                chain_settings(ui, sound, self.chain, patch.split.mode);
+                let height = height - CHAIN_HEIGHT - ui.spacing().item_spacing.y;
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
                     .max_height(height)
                     // Dragging belongs to the knobs.
                     .drag_to_scroll(false)
-                    .show(ui, |ui| knobs(ui, sound, &effects, &mut self.room));
+                    .show(ui, |ui| {
+                        knobs(ui, sound, self.chain, &effects, &mut self.room)
+                    });
             });
+        });
+    }
+
+    /// The buttons that choose the chain.
+    fn chains(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            for (chain, name) in CHAIN_NAMES.iter().enumerate() {
+                let chosen = self.chain == chain;
+                let gaps = (CHAINS - 1) as f32 * CHAIN_GAP;
+                let width = (LIST_WIDTH - gaps) / CHAINS as f32;
+                let button = egui::Button::new(RichText::new(*name).font(theme::small_font()))
+                    .selected(chosen)
+                    .min_size(vec2(width, CHAIN_HEIGHT));
+                let hint = if chain == 0 {
+                    "The effects that everything goes through"
+                } else {
+                    "Effects of their own, for sources that OUT on the page MIX sends here, or \
+                     for parts of the main sound (SPLIT)"
+                };
+                if ui.add(button).on_hover_text(hint).clicked() {
+                    self.chain = chain;
+                    self.dragged = None;
+                }
+            }
         });
     }
 
@@ -73,6 +117,7 @@ impl EffectsPanel {
         effects: &EffectSettings,
         height: f32,
     ) {
+        let chain = self.chain;
         let (rect, _) = ui.allocate_exact_size(vec2(LIST_WIDTH, height), Sense::hover());
         let count = EFFECTS as f32;
         let row_height = (height + ROW_GAP) / count - ROW_GAP;
@@ -89,7 +134,7 @@ impl EffectsPanel {
             let response = ui.interact(rect, id, Sense::click_and_drag());
             let on = effects.enabled[which];
             if response.clicked() {
-                switch(params, which, !on);
+                switch(params, chain, which, !on);
             }
             if response.drag_started() {
                 self.dragged = Some(which);
@@ -120,7 +165,7 @@ impl EffectsPanel {
             let order = moved(effects.order, dragged, place);
             if order != effects.order {
                 for (place, which) in order.into_iter().enumerate() {
-                    let id = ParamId::effect_place(place);
+                    let id = ParamId::effect_place(chain, place);
                     let position = id.spec().curve.position(which as f32);
                     if params.get(id) != position {
                         params.change(id, position);
@@ -145,8 +190,8 @@ fn moved(order: [usize; EFFECTS], which: usize, place: usize) -> [usize; EFFECTS
     new
 }
 
-fn switch(params: &dyn ParamAccess, which: usize, on: bool) {
-    if let Some(id) = ParamId::effect(which).next() {
+fn switch(params: &dyn ParamAccess, chain: usize, which: usize, on: bool) {
+    if let Some(id) = ParamId::effect(chain, which).next() {
         params.change(id, if on { 1.0 } else { 0.0 });
     }
 }
@@ -178,15 +223,57 @@ fn paint_row(ui: &Ui, rect: Rect, name: &str, color: Color32, on: bool, active: 
     }
 }
 
+/// A line with the settings of the chain itself: the splitter in front of the main chain, level
+/// and way of the others.
+fn chain_settings(ui: &mut Ui, sound: &Sound, chain: usize, split: usize) {
+    let line = vec2(ui.available_width(), CHAIN_HEIGHT);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(line, layout, |ui| {
+        let small = |text: &str| RichText::new(text).font(theme::small_font());
+        let Some([level, into_main]) = ParamId::chain_end(chain) else {
+            let accent = theme::ACCENT_MAIN;
+            ui.label(small("SPLIT").color(theme::TEXT_DIM));
+            menu(ui, sound.params, ParamId::SPLIT_MODE, &SPLIT_MODES, 120.0).on_hover_text(
+                "Shares the sound between the chains: the first part stays in Main, the second \
+                 goes to FX 1, the third to FX 2",
+            );
+            // Two bands meet at one place, three at two.
+            let bands = [split == 1 || split == 2, split == 2];
+            for (id, _) in ParamId::SPLIT_HERTZ.into_iter().zip(bands).filter(|b| b.1) {
+                number(ui, sound, id, 110.0, accent);
+            }
+            if split > 0 {
+                let parts = [
+                    "",
+                    "HIGH in FX 1",
+                    "MID in FX 1, HIGH in FX 2",
+                    "SIDE in FX 1",
+                ];
+                let text = parts.get(split).copied().unwrap_or_default();
+                ui.label(small(text).color(theme::TEXT_DIM));
+            }
+            return;
+        };
+        number(ui, sound, level, 110.0, theme::ACCENT_MAIN);
+        toggle(ui, sound.params, into_main, theme::ACCENT_MAIN);
+        let text = if sound.params.get(into_main) >= 0.5 {
+            "Then through the effects of Main"
+        } else {
+            "Past the effects of Main"
+        };
+        ui.label(small(text).color(theme::TEXT_DIM));
+    });
+}
+
 /// One section per effect that is on, in their order.
-fn knobs(ui: &mut Ui, sound: &Sound, effects: &EffectSettings, room: &mut RoomMenu) {
+fn knobs(ui: &mut Ui, sound: &Sound, chain: usize, effects: &EffectSettings, room: &mut RoomMenu) {
     let mut any = false;
     for which in effects.order {
         if effects.enabled.get(which) != Some(&true) {
             continue;
         }
         any = true;
-        section(ui, sound, effects, which, room);
+        section(ui, sound, effects, (chain, which), room);
     }
     if !any {
         ui.add_space(24.0);
@@ -201,7 +288,7 @@ fn section(
     ui: &mut Ui,
     sound: &Sound,
     effects: &EffectSettings,
-    which: usize,
+    (chain, which): (usize, usize),
     room: &mut RoomMenu,
 ) {
     let color = COLORS[which];
@@ -211,13 +298,13 @@ fn section(
             ui.allocate_ui_with_layout(vec2(92.0, 74.0), layout, |ui| {
                 ui.set_width(92.0);
                 crate::editor::title(ui, EFFECT_NAMES[which], color);
-                for id in ParamId::effect(which).skip(1) {
+                for id in ParamId::effect(chain, which).skip(1) {
                     if id.spec().format == Format::Switch {
                         toggle(ui, sound.params, id, color);
                     }
                 }
             });
-            let shown = ParamId::effect(which).skip(1);
+            let shown = ParamId::effect(chain, which).skip(1);
             let shown = shown.filter(|id| id.spec().format != Format::Switch);
             let shown: Vec<_> = shown.filter(|id| id.is_shown(effects)).collect();
             if which == CONVOLVER {
@@ -255,20 +342,34 @@ fn choose(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, names: &[&str]) {
     ui.allocate_ui_with_layout(vec2(MENU_WIDTH, 74.0), layout, |ui| {
         ui.set_width(MENU_WIDTH);
         ui.add_space(12.0);
-        let small = |text: &str| RichText::new(text).font(theme::small_font());
-        egui::ComboBox::from_id_salt(&spec.key)
-            .selected_text(small(&spec.text(params.get(id))))
-            .width(MENU_WIDTH)
-            .show_ui(ui, |ui| {
-                let chosen = spec.text(params.get(id));
-                for (i, name) in names.iter().enumerate() {
-                    if ui.selectable_label(chosen == *name, *name).clicked() {
-                        params.change(id, spec.curve.position(i as f32));
-                    }
-                }
-            });
-        ui.label(small(spec.label).color(theme::TEXT_DIM));
+        menu(ui, params, id, names, MENU_WIDTH);
+        let label = RichText::new(spec.label).font(theme::small_font());
+        ui.label(label.color(theme::TEXT_DIM));
     });
+}
+
+/// The menu of a parameter with names.
+pub(crate) fn menu(
+    ui: &mut Ui,
+    params: &dyn ParamAccess,
+    id: ParamId,
+    names: &[&str],
+    width: f32,
+) -> egui::Response {
+    let spec = id.spec();
+    let chosen = spec.text(params.get(id));
+    let text = RichText::new(&chosen).font(theme::small_font());
+    let menu = egui::ComboBox::from_id_salt(&spec.key)
+        .selected_text(text)
+        .width(width);
+    let shown = menu.show_ui(ui, |ui| {
+        for (i, name) in names.iter().enumerate() {
+            if ui.selectable_label(chosen == *name, *name).clicked() {
+                params.change(id, spec.curve.position(i as f32));
+            }
+        }
+    });
+    shown.response
 }
 
 fn toggle(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId, color: Color32) {
