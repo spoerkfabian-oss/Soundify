@@ -84,6 +84,12 @@ const GRAIN_KNOBS: [OscParam; 4] = [
     OscParam::Spray,
     OscParam::Level,
 ];
+const SPECTRAL_KNOBS: [OscParam; 4] = [
+    OscParam::Stretch,
+    OscParam::Shift,
+    OscParam::Smear,
+    OscParam::Level,
+];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
 const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
 
@@ -512,7 +518,14 @@ fn oscillator(
     section(ui, |ui| {
         ui.horizontal(|ui| {
             switch(ui, params, id(OscParam::Enabled));
-            kind_menu(ui, params, id(OscParam::Kind), kind, name, accent);
+            kind_menu(
+                ui,
+                params,
+                [OscParam::Kind, OscParam::Scan].map(id),
+                kind,
+                name,
+                accent,
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 ui.spacing_mut().button_padding.x = 3.0;
@@ -537,13 +550,14 @@ fn oscillator(
             let gap = ui.spacing().item_spacing.x;
             let width = ((ui.available_width() - gap) / 2.0).max(20.0);
             if kind != 0 {
-                let width = if kind == 1 {
-                    width
-                } else {
-                    (2.0 * width - gap) / 3.0
-                };
+                let count = [1.0, 2.0, 3.0, 4.0][kind.min(3)];
+                let width = (2.0 * width + gap * (2.0 - count)) / count;
                 number(ui, sound, id(OscParam::Root), width, accent);
-                if kind == 1 {
+                if kind == 3 {
+                    number(ui, sound, id(OscParam::Scan), width, accent);
+                    number(ui, sound, id(OscParam::Clean), width, accent);
+                }
+                if kind != 2 {
                     list_menu(ui, params, id(OscParam::LoopMode), &LOOP_MODES, width);
                 } else {
                     number(ui, sound, id(OscParam::Scan), width, accent);
@@ -561,7 +575,8 @@ fn oscillator(
         let knobs = match kind {
             0 => KNOBS,
             1 => SAMPLE_KNOBS,
-            _ => GRAIN_KNOBS,
+            2 => GRAIN_KNOBS,
+            _ => SPECTRAL_KNOBS,
         };
         ui.horizontal(|ui| {
             for param in knobs {
@@ -575,7 +590,7 @@ fn oscillator(
 fn kind_menu(
     ui: &mut Ui,
     params: &dyn ParamAccess,
-    id: ParamId,
+    [id, scan]: [ParamId; 2],
     chosen: usize,
     name: &str,
     accent: Color32,
@@ -585,12 +600,16 @@ fn kind_menu(
         for (i, kind) in OSCILLATOR_KINDS.iter().enumerate() {
             if ui.selectable_label(i == chosen, *kind).clicked() {
                 params.change(id, id.spec().curve.position(i as f32));
+                // Standing still is a surprise for who has not heard the recording yet.
+                if i == 3 && chosen != 3 && params.get(scan) == scan.spec().default {
+                    params.change(scan, scan.spec().curve.position(1.0));
+                }
                 ui.close_menu();
             }
         }
     })
     .response
-    .on_hover_text("Wavetable, a recording, or a recording cut into grains");
+    .on_hover_text("Wavetable, a recording, a recording cut into grains, or its tones");
 }
 
 /// A menu for a choice that one parameter holds.

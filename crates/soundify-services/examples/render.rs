@@ -112,9 +112,20 @@ fn main() -> anyhow::Result<()> {
 
     // Recordings; the engine is the same, only the sound differs.
     let recording: Vec<[f32; 2]> = (0..10 * RATE)
-        .map(|i| [(i as f32 * 0.05).sin(), (i as f32 * 0.051).sin()])
+        .map(|i| {
+            // With noise, so that it has as many tones as an oscillator can play.
+            let noise = (i as f32 * 12.9898).sin() * 43_758.547;
+            let noise = 0.3 * (noise - noise.floor() - 0.5);
+            [
+                (i as f32 * 0.05).sin() + noise,
+                (i as f32 * 0.051).sin() + noise,
+            ]
+        })
         .collect();
+    let start = Instant::now();
     let recording = Arc::new(Sample::new(&recording, RATE as f32));
+    let seconds_needed = start.elapsed().as_secs_f32();
+    println!("a recording of 10 s is ready after {seconds_needed:.2} s");
     for (kind, name) in OSCILLATOR_KINDS.iter().enumerate().skip(1) {
         for unison in [1, 5, 16] {
             let mut p = patch;

@@ -4,8 +4,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod bounce;
 mod midi_button;
 mod monitor;
+mod send_button;
 mod sound;
 mod update_window;
 mod window_bar;

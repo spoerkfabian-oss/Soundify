@@ -7,7 +7,7 @@ use crate::own_room::RoomStore;
 use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
 use crate::scope::Scope;
-use soundify_dsp::{ModulationState, Transport, LFO_COUNT};
+use soundify_dsp::{ModulationState, Transport, CLIP_COUNT, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// A set of MIDI notes: bit `n` stands for note `n`.
@@ -67,6 +67,8 @@ pub struct SharedState {
     clip_runs: AtomicBool,
     /// Place in the pattern plus 1 (`f32` bits), or 0 if it stands still.
     clip_place: AtomicU32,
+    /// The key that was played last plus 1, or 0 for none yet.
+    last_key: AtomicU32,
     midi: MidiState,
     matrix: ModMatrix,
     /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
@@ -138,6 +140,39 @@ impl SharedState {
     pub(crate) fn report_clip_place(&self, place: Option<f32>) {
         let bits = place.map_or(0.0, |p| p + 1.0).to_bits();
         self.clip_place.store(bits, Ordering::Relaxed);
+    }
+
+    /// The sound as it is now, apart from the parameters: tables, recordings, room, modulation,
+    /// patterns, tempo, mod wheel and the last key. Shares the large parts.
+    pub fn copy_sound(&self) -> Self {
+        let copy = Self::default();
+        copy.own_tables.copy_from(&self.own_tables);
+        copy.own_samples.copy_from(&self.own_samples);
+        copy.room.set(Some(self.room.get()));
+        // What was saved can be loaded; anything else would be shown elsewhere already.
+        let _ = copy.matrix.load(self.matrix.save().as_deref());
+        for which in 0..CLIP_COUNT {
+            copy.clips.set(which, self.clips.get(which));
+        }
+        copy.set_tempo(self.tempo());
+        copy.report_key(Some(self.last_key()));
+        copy.midi.copy_wheel(&self.midi);
+        copy
+    }
+
+    /// The key that was played last; C4 at the start.
+    pub fn last_key(&self) -> u8 {
+        match self.last_key.load(Ordering::Relaxed) {
+            0 => 60,
+            key => (key - 1).min(127) as u8,
+        }
+    }
+
+    /// Audio thread: reports the key that was played last.
+    pub(crate) fn report_key(&self, key: Option<u8>) {
+        if let Some(key) = key {
+            self.last_key.store(u32::from(key) + 1, Ordering::Relaxed);
+        }
     }
 
     /// What just played, for displays.

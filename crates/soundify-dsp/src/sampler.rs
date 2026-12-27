@@ -43,6 +43,14 @@ pub struct SampleSettings {
     pub scan: f32,
     /// Random pitch of the grains in semitones, up or down.
     pub scatter: f32,
+    /// Pulls the tones of a recording apart (up to 1) or together (down to -1).
+    pub stretch: f32,
+    /// Moves all tones by this many times the pitch of the note.
+    pub shift: f32,
+    /// Leaves out the soft tones; 1 keeps only the loudest.
+    pub clean: f32,
+    /// How long tones hang on, 0 to 1.
+    pub smear: f32,
 }
 
 impl Default for SampleSettings {
@@ -58,6 +66,10 @@ impl Default for SampleSettings {
             spray: 0.02,
             scan: 0.0,
             scatter: 0.0,
+            stretch: 0.0,
+            shift: 0.0,
+            clean: 0.0,
+            smear: 0.0,
         }
     }
 }
@@ -68,10 +80,23 @@ pub struct SampleBlock {
     settings: SampleSettings,
 }
 
+impl SampleBlock {
+    pub(crate) fn settings(&self) -> &SampleSettings {
+        &self.settings
+    }
+
+    /// The places in a recording.
+    pub(crate) fn bounds(&self, sample: &Sample) -> Bounds {
+        bounds(&self.settings, sample)
+    }
+}
+
 /// Follows the settings without steps.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SampleControl {
     start: Smoother,
+    stretch: Smoother,
+    shift: Smoother,
 }
 
 impl SampleControl {
@@ -80,6 +105,8 @@ impl SampleControl {
         SampleBlock {
             settings: SampleSettings {
                 start: self.start.follow(s.start, coefficient),
+                stretch: self.stretch.follow(s.stretch, coefficient),
+                shift: self.shift.follow(s.shift, coefficient),
                 ..*s
             },
         }
@@ -319,10 +346,10 @@ impl Sampler {
 }
 
 /// Places in samples of the recording.
-struct Bounds {
-    start: f64,
-    end: f64,
-    loop_start: f64,
+pub(crate) struct Bounds {
+    pub start: f64,
+    pub end: f64,
+    pub loop_start: f64,
     /// Lengths of the blend of a loop and of the fades where it is cut.
     blend: f64,
     cut: f64,

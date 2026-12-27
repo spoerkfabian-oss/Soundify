@@ -136,10 +136,10 @@ impl Default for ClipSettings {
 }
 
 impl ClipSettings {
-    fn factor(&self) -> f64 {
-        [0.25, 0.5, 1.0, 2.0, 4.0]
-            .get(self.speed)
-            .map_or(1.0, |f| *f)
+    /// How many times faster than drawn the pattern runs.
+    pub fn factor(&self) -> f64 {
+        const FACTORS: [f64; CLIP_SPEEDS.len()] = [0.25, 0.5, 1.0, 2.0, 4.0];
+        FACTORS.get(self.speed).map_or(1.0, |f| *f)
     }
 
     /// Time with swing for a time in the pattern. Always growing, so the order of notes stays.

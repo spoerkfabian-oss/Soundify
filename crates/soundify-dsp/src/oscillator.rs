@@ -5,6 +5,7 @@ use crate::halfband::{Halfband, DOUBLE_BLOCK};
 use crate::patch::{OscillatorSettings, MODULATORS, OSCILLATOR_COUNT};
 use crate::sampler::{SampleBlock, SampleControl, Sampler, Voices};
 use crate::smoothing::Smoother;
+use crate::spectral::Spectral;
 use crate::tables::{SampleRef, TableRef, Tables};
 use crate::warp::{WarpMode, WarpedCycle};
 use crate::wavetable::{Reader, Wavetable};
@@ -30,6 +31,8 @@ pub enum Wave {
     Sample(SampleRef),
     /// A recording, cut into grains.
     Grains(SampleRef),
+    /// The tones of an own recording.
+    Spectral(SampleRef),
 }
 
 /// What an oscillator plays. A change of it is faded.
@@ -63,7 +66,8 @@ impl Source {
         match own.kind {
             0 => {}
             1 => return Self::plain(Wave::Sample(recording)),
-            _ => return Self::plain(Wave::Grains(recording)),
+            2 => return Self::plain(Wave::Grains(recording)),
+            _ => return Self::plain(Wave::Spectral(recording)),
         }
         Self {
             wave: wave(which, own),
@@ -107,7 +111,7 @@ impl<'a> Waves<'a> {
         match wave {
             Wave::Table(table) => self.tables.get(table),
             Wave::Warped(which) => self.warped.get(which).map(WarpedCycle::table),
-            Wave::Sample(_) | Wave::Grains(_) => None,
+            Wave::Sample(_) | Wave::Grains(_) | Wave::Spectral(_) => None,
         }
     }
 }
@@ -312,6 +316,7 @@ impl Oscillator {
         note: f32,
         velocity: f32,
         mut random: impl FnMut() -> u32,
+        spectral: Option<&mut Spectral>,
     ) {
         for phase in &mut self.phases {
             *phase = random();
@@ -324,6 +329,9 @@ impl Oscillator {
         self.source = block.source;
         self.fm.start();
         self.sampler.start(self.phases[1]);
+        if let Some(spectral) = spectral {
+            spectral.start(self.phases[1]);
+        }
         self.again = false;
     }
 
@@ -343,12 +351,16 @@ impl Oscillator {
         waves: &Waves,
         note: f32,
         velocity: f32,
+        mut spectral: Option<&mut Spectral>,
         len: usize,
         out: &mut StereoBlock,
     ) {
         // Switching the source would click: fade out in this block, switch, fade in in the
         // next.
-        let recorded = matches!(self.source.wave, Wave::Sample(_) | Wave::Grains(_));
+        let recorded = matches!(
+            self.source.wave,
+            Wave::Sample(_) | Wave::Grains(_) | Wave::Spectral(_)
+        );
         let again = std::mem::take(&mut self.again) && recorded;
         let switching = self.source != block.source || again;
         let targets = if switching {
@@ -371,6 +383,24 @@ impl Oscillator {
             })
         };
         let silent = from == targets && targets == [[0.0; 2]; MAX_UNISON];
+        let tones = spectral.as_deref_mut();
+        if let (Wave::Spectral(sample), Some(tones), false) = (wave, tones, silent) {
+            if let Some(sample) = waves.tables.sample(sample) {
+                let voices = Voices {
+                    ratios: &block.ratios,
+                    from: &from,
+                    to: &targets,
+                    count: block.count,
+                };
+                let (s, rate) = (&block.sample, waves.sample_rate);
+                tones.render(sample, s, &voices, note, rate, len, out);
+                self.fm.finish(waves.halfband, len, out);
+                if switching {
+                    self.switch(block, spectral);
+                }
+                return;
+            }
+        }
         if let (Wave::Sample(sample) | Wave::Grains(sample), false) = (wave, silent) {
             if let Some(sample) = waves.tables.sample(sample) {
                 let voices = Voices {
@@ -396,7 +426,7 @@ impl Oscillator {
                 }
                 self.fm.add(waves.halfband, &sound, len, out);
                 if switching {
-                    self.switch(block);
+                    self.switch(block, spectral);
                 }
                 return;
             }
@@ -456,16 +486,19 @@ impl Oscillator {
             }
         }
         if switching {
-            self.switch(block);
+            self.switch(block, spectral);
         }
     }
 
     /// Goes on with another source, while nothing is heard.
-    fn switch(&mut self, block: &OscillatorBlock) {
+    fn switch(&mut self, block: &OscillatorBlock, spectral: Option<&mut Spectral>) {
         self.source = block.source;
         self.fm.forget_levels();
         self.levels = [None; MAX_UNISON];
         self.sampler.start(self.phases[1]);
+        if let Some(spectral) = spectral {
+            spectral.start(self.phases[1]);
+        }
     }
 }
 
@@ -672,12 +705,21 @@ mod tests {
         let (narrow, wide) = (with(0.0), with(1.0));
         let render = |o: &mut Oscillator, block: &OscillatorBlock, note: f32| {
             let mut out = [[0.0; CONTROL_BLOCK]; 2];
-            o.render(block, block, &waves, note, 1.0, CONTROL_BLOCK, &mut out);
+            o.render(
+                block,
+                block,
+                &waves,
+                note,
+                1.0,
+                None,
+                CONTROL_BLOCK,
+                &mut out,
+            );
         };
         let (low, high) = (0.001, 0.016);
         let table = waves.get(Source::table(0).wave).unwrap();
         let mut o = Oscillator::default();
-        o.start(&narrow, low, 1.0, || 0);
+        o.start(&narrow, low, 1.0, || 0, None);
         render(&mut o, &narrow, low);
         let centre_only = [None, Some(table.level(low)), None];
         assert_eq!(o.levels[..3], centre_only, "the centre voice has its own");

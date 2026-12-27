@@ -56,7 +56,7 @@ pub struct OscillatorSettings {
 }
 
 /// What an oscillator can be. The order is part of saved sounds: never reorder.
-pub const OSCILLATOR_KINDS: [&str; 3] = ["Wavetable", "Sample", "Grains"];
+pub const OSCILLATOR_KINDS: [&str; 4] = ["Wavetable", "Sample", "Grains", "Spectral"];
 
 impl OscillatorSettings {
     /// A single plain voice in the centre at full level.

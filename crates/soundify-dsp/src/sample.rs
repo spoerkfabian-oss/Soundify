@@ -3,6 +3,8 @@
 use realfft::num_complex::Complex32;
 use realfft::RealFftPlanner;
 
+use crate::partials::Partials;
+
 /// Longest recording in seconds; the rest is cut.
 pub const MAX_SAMPLE_SECONDS: f32 = 30.0;
 /// Silence around every level, so that reading at the edges needs no decisions.
@@ -38,6 +40,7 @@ pub struct Sample {
     /// The end leads back to the start, as in recordings made for loops.
     seamless: bool,
     levels: Vec<Vec<[f32; 2]>>,
+    partials: Partials,
 }
 
 impl Sample {
@@ -54,62 +57,18 @@ impl Sample {
         // is quick to transform and to halve.
         let padded = (len + 256).next_multiple_of(4_096);
         let seamless = is_seamless(&sound[..len]);
-        let mut planner = RealFftPlanner::<f32>::new();
-        let forward = planner.plan_fft_forward(padded);
-        let spectra = [0, 1].map(|side| {
-            let mut input = vec![0.0; padded];
-            let clean = |s: f32| if s.is_finite() { s } else { 0.0 };
-            for (to, from) in input.iter_mut().zip(&sound[..len]) {
-                *to = clean(from[side]);
-            }
-            if seamless {
-                // The sound goes on beyond both ends, so that nothing rings at the seam.
-                for i in 0..AROUND {
-                    input[len + i] = clean(sound[i][side]);
-                    input[padded - 1 - i] = clean(sound[len - 1 - i][side]);
-                }
-            }
-            let mut bins = forward.make_output_vec();
-            forward
-                .process(&mut input, &mut bins)
-                .expect("the buffers were made for this transform");
-            bins
+        let sound = &sound[..len];
+        // Both take a while.
+        let (levels, partials) = std::thread::scope(|threads| {
+            let partials = threads.spawn(|| Partials::new(sound, rate));
+            (levels(sound, padded, seamless), partials.join())
         });
-        let mut levels = Vec::new();
-        let mut level_len = 2 * padded;
-        while level_len >= MIN_LEN && levels.len() < 12 {
-            let inverse = planner.plan_fft_inverse(level_len);
-            let mut level = vec![[0.0; 2]; level_len + 2 * GUARD];
-            for (side, spectrum) in spectra.iter().enumerate() {
-                let mut bins = inverse.make_input_vec();
-                let kept = level_len / 4;
-                for (k, (to, from)) in bins.iter_mut().zip(spectrum).take(kept).enumerate() {
-                    // The top harmonics fade out, or edges would ring.
-                    let above = (k as f32 / kept as f32 - 0.9).max(0.0) * 10.0;
-                    let fade = 0.5 + 0.5 * (std::f32::consts::PI * above).cos();
-                    *to = *from * Complex32::new(fade / padded as f32, 0.0);
-                }
-                let mut out = inverse.make_output_vec();
-                inverse
-                    .process(&mut bins, &mut out)
-                    .expect("the buffers were made for this transform");
-                for (to, from) in level[GUARD..].iter_mut().zip(out) {
-                    to[side] = from;
-                }
-                if seamless {
-                    for i in 0..GUARD {
-                        level[i][side] = level[level_len + i][side];
-                    }
-                }
-            }
-            levels.push(level);
-            level_len /= 2;
-        }
         Self {
             len,
             rate,
             seamless,
             levels,
+            partials: partials.unwrap_or_default(),
         }
     }
 
@@ -126,6 +85,11 @@ impl Sample {
     /// Whether it can start over at its end without a blend.
     pub(crate) fn is_seamless(&self) -> bool {
         self.seamless
+    }
+
+    /// The tones it consists of.
+    pub(crate) fn partials(&self) -> &Partials {
+        &self.partials
     }
 
     /// Samples of the recording per second.
@@ -153,6 +117,63 @@ impl Sample {
             audible: if top > HIGHEST { 0.0 } else { 1.0 },
         }
     }
+}
+
+/// The versions with ever fewer harmonics; `padded` is the length to transform.
+fn levels(sound: &[[f32; 2]], padded: usize, seamless: bool) -> Vec<Vec<[f32; 2]>> {
+    let len = sound.len();
+    let mut planner = RealFftPlanner::<f32>::new();
+    let forward = planner.plan_fft_forward(padded);
+    let spectra = [0, 1].map(|side| {
+        let mut input = vec![0.0; padded];
+        let clean = |s: f32| if s.is_finite() { s } else { 0.0 };
+        for (to, from) in input.iter_mut().zip(&sound[..len]) {
+            *to = clean(from[side]);
+        }
+        if seamless {
+            // The sound goes on beyond both ends, so that nothing rings at the seam.
+            for i in 0..AROUND {
+                input[len + i] = clean(sound[i][side]);
+                input[padded - 1 - i] = clean(sound[len - 1 - i][side]);
+            }
+        }
+        let mut bins = forward.make_output_vec();
+        forward
+            .process(&mut input, &mut bins)
+            .expect("the buffers were made for this transform");
+        bins
+    });
+    let mut levels = Vec::new();
+    let mut level_len = 2 * padded;
+    while level_len >= MIN_LEN && levels.len() < 12 {
+        let inverse = planner.plan_fft_inverse(level_len);
+        let mut level = vec![[0.0; 2]; level_len + 2 * GUARD];
+        for (side, spectrum) in spectra.iter().enumerate() {
+            let mut bins = inverse.make_input_vec();
+            let kept = level_len / 4;
+            for (k, (to, from)) in bins.iter_mut().zip(spectrum).take(kept).enumerate() {
+                // The top harmonics fade out, or edges would ring.
+                let above = (k as f32 / kept as f32 - 0.9).max(0.0) * 10.0;
+                let fade = 0.5 + 0.5 * (std::f32::consts::PI * above).cos();
+                *to = *from * Complex32::new(fade / padded as f32, 0.0);
+            }
+            let mut out = inverse.make_output_vec();
+            inverse
+                .process(&mut bins, &mut out)
+                .expect("the buffers were made for this transform");
+            for (to, from) in level[GUARD..].iter_mut().zip(out) {
+                to[side] = from;
+            }
+            if seamless {
+                for i in 0..GUARD {
+                    level[i][side] = level[level_len + i][side];
+                }
+            }
+        }
+        levels.push(level);
+        level_len /= 2;
+    }
+    levels
 }
 
 /// Weights of the six samples around a place, as polynomials of the way between the two in

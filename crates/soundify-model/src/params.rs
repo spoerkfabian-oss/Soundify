@@ -83,6 +83,10 @@ pub enum OscParam {
     Spray,
     Scan,
     Scatter,
+    Stretch,
+    Shift,
+    Clean,
+    Smear,
 }
 
 const OSC_PARAMS: [OscParam; 15] = [
@@ -124,6 +128,14 @@ const SAMPLE_PARAMS: [OscParam; 11] = [
     OscParam::Spray,
     OscParam::Scan,
     OscParam::Scatter,
+];
+
+/// Taking recordings apart into tones came after that.
+const SPECTRAL_PARAMS: [OscParam; 4] = [
+    OscParam::Stretch,
+    OscParam::Shift,
+    OscParam::Clean,
+    OscParam::Smear,
 ];
 
 /// Oscillators A and B. C came later and stands further down.
@@ -179,6 +191,7 @@ const AFTER_SPLIT: usize = AFTER_CHAINS + 3;
 const AFTER_OUTPUTS: usize = AFTER_SPLIT + OUTPUTS;
 /// Parameters of the sequencer.
 const CLIP_PARAMS: usize = 8;
+const AFTER_CLIPS: usize = AFTER_OUTPUTS + CLIP_PARAMS;
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
 /// The button that sends oscillator C through the first filter, the second filter and the
 /// button that puts the filters in series.
@@ -408,6 +421,9 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     specs.extend(split_specs());
     specs.extend((0..OUTPUTS).map(output_spec));
     specs.extend(clip_specs());
+    for oscillator in Oscillator::ALL {
+        specs.extend(SPECTRAL_PARAMS.map(|p| oscillator_spec(oscillator, p)));
+    }
     specs
 });
 
@@ -912,6 +928,17 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
                 0.0,
             )
         }
+        OscParam::Stretch => (
+            "stretch",
+            "Stretch",
+            "STRETCH",
+            linear(-1.0, 1.0),
+            percent,
+            0.0,
+        ),
+        OscParam::Shift => ("shift", "Shift", "SHIFT", linear(-4.0, 4.0), percent, 0.0),
+        OscParam::Clean => ("clean", "Clean", "CLEAN", amount, percent, 0.0),
+        OscParam::Smear => ("smear", "Smear", "SMEAR", amount, percent, 0.0),
         OscParam::Level => ("level", "Level", "LEVEL", LEVEL, Format::Decibels, 0.75),
     };
     let (key_prefix, name_prefix, group) = match oscillator {
@@ -932,7 +959,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_OUTPUTS + CLIP_PARAMS;
+    pub const COUNT: usize = AFTER_CLIPS + OSCILLATOR_COUNT * SPECTRAL_PARAMS.len();
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -1042,6 +1069,12 @@ impl ParamId {
             let place = self.0.checked_sub(AFTER_MORE_FILTERS)?;
             let which = place / SAMPLE_PARAMS.len();
             let param = SAMPLE_PARAMS[place % SAMPLE_PARAMS.len()];
+            if which < OSCILLATOR_COUNT {
+                return Some((which, param));
+            }
+            let place = self.0.checked_sub(AFTER_CLIPS)?;
+            let which = place / SPECTRAL_PARAMS.len();
+            let param = SPECTRAL_PARAMS[place % SPECTRAL_PARAMS.len()];
             return (which < OSCILLATOR_COUNT).then_some((which, param));
         }
         let place = match self.0 {
@@ -1056,6 +1089,11 @@ impl ParamId {
     pub const fn osc(oscillator: Oscillator, param: OscParam) -> Self {
         let (place, count) = (param as usize, OSC_PARAMS.len());
         let later = count + LATER_OSC_PARAMS.len();
+        let last = later + SAMPLE_PARAMS.len();
+        if place >= last {
+            let first = AFTER_CLIPS + oscillator as usize * SPECTRAL_PARAMS.len();
+            return Self(first + place - last);
+        }
         if place >= later {
             let first = AFTER_MORE_FILTERS + oscillator as usize * SAMPLE_PARAMS.len();
             return Self(first + place - later);
@@ -1538,6 +1576,10 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
                 OscParam::Spray => osc.sample.spray = value,
                 OscParam::Scan => osc.sample.scan = value,
                 OscParam::Scatter => osc.sample.scatter = 0.01 * value,
+                OscParam::Stretch => osc.sample.stretch = value,
+                OscParam::Shift => osc.sample.shift = value,
+                OscParam::Clean => osc.sample.clean = value,
+                OscParam::Smear => osc.sample.smear = value,
                 OscParam::Enabled
                 | OscParam::Table
                 | OscParam::OwnTable
@@ -1592,6 +1634,10 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
                 spray: value(OscParam::Spray),
                 scan: value(OscParam::Scan),
                 scatter: 0.01 * value(OscParam::Scatter),
+                stretch: value(OscParam::Stretch),
+                shift: value(OscParam::Shift),
+                clean: value(OscParam::Clean),
+                smear: value(OscParam::Smear),
             },
         }
     };
@@ -1723,6 +1769,8 @@ mod tests {
                 (OscParam::Warp2Amount, "warp_2_amount"),
                 (OscParam::Kind, "kind"),
                 (OscParam::Scatter, "scatter"),
+                (OscParam::Stretch, "stretch"),
+                (OscParam::Smear, "smear"),
             ] {
                 assert_eq!(key(ParamId::osc(o, param)), format!("osc_{letter}_{name}"));
             }

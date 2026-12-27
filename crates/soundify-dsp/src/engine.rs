@@ -68,6 +68,7 @@ pub struct Engine {
     fingers: u128,
     /// Notes that the sequencer holds. Both can hold the same one.
     clip_notes: u128,
+    last_key: Option<u8>,
 }
 
 impl Engine {
@@ -102,6 +103,7 @@ impl Engine {
             sequencer: Default::default(),
             fingers: 0,
             clip_notes: 0,
+            last_key: None,
         }
     }
 
@@ -152,6 +154,11 @@ impl Engine {
         if self.sequencer.set_clip(clip) {
             self.let_everything_go();
         }
+    }
+
+    /// The key that was pressed last.
+    pub fn last_key(&self) -> Option<u8> {
+        self.last_key
     }
 
     /// Place in the pattern of the sequencer in quarter notes, while it runs.
@@ -222,6 +229,7 @@ impl Engine {
     /// Presses a key. `velocity` is 0 to 1. The sequencer gets the key if keys start its
     /// pattern, else the arpeggiator if it is on, else the voices.
     pub fn note_on(&mut self, note: u8, velocity: f32) {
+        self.last_key = Some(note.min(127));
         if self.sequencer.takes_keys() {
             self.sequencer.press(note, velocity);
         } else {
