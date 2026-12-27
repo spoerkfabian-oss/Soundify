@@ -1,5 +1,6 @@
 //! Exchange between the interface and the audio thread, apart from parameters.
 
+use crate::clip_store::ClipStore;
 use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
 use crate::own_room::RoomStore;
@@ -61,6 +62,11 @@ pub struct SharedState {
     own_tables: OwnTables,
     own_samples: OwnSamples,
     room: RoomStore,
+    clips: ClipStore,
+    /// The sequencer runs without a song. Not saved, or a project would sound when opened.
+    clip_runs: AtomicBool,
+    /// Place in the pattern plus 1 (`f32` bits), or 0 if it stands still.
+    clip_place: AtomicU32,
     midi: MidiState,
     matrix: ModMatrix,
     /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
@@ -103,6 +109,35 @@ impl SharedState {
     /// The room of the convolver.
     pub fn room(&self) -> &RoomStore {
         &self.room
+    }
+
+    /// The patterns of the sequencer. Not for the audio thread.
+    pub fn clips(&self) -> &ClipStore {
+        &self.clips
+    }
+
+    /// Whether the sequencer runs by itself without a song.
+    pub fn clip_runs(&self) -> bool {
+        self.clip_runs.load(Ordering::Relaxed)
+    }
+
+    /// Starts and stops the sequencer when it runs by itself.
+    pub fn set_clip_runs(&self, runs: bool) {
+        self.clip_runs.store(runs, Ordering::Relaxed);
+    }
+
+    /// Interface: place in the pattern in quarter notes, counted from its start, while it
+    /// plays.
+    pub fn clip_place(&self) -> Option<f32> {
+        let place = f32::from_bits(self.clip_place.load(Ordering::Relaxed));
+        // 0 stands for none, so places are kept one higher.
+        (place >= 1.0).then_some(place - 1.0)
+    }
+
+    /// Audio thread: reports the place in the pattern.
+    pub(crate) fn report_clip_place(&self, place: Option<f32>) {
+        let bits = place.map_or(0.0, |p| p + 1.0).to_bits();
+        self.clip_place.store(bits, Ordering::Relaxed);
     }
 
     /// What just played, for displays.

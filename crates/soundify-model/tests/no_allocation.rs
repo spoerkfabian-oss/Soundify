@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
-use soundify_dsp::{ModSource, Transport, EFFECTS, LFO_COUNT, MAX_ROUTES};
+use soundify_dsp::{Clip, ClipNote, ModSource, Transport, EFFECTS, LFO_COUNT, MAX_ROUTES};
 use soundify_model::{Instrument, MidiMessage, MidiSource, ParamId, SharedState};
 
 /// Ends the program at an allocation inside `assert_no_alloc`.
@@ -21,6 +21,7 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
     let switches: Vec<ParamId> = ParamId::all().filter(|id| is_effect_switch(*id)).collect();
     let targets: Vec<ParamId> = ParamId::all().filter(|t| t.part().is_some()).collect();
     let kinds: Vec<ParamId> = (0..LFO_COUNT).map(|l| ParamId::lfo(l).kind).collect();
+    let sequencer = ParamId::sequencer();
     let mut loudest = 0.0_f32;
     for i in 0..1_000_u32 {
         let byte = (i * 37 % 128) as u8;
@@ -46,11 +47,27 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
                 shared.matrix().assign(source, *target);
             }
         }
+        // Every pattern changes while it plays, and every tenth has no notes.
+        let notes = (0..i * 7 % 10).map(|n| ClipNote {
+            start: n as f32 / 16.0,
+            length: 0.1,
+            note: 40 + n as u8,
+            velocity: 0.5,
+            chance: 0.9,
+        });
+        let clip = Clip::new(notes.collect(), 1);
+        shared.clips().set(i as usize / 50 % 12, Arc::new(clip));
+        shared.set_clip_runs(i % 40 > 5);
         assert_no_alloc(|| {
             instrument.begin_block(
                 |id| match id {
                     _ if i % 9 == 0 => value,
                     _ if i % 100 > 10 && switches.contains(&id) => 1.0,
+                    _ if i % 300 > 100 && id == sequencer.enabled => 1.0,
+                    _ if id == sequencer.start => (i / 30 % 2) as f32,
+                    _ if id == sequencer.pattern => {
+                        id.spec().curve.position((i / 50 % 12 + 1) as f32)
+                    }
                     _ if kinds.contains(&id) => id.spec().curve.position((i / 50 % 4) as f32),
                     _ => id.spec().default,
                 },

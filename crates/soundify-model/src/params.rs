@@ -4,12 +4,13 @@
 use std::sync::LazyLock;
 
 use soundify_dsp::{
-    effect_order, ArpSettings, EffectSettings, EnvelopeSettings, FilterSettings, LfoKind, LfoMode,
-    LfoRate, Modulation, NoiseSettings, OscillatorSettings, Part, Patch, SampleSettings, SideChain,
-    SplitSettings, SubSettings, WarpMode, ARP_MODES, ARP_STEPS, CHAINS, EFFECTS, EXTRA_ENVELOPES,
-    FACTORY_NAMES, FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LFO_KINDS, LOOP_MODES,
-    MACRO_COUNT, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, OSCILLATOR_KINDS, OUTPUTS, SIDE_CHAINS,
-    SPLIT_MODES, SUB_SHAPES, WARP_MODES,
+    effect_order, ArpSettings, ClipSettings, EffectSettings, EnvelopeSettings, FilterSettings,
+    LfoKind, LfoMode, LfoRate, Modulation, NoiseSettings, OscillatorSettings, Part, Patch,
+    SampleSettings, SideChain, SplitSettings, SubSettings, WarpMode, ARP_MODES, ARP_STEPS, CHAINS,
+    CLIP_COUNT, CLIP_SPEEDS, CLIP_STARTS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_COUNT,
+    FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LFO_KINDS, LOOP_MODES, MACRO_COUNT, MAX_UNISON,
+    NOISE_KINDS, OSCILLATOR_COUNT, OSCILLATOR_KINDS, OUTPUTS, SIDE_CHAINS, SPLIT_MODES, SUB_SHAPES,
+    WARP_MODES,
 };
 
 use crate::choices::{
@@ -175,6 +176,9 @@ const CHAIN_ROWS: usize = ROWS.len() + LATER_ROWS.len();
 const CHAIN_LEN: usize = CHAIN_ROWS + EFFECTS + 2;
 const AFTER_CHAINS: usize = AFTER_LATER_ORDER + SIDE_CHAINS * CHAIN_LEN;
 const AFTER_SPLIT: usize = AFTER_CHAINS + 3;
+const AFTER_OUTPUTS: usize = AFTER_SPLIT + OUTPUTS;
+/// Parameters of the sequencer.
+const CLIP_PARAMS: usize = 8;
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
 /// The button that sends oscillator C through the first filter, the second filter and the
 /// button that puts the filters in series.
@@ -403,6 +407,7 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     }
     specs.extend(split_specs());
     specs.extend((0..OUTPUTS).map(output_spec));
+    specs.extend(clip_specs());
     specs
 });
 
@@ -657,6 +662,55 @@ fn arp_specs() -> impl Iterator<Item = ParamSpec> {
     knobs.into_iter().chain(levels).chain(transposition)
 }
 
+fn clip_specs() -> [ParamSpec; CLIP_PARAMS] {
+    let steps = |min, max| Curve::Steps { min, max };
+    let (switch, on_off) = (steps(0, 1), Format::Switch);
+    let speeds = steps(0, last(&CLIP_SPEEDS));
+    let semitones = steps(-24, 24);
+    [
+        ("enabled", "On", "ON", switch, on_off, 0.0),
+        (
+            "pattern",
+            "Pattern",
+            "PATTERN",
+            steps(1, CLIP_COUNT as i32),
+            Format::Count,
+            1.0,
+        ),
+        (
+            "start",
+            "Start",
+            "START",
+            steps(0, last(&CLIP_STARTS)),
+            Format::Choice(&CLIP_STARTS),
+            0.0,
+        ),
+        (
+            "speed",
+            "Speed",
+            "SPEED",
+            speeds,
+            Format::Choice(&CLIP_SPEEDS),
+            2.0,
+        ),
+        (
+            "transpose",
+            "Transpose",
+            "TRANSPOSE",
+            semitones,
+            Format::Semitones,
+            0.0,
+        ),
+        ("swing", "Swing", "SWING", AMOUNT, Format::Percent, 0.0),
+        ("loop", "Loop", "LOOP", switch, on_off, 1.0),
+        ("hold", "Hold", "HOLD", switch, on_off, 0.0),
+    ]
+    .map(|(key, name, label, curve, format, default)| {
+        let (key, name) = (format!("seq_{key}"), format!("Seq {name}"));
+        spec(key, name, label, "Sequencer", curve, format, default)
+    })
+}
+
 fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
     let steps = |min, max| Curve::Steps { min, max };
     let linear = |min, max| Curve::Linear { min, max };
@@ -878,7 +932,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_SPLIT + OUTPUTS;
+    pub const COUNT: usize = AFTER_OUTPUTS + CLIP_PARAMS;
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -928,6 +982,21 @@ impl ParamId {
             steps: id(7),
             levels: std::array::from_fn(|i| id(ARP_KNOBS + i)),
             transpose: std::array::from_fn(|i| id(ARP_KNOBS + ARP_STEPS + i)),
+        }
+    }
+
+    /// The parameters of the sequencer.
+    pub fn sequencer() -> ClipParams {
+        let id = |i| Self(AFTER_OUTPUTS + i);
+        ClipParams {
+            enabled: id(0),
+            pattern: id(1),
+            start: id(2),
+            speed: id(3),
+            transpose: id(4),
+            swing: id(5),
+            looping: id(6),
+            hold: id(7),
         }
     }
 
@@ -1272,6 +1341,27 @@ pub struct ArpParams {
     pub transpose: [ParamId; ARP_STEPS],
 }
 
+/// The parameters of the sequencer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClipParams {
+    /// On or off.
+    pub enabled: ParamId,
+    /// The pattern that plays, counted from 1.
+    pub pattern: ParamId,
+    /// What starts it.
+    pub start: ParamId,
+    /// How fast it runs.
+    pub speed: ParamId,
+    /// Semitones added to every note.
+    pub transpose: ParamId,
+    /// Delay of every second sixteenth.
+    pub swing: ParamId,
+    /// It begins again at its end.
+    pub looping: ParamId,
+    /// It goes on after the key is released.
+    pub hold: ParamId,
+}
+
 /// The parameters of an LFO.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LfoParams {
@@ -1309,6 +1399,24 @@ pub(crate) fn arpeggiator(position: impl Fn(ParamId) -> f32) -> ArpSettings {
         levels: p.levels.map(value),
         transpose: p.transpose.map(value),
     }
+}
+
+/// Translates knob positions into the settings of the sequencer and the index of the pattern.
+/// Real-time safe.
+pub(crate) fn sequencer(position: impl Fn(ParamId) -> f32) -> (ClipSettings, usize) {
+    let value = |id: ParamId| value_of(id, position(id));
+    let p = ParamId::sequencer();
+    let settings = ClipSettings {
+        enabled: value(p.enabled) >= 0.5,
+        by_itself: value(p.start) >= 0.5,
+        running: false,
+        speed: value(p.speed) as usize,
+        transpose: value(p.transpose) as i32,
+        swing: value(p.swing),
+        looping: value(p.looping) >= 0.5,
+        hold: value(p.hold) >= 0.5,
+    };
+    (settings, (value(p.pattern) as usize).saturating_sub(1))
 }
 
 /// Translates knob positions into the settings of envelopes, LFOs and macros. `position` as

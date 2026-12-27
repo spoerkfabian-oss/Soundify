@@ -3,8 +3,10 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value};
+use soundify_dsp::CLIP_COUNT;
 use soundify_model::{
-    ModMatrix, OscParam, Oscillator, OwnTable, ParamAccess, ParamId, ParamStore, SharedState,
+    ClipStore, ModMatrix, OscParam, Oscillator, OwnTable, ParamAccess, ParamId, ParamStore,
+    SharedState,
 };
 
 use crate::player::Player;
@@ -70,13 +72,16 @@ impl Control {
     /// Runs one command: `{"cmd": "get"}` (with `"tables": true` also the own wavetables),
     /// `set` with `params` (knob positions by key), `set_table` with `oscillator` and
     /// `table`, `set_modulation` with `matrix` (as [`ModMatrix::save`] gives it) or `tempo`
-    /// or both, `play` with `notes`, `stop`. A command that fails has changed nothing.
+    /// or both, `set_clips` with `clips` (as [`ClipStore::save`] gives them; without, all
+    /// patterns are emptied), `play` with `notes`, `stop`. A command that fails has changed
+    /// nothing.
     pub fn run(&self, command: &Value) -> Result<Value, String> {
         match command["cmd"].as_str() {
             Some("get") => Ok(self.get(command["tables"] == true)),
             Some("set") => self.set(command["params"].as_object()),
             Some("set_table") => self.set_table(command),
             Some("set_modulation") => self.set_modulation(command),
+            Some("set_clips") => self.set_clips(command),
             Some("play") => self.play(command["notes"].as_array()),
             Some("stop") => {
                 self.replace_player(None);
@@ -103,6 +108,7 @@ impl Control {
             "voices": self.shared.voices(),
             "matrix": self.shared.matrix().save(),
             "tempo": self.shared.tempo(),
+            "clips": self.shared.clips().save(),
         });
         if with_tables {
             answer["tables"] =
@@ -145,6 +151,18 @@ impl Control {
             .set(oscillator as usize, Some(Arc::new(table)));
         let own = ParamId::osc(oscillator, OscParam::OwnTable);
         self.params.change(own, 1.0);
+        Ok(json!({}))
+    }
+
+    fn set_clips(&self, command: &Value) -> Result<Value, String> {
+        let text = command.get("clips").filter(|c| !c.is_null());
+        let text = text.map(|c| c.as_str().ok_or("clips must be a text"));
+        let text = text.transpose()?;
+        let clips = ClipStore::default();
+        clips.load(text).map_err(|e| e.to_string())?;
+        for which in 0..CLIP_COUNT {
+            self.shared.clips().set(which, clips.get(which));
+        }
         Ok(json!({}))
     }
 
@@ -193,6 +211,21 @@ impl Control {
 mod tests {
     use super::*;
     use soundify_dsp::ModSource;
+
+    #[test]
+    fn patterns_can_be_read_and_exchanged() {
+        let shared = Arc::new(SharedState::default());
+        let control = Control::new(Arc::default(), shared.clone());
+        let text = r#"{"format":1,"clips":[null,{"beats":2,"notes":[[0,1,60,1,1]]}]}"#;
+        let run = |clips: Value| control.run(&json!({"cmd": "set_clips", "clips": clips}));
+        assert!(run(json!(text)).is_ok() && shared.clips().has_notes(1));
+        let saved = control.run(&json!({"cmd": "get"})).unwrap()["clips"].clone();
+        assert!(run(json!("?")).is_err() && run(json!(3)).is_err());
+        assert_eq!(json!(shared.clips().save()), saved, "nothing has changed");
+        assert!(run(Value::Null).is_ok() && shared.clips().save().is_none());
+        assert!(run(saved.clone()).is_ok());
+        assert_eq!(json!(shared.clips().save()), saved);
+    }
 
     #[test]
     fn a_wrong_modulation_changes_nothing() {

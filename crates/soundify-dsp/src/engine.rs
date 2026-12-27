@@ -14,6 +14,7 @@ use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::pitch::PitchControl;
 use crate::room::Room;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
+use crate::sequencer::{Clip, ClipSettings, Sequencer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::tables::{OwnSamples, OwnWavetables, Tables};
 use crate::voice::Voice;
@@ -62,6 +63,7 @@ pub struct Engine {
     random_state: u32,
     self_test: Option<PhrasePlayer>,
     arpeggiator: Arpeggiator,
+    sequencer: Sequencer,
 }
 
 impl Engine {
@@ -93,6 +95,7 @@ impl Engine {
             random_state: 0x9E37_79B9,
             self_test: None,
             arpeggiator: Default::default(),
+            sequencer: Default::default(),
         }
     }
 
@@ -129,6 +132,33 @@ impl Engine {
         self.arpeggiator.current_step()
     }
 
+    /// Changes the sequencer. If keys go another way from now on, everything that sounds is
+    /// released.
+    pub fn set_sequencer(&mut self, settings: ClipSettings) {
+        if self.sequencer.set(settings) {
+            self.let_everything_go();
+        }
+    }
+
+    /// Chooses the pattern of the sequencer. Somebody outside the audio thread must hold it
+    /// too, as long as the engine may.
+    pub fn set_clip(&mut self, clip: &Option<Arc<Clip>>) {
+        if self.sequencer.set_clip(clip) {
+            self.let_everything_go();
+        }
+    }
+
+    /// Place in the pattern of the sequencer in quarter notes, while it runs.
+    pub fn sequencer_place(&self) -> Option<f32> {
+        self.sequencer.place()
+    }
+
+    fn let_everything_go(&mut self) {
+        self.pedal = false;
+        self.arpeggiator.clear();
+        self.voices.iter_mut().for_each(Voice::release);
+    }
+
     /// Tells the tempo and the place in the song, for everything that follows them. Nonsense is
     /// ignored.
     pub fn set_transport(&mut self, transport: Transport) {
@@ -136,6 +166,7 @@ impl Engine {
             self.tempo = transport.tempo.clamp(1.0, 1_000.0);
         }
         self.arpeggiator.follow(transport.beat);
+        self.sequencer.follow(transport.beat);
         if let Some(beat) = transport.beat {
             self.free_lfos.follow_song(&self.modulation, beat);
         }
@@ -181,9 +212,18 @@ impl Engine {
         self.effects.set_room(room);
     }
 
-    /// Presses a key. `velocity` is 0 to 1. With the arpeggiator on, it gets the key instead
-    /// of the voices.
+    /// Presses a key. `velocity` is 0 to 1. The sequencer gets the key if keys start its
+    /// pattern, else the arpeggiator if it is on, else the voices.
     pub fn note_on(&mut self, note: u8, velocity: f32) {
+        if self.sequencer.takes_keys() {
+            self.sequencer.press(note, velocity);
+        } else {
+            self.key_down(note, velocity);
+        }
+    }
+
+    /// A key, or a note of the sequencer.
+    fn key_down(&mut self, note: u8, velocity: f32) {
         self.arpeggiator.press(note.min(127), velocity);
         if !self.arpeggiator.is_on() {
             self.start_note(note, velocity);
@@ -207,6 +247,14 @@ impl Engine {
     /// Releases a note; unknown notes are ignored. While the sustain pedal is down, the note
     /// goes on until the pedal comes up.
     pub fn note_off(&mut self, note: u8) {
+        if self.sequencer.takes_keys() {
+            self.sequencer.lift(note);
+        } else {
+            self.key_up(note);
+        }
+    }
+
+    fn key_up(&mut self, note: u8) {
         self.arpeggiator.lift(note);
         if self.arpeggiator.is_on() {
             return;
@@ -221,6 +269,10 @@ impl Engine {
 
     /// Releases a key, whatever the pedal does.
     pub fn cut_off(&mut self, note: u8) {
+        if self.sequencer.takes_keys() {
+            self.sequencer.lift(note);
+            return;
+        }
         self.arpeggiator.cut_off(note);
         if !self.arpeggiator.is_on() {
             self.release(note);
@@ -234,6 +286,11 @@ impl Engine {
 
     /// The sustain pedal goes down or comes up.
     pub fn set_sustain(&mut self, down: bool) {
+        if self.sequencer.takes_keys() {
+            // It keeps the pattern going instead of its notes.
+            self.sequencer.set_pedal(down);
+            return;
+        }
         self.pedal = down;
         self.arpeggiator.set_pedal(down);
         if !down {
@@ -265,9 +322,8 @@ impl Engine {
     /// Releases all notes and the sustain pedal, and stops the self-test.
     pub fn release_all(&mut self) {
         self.self_test = None;
-        self.pedal = false;
-        self.arpeggiator.clear();
-        self.voices.iter_mut().for_each(Voice::release);
+        self.sequencer.clear();
+        self.let_everything_go();
     }
 
     /// Silences everything at once and puts pedal, pitch bend and mod wheel at rest.
@@ -276,6 +332,7 @@ impl Engine {
         self.bend = 0.0;
         self.wheel = 0.0;
         self.self_test = None;
+        self.sequencer.clear();
         self.arpeggiator.clear();
         self.voices.iter_mut().for_each(Voice::silence);
         self.last_note = None;
@@ -317,7 +374,9 @@ impl Engine {
                 return;
             }
             let len = self.play_self_test(available);
+            let len = self.play_sequencer(len);
             let len = self.play_arpeggiator(len);
+            self.sequencer.advance(len);
             if let Some(player) = &mut self.self_test {
                 player.advance(len);
                 self.self_test = (!player.is_over()).then_some(*player);
@@ -342,6 +401,23 @@ impl Engine {
         });
         let len = player.until_next(available);
         self.self_test = Some(player);
+        len
+    }
+
+    /// Plays due notes of the sequencer. Returns how many samples (at most `available`) to
+    /// render before the next one.
+    fn play_sequencer(&mut self, available: usize) -> usize {
+        let mut sequencer = std::mem::take(&mut self.sequencer);
+        let len = sequencer.play(
+            available,
+            self.tempo,
+            self.sample_rate,
+            |event| match event {
+                PhraseEvent::Press(note, velocity) => self.key_down(note, velocity),
+                PhraseEvent::Release(note) => self.key_up(note),
+            },
+        );
+        self.sequencer = sequencer;
         len
     }
 

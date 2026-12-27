@@ -3,6 +3,7 @@
 
 use std::thread::JoinHandle;
 
+use crate::midi_file::{read_midi, MidiError, MidiTrack};
 use crate::wav::{read, read_recording, write, WavError, WavRecording, WavSound};
 
 /// A result that arrives later.
@@ -43,6 +44,17 @@ pub fn choose_recording<T: Send + 'static>(
     Pending::start(move || {
         let path = open_dialog("Choose a recording").pick_file()?;
         Some(read_recording(&path, seconds).map(prepare))
+    })
+}
+
+/// Lets the user choose a MIDI file and reads its notes.
+pub fn choose_midi() -> Pending<Result<Vec<MidiTrack>, MidiError>> {
+    Pending::start(|| {
+        let path = rfd::FileDialog::new()
+            .set_title("Import a MIDI file")
+            .add_filter("MIDI files", &["mid", "MID", "midi", "MIDI"])
+            .pick_file()?;
+        Some(read_midi(&path))
     })
 }
 

@@ -26,6 +26,7 @@ mod room;
 mod sample;
 mod sampler;
 mod self_test;
+mod sequencer;
 mod smoothing;
 mod tables;
 mod voice;
@@ -60,6 +61,10 @@ pub use room::{built_in_room, Room, MAX_ROOM_SECONDS, ROOM_NAMES};
 pub use sample::{Sample, MAX_SAMPLE_SECONDS};
 pub use sampler::{SampleSettings, LOOP_MODES};
 pub use self_test::SELF_TEST_SECONDS;
+pub use sequencer::{
+    Clip, ClipNote, ClipSettings, CLIP_COUNT, CLIP_SPEEDS, CLIP_STARTS, MAX_CLIP_BEATS,
+    MAX_CLIP_NOTES, MIN_NOTE_BEATS,
+};
 pub use tables::{OwnSamples, OwnWavetables, Tables};
 pub use warp::{draw_oscillator, WarpMode, WARP_MODES};
 pub use wavetable::{cycle_of, spectrum_of, Spectrum, Wavetable};

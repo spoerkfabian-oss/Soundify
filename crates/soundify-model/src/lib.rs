@@ -2,6 +2,7 @@
 //! names, and the state that the interface and the audio thread share.
 
 mod choices;
+mod clip_store;
 mod effect_params;
 mod instrument;
 mod matrix;
@@ -17,6 +18,7 @@ mod store;
 mod value;
 
 pub use choices::{shared_warps, Choice};
+pub use clip_store::ClipStore;
 pub use instrument::Instrument;
 pub use matrix::{source_key, source_name, Assignment, ModMatrix};
 pub use midi::{MidiMessage, MidiSource};
@@ -25,8 +27,8 @@ pub use own_sample::OwnSample;
 pub use own_store::{OwnSamples, OwnSound, OwnStore, OwnTables, Ready};
 pub use own_table::{draw_line, set_harmonic, smooth, LoadError, OwnTable, FRAME_LEN, MAX_FRAMES};
 pub use params::{
-    envelope_settings, patch, ArpParams, FilterParams, LfoParams, OscParam, Oscillator, ParamId,
-    ParamSpec,
+    envelope_settings, patch, ArpParams, ClipParams, FilterParams, LfoParams, OscParam, Oscillator,
+    ParamId, ParamSpec,
 };
 pub use scope::{Scope, SCOPE_LEN};
 pub use shared::{Keys, SharedState};

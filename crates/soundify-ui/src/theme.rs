@@ -30,6 +30,8 @@ pub const ACCENT_FILTER: Color32 = Color32::from_rgb(0x7f, 0xd9, 0x6a);
 pub const ACCENT_FILTERS: [Color32; 2] = [ACCENT_FILTER, Color32::from_rgb(0xc7, 0x8b, 0xf0)];
 /// Arpeggiator.
 pub const ACCENT_ARP: Color32 = Color32::from_rgb(0xf5, 0xd7, 0x6e);
+/// Clip sequencer.
+pub const ACCENT_CLIP: Color32 = Color32::from_rgb(0x4f, 0xd1, 0xc5);
 /// Envelopes.
 pub const ACCENT_ENV: Color32 = Color32::from_rgb(0x9d, 0x8c, 0xff);
 /// LFOs.
