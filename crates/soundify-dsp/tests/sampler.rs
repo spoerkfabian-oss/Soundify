@@ -8,6 +8,7 @@ use soundify_dsp::*;
 const RATE: f32 = 48_000.0;
 const SAMPLE: usize = 1;
 const GRAINS: usize = 2;
+const SPECTRAL: usize = 3;
 
 fn hz(note: u8) -> f32 {
     440.0 * ((f32::from(note) - 69.0) / 12.0).exp2()
@@ -267,7 +268,7 @@ fn changing_everything_while_a_note_plays_does_not_click() {
 #[test]
 fn without_a_recording_there_is_silence_and_nonsense_does_no_harm() {
     let sample = recording(0.3, 2_000.0);
-    for kind in [SAMPLE, GRAINS] {
+    for kind in [SAMPLE, GRAINS, SPECTRAL] {
         let (mut e, _) = engine(&sample, kind, |_| {});
         e.set_own_samples(&[None, None, None]);
         render(&mut e, 0.01);
@@ -291,6 +292,10 @@ fn without_a_recording_there_is_silence_and_nonsense_does_no_harm() {
                         spray: odd,
                         scan: odd,
                         scatter: odd.clamp(-24.0, 24.0),
+                        stretch: odd,
+                        shift: odd,
+                        clean: odd,
+                        smear: odd,
                     };
                 });
                 e.note_on(127, 1.0);

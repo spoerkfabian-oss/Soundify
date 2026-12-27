@@ -13,6 +13,7 @@ use crate::patch::{
     Patch, FILTER_COUNT, FILTER_SOURCES, MODULATORS, NOISE_PLACE, OSCILLATOR_COUNT,
     OSCILLATOR_PLACES, OUTPUTS, SUB_PLACE,
 };
+use crate::spectral::Spectral;
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
@@ -49,6 +50,8 @@ pub struct Voice {
     fresh: bool,
     envelope: Envelope,
     oscillators: [Oscillator; OSCILLATOR_COUNT],
+    /// For oscillators that play the tones of a recording: large, so not inside of them.
+    spectral: Vec<Spectral>,
     sub: Oscillator,
     noise: Noise,
     filters: [Filter; FILTER_COUNT],
@@ -61,6 +64,7 @@ impl Voice {
     pub fn new(sample_rate: f32) -> Self {
         Self {
             filters: std::array::from_fn(|_| Filter::new(sample_rate)),
+            spectral: vec![Spectral::default(); OSCILLATOR_COUNT],
             ..Self::default()
         }
     }
@@ -69,8 +73,11 @@ impl Voice {
     pub fn silence(&mut self) {
         let mut filters = std::mem::take(&mut self.filters);
         filters.iter_mut().for_each(Filter::clear);
+        // Every note sets it up when it starts.
+        let spectral = std::mem::take(&mut self.spectral);
         *self = Self {
             filters,
+            spectral,
             ..Self::default()
         };
     }
@@ -232,27 +239,36 @@ impl Voice {
             let own = &block.oscillators[i];
             let other = &block.oscillators[MODULATORS[i]];
             if self.fresh && i < 2 {
-                oscillator.start(own, pitch, velocity, &mut *random);
+                oscillator.start(own, pitch, velocity, &mut *random, self.spectral.get_mut(i));
             } else if self.fresh {
                 // Came later: with numbers of its own it leaves A and B as they were.
-                oscillator.start(own, pitch, velocity, numbers(self.age));
+                oscillator.start(
+                    own,
+                    pitch,
+                    velocity,
+                    numbers(self.age),
+                    self.spectral.get_mut(i),
+                );
             }
+            let tones = self.spectral.get_mut(i);
             let place = OSCILLATOR_PLACES[i];
             send(&ways[place], len, &mut raw, |past| {
                 route(&block.filters, place, len, past, &mut wet, |out| {
-                    oscillator.render(own, other, waves, pitch, velocity, len, out);
+                    oscillator.render(own, other, waves, pitch, velocity, tones, len, out);
                 });
             });
         }
         if self.fresh {
             // The single sub voice starts at phase 0 and needs no random numbers.
-            self.sub.start(&block.sub, pitch, velocity, || 0);
+            self.sub.start(&block.sub, pitch, velocity, || 0, None);
             self.noise.start(&block.noise, velocity, self.age);
         }
         let sub = &mut self.sub;
         send(&ways[SUB_PLACE], len, &mut raw, |past| {
             route(&block.filters, SUB_PLACE, len, past, &mut wet, |out| {
-                sub.render(&block.sub, &block.sub, waves, pitch, velocity, len, out);
+                sub.render(
+                    &block.sub, &block.sub, waves, pitch, velocity, None, len, out,
+                );
             });
         });
         let noise = &mut self.noise;

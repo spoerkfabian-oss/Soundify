@@ -143,7 +143,7 @@ impl SharedState {
     }
 
     /// The sound as it is now, apart from the parameters: tables, recordings, room, modulation,
-    /// patterns, tempo and the last key. Shares the large parts.
+    /// patterns, tempo, mod wheel and the last key. Shares the large parts.
     pub fn copy_sound(&self) -> Self {
         let copy = Self::default();
         copy.own_tables.copy_from(&self.own_tables);
@@ -156,6 +156,7 @@ impl SharedState {
         }
         copy.set_tempo(self.tempo());
         copy.report_key(Some(self.last_key()));
+        copy.midi.copy_wheel(&self.midi);
         copy
     }
 

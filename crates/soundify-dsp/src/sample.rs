@@ -3,6 +3,8 @@
 use realfft::num_complex::Complex32;
 use realfft::RealFftPlanner;
 
+use crate::partials::Partials;
+
 /// Longest recording in seconds; the rest is cut.
 pub const MAX_SAMPLE_SECONDS: f32 = 30.0;
 /// Silence around every level, so that reading at the edges needs no decisions.
@@ -38,6 +40,7 @@ pub struct Sample {
     /// The end leads back to the start, as in recordings made for loops.
     seamless: bool,
     levels: Vec<Vec<[f32; 2]>>,
+    partials: Partials,
 }
 
 impl Sample {
@@ -110,6 +113,7 @@ impl Sample {
             rate,
             seamless,
             levels,
+            partials: Partials::new(&sound[..len], rate),
         }
     }
 
@@ -126,6 +130,11 @@ impl Sample {
     /// Whether it can start over at its end without a blend.
     pub(crate) fn is_seamless(&self) -> bool {
         self.seamless
+    }
+
+    /// The tones it consists of.
+    pub(crate) fn partials(&self) -> &Partials {
+        &self.partials
     }
 
     /// Samples of the recording per second.

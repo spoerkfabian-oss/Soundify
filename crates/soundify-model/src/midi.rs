@@ -126,6 +126,12 @@ fn change(atomic: &AtomicU32, change: impl Fn(u32) -> u32) {
 }
 
 impl MidiState {
+    /// Takes over the mod wheel of another one.
+    pub(crate) fn copy_wheel(&self, other: &Self) {
+        let wheel = other.wheel.load(Ordering::Acquire);
+        self.wheel.store(wheel, Ordering::Release);
+    }
+
     fn press(&self, note: u8, velocity: u8, new_holder: bool) {
         let Some(atomic) = self.notes.get(usize::from(note)) else {
             return;

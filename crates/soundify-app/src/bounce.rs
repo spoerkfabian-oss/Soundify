@@ -15,9 +15,12 @@ const WARM_UP: usize = 300;
 const HELD_BEATS: f32 = 4.0;
 /// Softer than this is silence (-80 dB), if it lasts.
 const SILENCE: f32 = 1.0e-4;
-const SILENT_SECONDS: f32 = 0.7;
+/// Longer than the longest pause between two echoes.
+const SILENT_SECONDS: f32 = 2.5;
 /// Sounds that never end are cut so long after the last key.
 const LONGEST_TAIL: f32 = 20.0;
+/// How long those fade out.
+const FADE_SECONDS: f32 = 1.0;
 const VELOCITY: f32 = 0.8;
 
 /// A sound as it was at one moment, so that it can be rendered while the user goes on.
@@ -129,13 +132,20 @@ impl Snapshot {
             let Some(now) = now else { continue };
             let both = || left.iter().zip(&right).flat_map(|(l, r)| [*l, *r]);
             samples.extend(both());
-            silent = if both().all(|x| x.abs() < SILENCE) {
+            silent = if now >= held && both().all(|x| x.abs() < SILENCE) {
                 silent + 1
             } else {
                 0
             };
             if now > held && silent >= blocks(SILENT_SECONDS) {
                 break;
+            }
+        }
+        if silent < blocks(SILENT_SECONDS) {
+            let fade = (blocks(FADE_SECONDS) * BLOCK * 2).min(samples.len());
+            let start = samples.len() - fade;
+            for (i, x) in samples[start..].iter_mut().enumerate() {
+                *x *= 1.0 - i as f32 / fade as f32;
             }
         }
         // A little silence stays, so that nothing ends hard.
@@ -170,6 +180,33 @@ mod tests {
         assert!((2.05..3.0).contains(&seconds(&b)), "{}", seconds(&b));
         assert!(peak(&b.samples) > 0.05);
         assert!(peak(&b.samples[b.samples.len() - 200..]) < SILENCE);
+    }
+
+    #[test]
+    fn echoes_after_a_pause_are_kept_and_endless_ones_fade_out() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let set = |key: &str, value: f32| {
+            let id = ParamId::all().find(|id| id.spec().key == key).unwrap();
+            params.change(id, id.spec().curve.position(value));
+        };
+        set("amp_sustain", 0.0);
+        set("amp_decay", 0.05);
+        set("amp_release", 0.05);
+        set("fx_delay_enabled", 1.0);
+        set("fx_delay_sync", 0.0);
+        set("fx_delay_time_left", 1.5);
+        set("fx_delay_time_right", 1.5);
+        set("fx_delay_mix", 0.5);
+        set("fx_delay_feedback", 0.5);
+        let b = Snapshot::new(&params, &shared).render();
+        let at = |b: &Bounce, second: f32| {
+            let i = (second * RATE as f32) as usize * 2;
+            peak(&b.samples[i..i + 4_000])
+        };
+        assert!(at(&b, 3.01) > 0.01 && at(&b, 4.51) > 0.005);
+        set("fx_delay_feedback", 1.0);
+        let b = Snapshot::new(&params, &shared).render();
+        assert!(peak(&b.samples[b.samples.len() - 20..]) < SILENCE);
     }
 
     #[test]

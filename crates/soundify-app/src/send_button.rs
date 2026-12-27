@@ -67,6 +67,15 @@ impl SendButton {
         }
     }
 
+    /// Before the app closes: waits until a sound on its way has arrived.
+    pub fn finish(&mut self) {
+        if let Some(sending) = self.sending.take() {
+            if !matches!(sending.join(), Ok(Ok(_))) {
+                eprintln!("the sound was not sent to Musiton");
+            }
+        }
+    }
+
     /// True while an answer needs the room of the window's title.
     pub fn has_answer(&self) -> bool {
         self.answer.is_some()

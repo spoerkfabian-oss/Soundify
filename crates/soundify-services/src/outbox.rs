@@ -75,6 +75,8 @@ fn free_name(folder: &Path, name: &str) -> Result<(PathBuf, PathBuf), SendError>
             continue;
         }
         match std::fs::File::create_new(&part) {
+            // Another one may have become complete just now.
+            Ok(_) if whole.exists() => std::fs::remove_file(&part)?,
             Ok(_) => return Ok((part, whole)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e.into()),

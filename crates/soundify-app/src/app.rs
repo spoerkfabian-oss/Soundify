@@ -41,7 +41,8 @@ pub struct App {
     shared: Arc<SharedState>,
     sound: Sound,
     midi: MidiButton,
-    send: SendButton,
+    /// Only with `--send-to-musiton`, until Musiton takes the files in.
+    send: Option<SendButton>,
     editor: Editor,
     updater: Updater,
     /// Lets `soundify-cli` control the sound while the app runs.
@@ -62,7 +63,9 @@ impl App {
         Self {
             monitor,
             midi: MidiButton::new(shared.clone()),
-            send: SendButton::default(),
+            send: std::env::args()
+                .any(|a| a == "--send-to-musiton")
+                .then(SendButton::default),
             sound: Sound::new(params.clone(), shared.clone()),
             // After the sound: notes played before it is ready would stay silent.
             remote: start_remote(&params, &shared),
@@ -151,7 +154,9 @@ impl eframe::App for App {
                 {
                     updater.check_now(ctx);
                 }
-                send.show(ui, params, shared);
+                if let Some(send) = send {
+                    send.show(ui, params, shared);
+                }
                 match &status {
                     Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
                     Err(problem) => ui
@@ -159,7 +164,8 @@ impl eframe::App for App {
                         .on_hover_text(problem),
                 };
                 if !monitor.system_frame() {
-                    rest_of_row(ui, if send.has_answer() { "" } else { "Soundify" });
+                    let answered = send.as_ref().is_some_and(SendButton::has_answer);
+                    rest_of_row(ui, if answered { "" } else { "Soundify" });
                 }
             });
         });
@@ -181,6 +187,9 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.monitor.close();
+        if let Some(send) = &mut self.send {
+            send.finish();
+        }
     }
 }
 
