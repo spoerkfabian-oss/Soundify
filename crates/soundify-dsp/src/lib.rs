@@ -21,6 +21,7 @@ mod noise;
 mod oscillator;
 mod patch;
 mod pitch;
+mod room;
 mod sample;
 mod sampler;
 mod self_test;
@@ -32,10 +33,11 @@ mod wavetable;
 
 pub use arpeggiator::{ArpSettings, ARP_MODES, ARP_STEPS};
 pub use effects::{
-    effect_order, BandSettings, ChorusSettings, CompressorSettings, DelaySettings,
-    DistortionSettings, EffectSettings, EqualizerSettings, FlangerSettings, HyperSettings,
-    PhaserSettings, ReverbSettings, ShifterSettings, Speed, UtilitySettings, BAND_TYPES,
-    DELAY_MODES, DISTORTION_TYPES, EFFECTS, EFFECT_NAMES, MAX_COPIES, REVERB_TYPES, SHIFTER_MODES,
+    effect_order, BandSettings, ChorusSettings, CompressorSettings, ConvolverSettings,
+    DelaySettings, DistortionSettings, EffectSettings, EqualizerSettings, FlangerSettings,
+    HyperSettings, PhaserSettings, ReverbSettings, ShifterSettings, Speed, UtilitySettings,
+    BAND_TYPES, DELAY_MODES, DISTORTION_TYPES, EFFECTS, EFFECT_NAMES, MAX_COPIES, REVERB_TYPES,
+    SHIFTER_MODES,
 };
 pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
@@ -52,6 +54,7 @@ pub use patch::{
     FilterSettings, NoiseSettings, OscillatorSettings, Patch, SubSettings, FILTER_COUNT,
     FILTER_SOURCES, OSCILLATOR_COUNT, OSCILLATOR_KINDS, SUB_SHAPES,
 };
+pub use room::{built_in_room, Room, MAX_ROOM_SECONDS, ROOM_NAMES};
 pub use sample::{Sample, MAX_SAMPLE_SECONDS};
 pub use sampler::{SampleSettings, LOOP_MODES};
 pub use self_test::SELF_TEST_SECONDS;

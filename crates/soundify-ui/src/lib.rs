@@ -17,6 +17,7 @@ mod matrix_panel;
 mod meter;
 mod mixer;
 mod number;
+mod room_menu;
 mod sample_panel;
 mod scope_view;
 mod sources;

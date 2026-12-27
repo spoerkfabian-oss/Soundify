@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use soundify_dsp::{
-    factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch, Sample,
-    WarpMode, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS, SELF_TEST_SECONDS,
+    built_in_room, factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch,
+    Room, Sample, WarpMode, EFFECT_NAMES, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS,
+    SELF_TEST_SECONDS,
 };
 use soundify_model::{patch, Instrument, OscParam, Oscillator, ParamId, SharedState};
 
@@ -28,6 +29,7 @@ fn main() -> anyhow::Result<()> {
     soundify_files::write(path.as_ref(), RATE, 2, samples)?;
     println!("wrote {path}");
 
+    let plain = patch;
     // The heaviest load the synth allows: every voice with full unison on both oscillators.
     for oscillator in &mut patch.oscillators[..2] {
         oscillator.enabled = true;
@@ -35,8 +37,30 @@ fn main() -> anyhow::Result<()> {
     }
     patch.sub.enabled = true;
     patch.noise.enabled = true;
+    // The longest built-in room.
+    let room = Room::new(&built_in_room(4, RATE as f32), RATE as f32, RATE as f32);
+    let room = Some(Arc::new(room));
+    let one_note = |name: &str, patch: Patch| {
+        let mut engine = Engine::new(factory_library(), RATE as f32, patch);
+        engine.set_room(&room);
+        engine.note_on(60, 1.0);
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        let (mut all, mut longest) = (0.0, 0.0_f32);
+        const BLOCKS: usize = 2_000;
+        for _ in 0..BLOCKS {
+            let start = Instant::now();
+            engine.process(&mut l, &mut r);
+            let time = start.elapsed().as_secs_f32();
+            all += time;
+            longest = longest.max(time);
+        }
+        let share = 100.0 * RATE as f32 / 128.0;
+        let (mean, longest) = (all / BLOCKS as f32 * share, longest * share);
+        println!("one note, {name}: {mean:.1} %, slowest 128 samples {longest:.0} %");
+    };
     let mut measure = |name: &str, patch: Patch| {
         let mut engine = Engine::new(factory_library(), RATE as f32, patch);
+        engine.set_room(&room);
         for i in 0..MAX_VOICES {
             engine.note_on(36 + 3 * i as u8, 1.0);
         }
@@ -118,6 +142,12 @@ fn main() -> anyhow::Result<()> {
     patch.effects.compressor.multiband = true;
     measure("the same with all effects", patch);
     patch.effects.enabled = effects;
+    // Every effect alone behind a single simple note.
+    for (which, name) in EFFECT_NAMES.iter().enumerate() {
+        let mut p = plain;
+        p.effects.enabled = std::array::from_fn(|e| e == which);
+        one_note(name, p);
+    }
 
     // The same with every assignment in use, all moving.
     let mut modulated = |assigned: bool| {

@@ -84,6 +84,10 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         Arc::new(Wavetable::from_cycles_as_loud("", &[cycle]))
     });
     let recordings = [0.1, 0.4].map(|level| Arc::new(Sample::new(&[[level; 2]; 9_000], 44_100.0)));
+    let rooms = [0, 8].map(|which| {
+        let answer = built_in_room(which, 48_000.0);
+        Arc::new(Room::new(&answer, 48_000.0, 48_000.0))
+    });
     let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
 
     let before = CALLS.with(Cell::get);
@@ -135,6 +139,12 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         effects.distortion.kind = i / 9 % DISTORTION_TYPES.len();
         effects.compressor.multiband = i / 40 % 2 == 0;
         effects.delay.mode = i / 70 % 2;
+        effects.reverb.kind = i / 50 % REVERB_TYPES.len();
+        effects.shifter.mode = i / 13 % SHIFTER_MODES.len();
+        effects.convolver.length = (i % 40) as f32 / 40.0;
+        // Quiet every now and then, or no other room would be taken.
+        effects.convolver.mix = if i / 25 % 2 == 0 { 0.5 } else { 0.0 };
+        engine.set_room(&(i / 60 % 3 != 2).then(|| rooms[i / 60 % 2].clone()));
         engine.set_pitch_bend((i as f32 * 0.1).sin());
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);

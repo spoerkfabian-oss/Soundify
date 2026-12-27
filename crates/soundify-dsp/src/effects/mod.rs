@@ -1,6 +1,7 @@
 //! The effects behind the notes, in an order that can be changed.
 
 mod compressor;
+mod convolver;
 mod delay;
 mod distortion;
 mod equalizer;
@@ -14,10 +15,14 @@ mod sweep;
 mod tests;
 mod utility;
 
+use std::sync::Arc;
+
 use crate::oscillator::StereoBlock;
+use crate::room::{Room, MAX_ROOM_SECONDS};
 use parts::{blend, Glide, Time};
 
 pub use compressor::CompressorSettings;
+pub use convolver::ConvolverSettings;
 pub use delay::{DelaySettings, DELAY_MODES};
 pub use distortion::{DistortionSettings, DISTORTION_TYPES};
 pub use equalizer::{BandSettings, EqualizerSettings, BAND_TYPES};
@@ -43,10 +48,12 @@ pub const EFFECT_NAMES: [&str; EFFECTS] = [
     "EQ",
     "Shifter",
     "Utility",
+    "Convolver",
 ];
 /// Number of effects.
-pub const EFFECTS: usize = 11;
+pub const EFFECTS: usize = 12;
 const DELAY: usize = 5;
+const CONVOLVER: usize = 11;
 
 /// Below this level an effect counts as silent.
 const SILENCE: f32 = 1.0e-6;
@@ -84,6 +91,8 @@ pub struct EffectSettings {
     pub shifter: ShifterSettings,
     /// Utility.
     pub utility: UtilitySettings,
+    /// Convolver.
+    pub convolver: ConvolverSettings,
 }
 
 impl Default for EffectSettings {
@@ -187,6 +196,14 @@ impl Default for EffectSettings {
                 bass_mono: 20.0,
                 invert: [false; 2],
             },
+            convolver: ConvolverSettings {
+                length: 1.0,
+                wait: 0.0,
+                low_cut: 100.0,
+                high_cut: 12_000.0,
+                width: 1.0,
+                mix: 0.25,
+            },
         }
     }
 }
@@ -230,6 +247,7 @@ pub struct Rack {
     equalizer: equalizer::Equalizer,
     shifter: shifter::Shifter,
     utility: utility::Utility,
+    convolver: convolver::Convolver,
     /// Share of every effect: moves from 0 to 1 when it is switched on. At 0 it is not
     /// computed.
     shares: [Glide; EFFECTS],
@@ -258,6 +276,7 @@ impl Rack {
             equalizer: Default::default(),
             shifter: shifter::Shifter::new(sample_rate),
             utility: Default::default(),
+            convolver: convolver::Convolver::new(sample_rate),
             shares: Default::default(),
             order: std::array::from_fn(|i| i),
             dip: Glide::at(1.0),
@@ -265,6 +284,11 @@ impl Rack {
             rings: false,
             passes: false,
         }
+    }
+
+    /// Chooses the room of the convolver. The caller keeps it as long as this may hold it.
+    pub fn set_room(&mut self, room: &Option<Arc<Room>>) {
+        self.convolver.set_room(room);
     }
 
     /// Whether something still sounds after the notes have ended.
@@ -292,7 +316,8 @@ impl Rack {
             7 => &mut self.reverb,
             8 => &mut self.equalizer,
             9 => &mut self.shifter,
-            _ => &mut self.utility,
+            10 => &mut self.utility,
+            _ => &mut self.convolver,
         }
     }
 
@@ -406,11 +431,14 @@ impl Rack {
         } else {
             self.quiet + time.len as f32 / time.sample_rate
         };
-        let wait = if settings.enabled[DELAY] {
-            delay::LONGEST + SHORT_WAIT
-        } else {
-            SHORT_WAIT
-        };
+        let mut wait = SHORT_WAIT;
+        if settings.enabled[DELAY] {
+            wait += delay::LONGEST;
+        }
+        if settings.enabled[CONVOLVER] {
+            // A room may be silent for long before it answers.
+            wait += MAX_ROOM_SECONDS;
+        }
         self.rings = self.quiet < wait;
     }
 }

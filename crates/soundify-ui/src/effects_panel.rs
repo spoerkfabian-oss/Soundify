@@ -2,9 +2,10 @@
 
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Rect, RichText, Sense, Ui};
 use soundify_dsp::{EffectSettings, EFFECTS, EFFECT_NAMES};
-use soundify_model::{patch, Format, ParamAccess, ParamId};
+use soundify_model::{patch, Format, ParamAccess, ParamId, SharedState};
 
 use crate::knob::{knob, KNOB_WIDTH};
+use crate::room_menu::RoomMenu;
 use crate::sources::Sound;
 use crate::theme;
 
@@ -27,15 +28,25 @@ const COLORS: [Color32; EFFECTS] = [
     theme::ACCENT_LFO,
     theme::ACCENT_C,
     theme::ACCENT_ARP,
+    theme::ACCENT_A,
 ];
+/// The effect with the menu of rooms.
+const CONVOLVER: usize = 11;
 
-/// What the panel remembers: the effect that is being dragged.
+/// What the panel remembers.
 #[derive(Debug, Default)]
 pub struct EffectsPanel {
+    /// The effect that is being dragged.
     dragged: Option<usize>,
+    room: RoomMenu,
 }
 
 impl EffectsPanel {
+    /// Takes over a file that has been read. Call in every picture.
+    pub fn take_file(&mut self, ui: &Ui, shared: &SharedState) {
+        self.room.take_file(ui, shared);
+    }
+
     /// Draws list and knobs with a fixed height.
     pub fn show(&mut self, ui: &mut Ui, sound: &Sound, height: f32) {
         let effects = patch(|id| sound.params.get(id)).effects;
@@ -49,7 +60,7 @@ impl EffectsPanel {
                     .max_height(height)
                     // Dragging belongs to the knobs.
                     .drag_to_scroll(false)
-                    .show(ui, |ui| knobs(ui, sound, &effects));
+                    .show(ui, |ui| knobs(ui, sound, &effects, &mut self.room));
             });
         });
     }
@@ -168,14 +179,14 @@ fn paint_row(ui: &Ui, rect: Rect, name: &str, color: Color32, on: bool, active: 
 }
 
 /// One section per effect that is on, in their order.
-fn knobs(ui: &mut Ui, sound: &Sound, effects: &EffectSettings) {
+fn knobs(ui: &mut Ui, sound: &Sound, effects: &EffectSettings, room: &mut RoomMenu) {
     let mut any = false;
     for which in effects.order {
         if effects.enabled.get(which) != Some(&true) {
             continue;
         }
         any = true;
-        section(ui, sound, effects, which);
+        section(ui, sound, effects, which, room);
     }
     if !any {
         ui.add_space(24.0);
@@ -186,7 +197,13 @@ fn knobs(ui: &mut Ui, sound: &Sound, effects: &EffectSettings) {
     }
 }
 
-fn section(ui: &mut Ui, sound: &Sound, effects: &EffectSettings, which: usize) {
+fn section(
+    ui: &mut Ui,
+    sound: &Sound,
+    effects: &EffectSettings,
+    which: usize,
+    room: &mut RoomMenu,
+) {
     let color = COLORS[which];
     crate::editor::section(ui, |ui| {
         ui.horizontal(|ui| {
@@ -203,6 +220,9 @@ fn section(ui: &mut Ui, sound: &Sound, effects: &EffectSettings, which: usize) {
             let shown = ParamId::effect(which).skip(1);
             let shown = shown.filter(|id| id.spec().format != Format::Switch);
             let shown: Vec<_> = shown.filter(|id| id.is_shown(effects)).collect();
+            if which == CONVOLVER {
+                room.show(ui, sound.shared);
+            }
             // Long rows move a little closer together.
             let gap = (ui.available_width() / shown.len().max(1) as f32 - KNOB_WIDTH - 6.0)
                 .clamp(0.0, 14.0);
@@ -275,9 +295,9 @@ mod tests {
     #[test]
     fn dragging_moves_one_effect_and_keeps_the_others_in_order() {
         let start: [usize; EFFECTS] = std::array::from_fn(|i| i);
-        assert_eq!(moved(start, 1, 3), [0, 2, 3, 1, 4, 5, 6, 7, 8, 9, 10]);
-        assert_eq!(moved(start, 7, 0), [7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10]);
-        assert_eq!(moved(start, 0, 99), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]);
+        assert_eq!(moved(start, 1, 3), [0, 2, 3, 1, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(moved(start, 7, 0), [7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+        assert_eq!(moved(start, 0, 99), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0]);
         assert_eq!(moved(start, 4, 4), start);
     }
 }

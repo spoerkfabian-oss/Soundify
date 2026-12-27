@@ -22,6 +22,7 @@ const EFFECT_KEYS: [&str; EFFECTS] = [
     "eq",
     "shifter",
     "utility",
+    "convolver",
 ];
 
 /// When a parameter does something, and the interface shows it.
@@ -220,7 +221,7 @@ pub(crate) const ROWS: [Row; 77] = [
 
 /// What came later. Saved sounds know them by key, so rows may be added at the end.
 #[rustfmt::skip]
-pub(crate) const LATER_ROWS: [Row; 14] = [
+pub(crate) const LATER_ROWS: [Row; 21] = [
     row(7, "type", "Type", "TYPE", KEPT, Format::Choice(&REVERB_TYPES), 0.0, |e, v| e.reverb.kind = v as usize),
     // Shifter
     row(9, "enabled", "On", "ON", SWITCH, Format::Switch, 0.0, |e, v| e.enabled[9] = v >= 0.5),
@@ -237,6 +238,14 @@ pub(crate) const LATER_ROWS: [Row; 14] = [
     row(10, "pan", "Pan", "PAN", Curve::Linear { min: -1.0, max: 1.0 }, Format::Pan, 0.0, |e, v| e.utility.pan = v),
     row(10, "width", "Width", "WIDTH", Curve::Linear { min: 0.0, max: 2.0 }, Format::Percent, 1.0, |e, v| e.utility.width = v),
     row(10, "bass_mono", "Bass Mono", "BASS MONO", hertz(20.0, 500.0), Format::Hertz, 20.0, |e, v| e.utility.bass_mono = v),
+    // Convolver. Its room is no parameter: see `own_room`.
+    row(11, "enabled", "On", "ON", SWITCH, Format::Switch, 0.0, |e, v| e.enabled[11] = v >= 0.5),
+    row(11, "length", "Length", "LENGTH", AMOUNT, Format::Percent, 1.0, |e, v| e.convolver.length = v),
+    row(11, "pre_delay", "Pre Delay", "PRE", seconds(0.25), Format::Seconds, 0.0, |e, v| e.convolver.wait = v),
+    row(11, "low_cut", "Low Cut", "LO CUT", hertz(20.0, 2_000.0), Format::Hertz, 100.0, |e, v| e.convolver.low_cut = v),
+    row(11, "high_cut", "High Cut", "HI CUT", hertz(200.0, 20_000.0), Format::Hertz, 12_000.0, |e, v| e.convolver.high_cut = v),
+    row(11, "width", "Width", "WIDTH", AMOUNT, Format::Percent, 1.0, |e, v| e.convolver.width = v),
+    row(11, "mix", "Mix", "MIX", AMOUNT, Format::Percent, 0.25, |e, v| e.convolver.mix = v),
 ];
 
 /// Description of a place in the order of the effects.

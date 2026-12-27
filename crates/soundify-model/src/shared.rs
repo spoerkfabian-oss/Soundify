@@ -2,6 +2,7 @@
 
 use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
+use crate::own_room::RoomStore;
 use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
 use crate::scope::Scope;
@@ -59,6 +60,7 @@ pub struct SharedState {
     voices: AtomicU32,
     own_tables: OwnTables,
     own_samples: OwnSamples,
+    room: RoomStore,
     midi: MidiState,
     matrix: ModMatrix,
     /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
@@ -96,6 +98,11 @@ impl SharedState {
     /// The recordings of the oscillators.
     pub fn own_samples(&self) -> &OwnSamples {
         &self.own_samples
+    }
+
+    /// The room of the convolver.
+    pub fn room(&self) -> &RoomStore {
+        &self.room
     }
 
     /// What just played, for displays.
