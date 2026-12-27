@@ -99,6 +99,7 @@ impl Control {
             "params": params,
             "table_names": names,
             "sample_names": recordings,
+            "room": self.shared.room().get().name(),
             "voices": self.shared.voices(),
             "matrix": self.shared.matrix().save(),
             "tempo": self.shared.tempo(),

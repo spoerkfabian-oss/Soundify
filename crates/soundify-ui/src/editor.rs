@@ -163,6 +163,7 @@ impl Editor {
         for sample in &mut self.samples {
             sample.take_file(ui, params, shared);
         }
+        self.effects.take_file(ui, shared);
         for editor in &mut self.table_editors {
             editor.show(ui.ctx(), params, shared, self.tables.library());
         }

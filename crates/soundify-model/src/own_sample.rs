@@ -44,6 +44,14 @@ impl OwnSample {
         &self.name
     }
 
+    pub(crate) fn frames(&self) -> &[[f32; 2]] {
+        &self.frames
+    }
+
+    pub(crate) fn rate(&self) -> u32 {
+        self.rate
+    }
+
     /// Length in seconds.
     pub fn seconds(&self) -> f32 {
         self.frames.len() as f32 / self.rate as f32

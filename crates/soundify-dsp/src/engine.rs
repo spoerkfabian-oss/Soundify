@@ -12,6 +12,7 @@ use crate::modulation::{
 use crate::oscillator::{StereoBlock, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
 use crate::pitch::PitchControl;
+use crate::room::Room;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::tables::{OwnSamples, OwnWavetables, Tables};
@@ -172,6 +173,12 @@ impl Engine {
         let samples = samples.is_some_and(|s| self.tables.set_samples(s));
         self.tables_settled = !tables && !samples;
         true
+    }
+
+    /// Chooses the room of the convolver, which changes when it has faded out. Somebody outside
+    /// the audio thread must hold it too, as long as the engine may.
+    pub fn set_room(&mut self, room: &Option<Arc<Room>>) {
+        self.effects.set_room(room);
     }
 
     /// Presses a key. `velocity` is 0 to 1. With the arpeggiator on, it gets the key instead

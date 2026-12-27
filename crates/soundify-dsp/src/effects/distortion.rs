@@ -12,7 +12,7 @@ use crate::oscillator::StereoBlock;
 use crate::CONTROL_BLOCK;
 
 /// Names of the curves. The order is part of saved sounds: never reorder.
-pub const DISTORTION_TYPES: [&str; 8] = [
+pub const DISTORTION_TYPES: [&str; 12] = [
     "Tube",
     "Soft Clip",
     "Hard Clip",
@@ -21,16 +21,24 @@ pub const DISTORTION_TYPES: [&str; 8] = [
     "Sine Fold",
     "Bit Crush",
     "Downsample",
+    "Tape",
+    "Fuzz",
+    "Rectify",
+    "Crossover",
 ];
 const BIT_CRUSH: usize = 6;
 const DOWNSAMPLE: usize = 7;
 
-/// Amplification at the end of the drive knob, in decibels; less for the curves that fold,
+/// Amplification at the end of the drive knob, in decibels; less for the curves that fold or turn over,
 /// because they add far more tones.
 const MOST_DRIVE: f32 = 40.0;
 const MOST_FOLD_DRIVE: f32 = 30.0;
 /// The tube is not symmetrical: it works around this point of its curve.
 const TUBE_BIAS: f64 = 0.3;
+/// Where the lower side of Fuzz ends.
+const FUZZ_LOW: f64 = 0.25;
+/// Crossover is silent up to here.
+const GAP: f64 = 0.15;
 /// Inputs closer together than this are treated as one point.
 const SAME: f64 = 1.0e-5;
 
@@ -63,7 +71,21 @@ fn curve(kind: usize, x: f64) -> f64 {
                 3.0 - t
             }
         }
+        8 => std::f64::consts::FRAC_2_PI * x.atan(),
+        9 => x.clamp(-FUZZ_LOW, 1.0),
+        10 => x.abs().min(1.0),
+        11 => x - x.clamp(-GAP, GAP) - (x - x.clamp(-1.0 - GAP, 1.0 + GAP)),
         _ => x.sin(),
+    }
+}
+
+/// Area under a line that stays level beyond `limit` on both sides.
+fn clipped_area(x: f64, limit: f64) -> f64 {
+    let x = x.abs();
+    if x < limit {
+        0.5 * x * x
+    } else {
+        limit * (x - 0.5 * limit)
     }
 }
 
@@ -87,6 +109,11 @@ fn area(kind: usize, x: f64) -> f64 {
                 1.0 - 0.5 * (t - 3.0).powi(2)
             }
         }
+        8 => std::f64::consts::FRAC_2_PI * (x * x.atan() - 0.5 * (x * x).ln_1p()),
+        9 if x > 0.0 => clipped_area(x, 1.0),
+        9 => clipped_area(x, FUZZ_LOW),
+        10 => clipped_area(x, 1.0) * x.signum(),
+        11 => clipped_area(x, 1.0 + GAP) - clipped_area(x, GAP),
         _ => -x.cos(),
     }
 }
@@ -206,7 +233,7 @@ impl Effect for Distortion {
         };
         self.drive.follow(s.drive, double);
         let most = match self.kind {
-            4 | 5 => MOST_FOLD_DRIVE,
+            4 | 5 | 10 => MOST_FOLD_DRIVE,
             _ => MOST_DRIVE,
         };
         let gain = 10.0_f32.powf(s.drive * most / 20.0);
@@ -230,7 +257,7 @@ impl Effect for Distortion {
             let wet = self.centre.run(wet);
             let wet = self.tone.run(wet);
             // The average between two samples comes half a sample late; so must the dry sound.
-            let late = self.kind < BIT_CRUSH;
+            let late = !matches!(self.kind, BIT_CRUSH | DOWNSAMPLE);
             let before = std::mem::replace(&mut self.before, input);
             let dry = |side: usize| {
                 if late {
@@ -270,7 +297,10 @@ mod tests {
 
     #[test]
     fn the_area_belongs_to_its_curve() {
-        for (kind, name) in DISTORTION_TYPES.iter().enumerate().take(BIT_CRUSH) {
+        for (kind, name) in DISTORTION_TYPES.iter().enumerate() {
+            if matches!(kind, BIT_CRUSH | DOWNSAMPLE) {
+                continue;
+            }
             for i in -400..400 {
                 let x = f64::from(i) * 0.0201 + 0.003;
                 let h = 1.0e-5;
