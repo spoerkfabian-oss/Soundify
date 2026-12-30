@@ -181,6 +181,24 @@ fn loops_ends_and_pressing_again_make_no_click() {
     let sound = render(&mut looping, 3.0);
     assert!(level(part(&sound, 2.5, 3.0)) > 0.05, "it goes on");
     assert!(roughness(&sound[2_400..]) < 1.5 * smooth);
+    // Two octaves up a version with fewer samples plays, and a zone may start in its loop.
+    let recording = Recording::new(&sine(440.0, 44_100.0, 1.0), 44_100.0, looped, 5.0);
+    let zone = Zone {
+        root: 69.0,
+        start: 5_500,
+        ..Zone::default()
+    };
+    let mut high = engine(Multisample::new(vec![recording], vec![zone]), patch(|_| {}));
+    high.note_on(93, 1.0);
+    let sound = render(&mut high, 2.0);
+    let whole = level(part(&sound, 0.1, 2.0));
+    for i in 1..180 {
+        let at = i as f32 * 0.01;
+        let here = level(part(&sound, at, at + 0.01));
+        assert!((here / whole - 1.0).abs() < 0.05, "{at}: {here} of {whole}");
+    }
+    // Four times as high bends 16 times as much.
+    assert!(roughness(&sound[2_400..]) < 1.2 * 16.0 * smooth);
     // Cut in the middle of a wave.
     let mut once = engine(simple(None, 1.0), patch(|_| {}));
     once.note_on(70, 1.0);
@@ -201,6 +219,19 @@ fn unison_and_layers_are_not_much_louder() {
         let more = one(unison) / single;
         assert!((0.3..2.0).contains(&more), "{unison}: {more}");
     }
+}
+
+#[test]
+fn a_held_note_that_gets_too_high_fades_out() {
+    let mut sound = patch(|_| {});
+    let mut engine = engine(simple(Some([0, 44_100]), 1.0), sound);
+    engine.note_on(69, 1.0);
+    let before = render(&mut engine, 0.3);
+    sound.oscillators[0].semitones = 12;
+    sound.oscillators[0].octave = 1;
+    engine.set_patch(sound);
+    let after = render(&mut engine, 0.3);
+    assert!(roughness(&after) < 20.0 * roughness(&before[2_400..]));
 }
 
 #[test]

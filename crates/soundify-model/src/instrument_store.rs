@@ -123,7 +123,12 @@ struct State {
 
 impl State {
     fn hand_over(&mut self, which: usize, playable: Option<Arc<Multisample>>) {
-        self.kept.extend(playable.clone());
+        // Every one only once, or they would keep each other.
+        let new = playable
+            .iter()
+            .filter(|p| !self.kept.iter().any(|k| Arc::ptr_eq(k, p)));
+        let new: Vec<_> = new.cloned().collect();
+        self.kept.extend(new);
         self.playable[which] = playable;
         if let Some(audio) = &mut self.audio {
             // Twice, or an old one would stay in the buffer in between. They can be large.
@@ -379,6 +384,31 @@ mod tests {
         store.set(0, None);
         assert!(audio.read()[0].is_none() && store.save(0).is_none());
         store.set(9, choice("a"));
+    }
+
+    #[test]
+    fn instruments_that_were_used_twice_are_freed() {
+        static ONE: Mutex<Option<Arc<Multisample>>> = Mutex::new(None);
+        fn same(_: &InstrumentSource) -> Result<LoadedInstrument, String> {
+            Ok(LoadedInstrument {
+                name: String::new(),
+                playable: ONE.lock().unwrap().clone().unwrap(),
+                missing: 0,
+            })
+        }
+        let one = Arc::new(Multisample::new(Vec::new(), Vec::new()));
+        let left = Arc::downgrade(&one);
+        *ONE.lock().unwrap() = Some(one);
+        let store = InstrumentStore::default();
+        store.set_loader(same);
+        for which in [0, 1, 0] {
+            store.set(which, choice("a"));
+            store.wait();
+        }
+        *ONE.lock().unwrap() = None;
+        store.set(0, None);
+        store.set(1, None);
+        assert_eq!(left.strong_count(), 0);
     }
 
     #[test]

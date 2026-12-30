@@ -21,6 +21,7 @@ mod meter;
 mod mixer;
 mod number;
 mod piano_roll;
+mod preset_panel;
 mod room_menu;
 mod sample_panel;
 mod scope_view;

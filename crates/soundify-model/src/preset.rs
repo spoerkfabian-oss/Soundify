@@ -265,6 +265,28 @@ impl History {
         }
     }
 
+    /// Lets `change` exchange the whole sound, as one step. A DAW may need a moment for it.
+    pub fn exchange<T>(
+        &mut self,
+        params: &dyn ParamAccess,
+        shared: &SharedState,
+        change: impl FnOnce() -> T,
+    ) -> T {
+        self.watch(params, shared, true);
+        let before = self.now.take();
+        let result = change();
+        self.forth.clear();
+        self.back.extend(before);
+        self.now = Some(Snapshot::take(params, shared));
+        self.settling = SETTLING;
+        result
+    }
+
+    /// Whether the DAW may still be moving knobs after a jump.
+    pub fn is_settling(&self) -> bool {
+        self.settling > 0
+    }
+
     /// Whether there is something to go back to.
     pub fn can_undo(&self) -> bool {
         !self.back.is_empty()

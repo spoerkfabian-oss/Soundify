@@ -26,6 +26,8 @@ struct Head {
     zone: u16,
     voice: u8,
     sounds: bool,
+    /// The loop has started over. It may begin before the start of the zone.
+    looping: bool,
     /// Whether it runs at the double rate; none before the first block.
     double: Option<bool>,
     level: f32,
@@ -50,7 +52,8 @@ impl ZonePlayer {
         *self = Self {
             fresh: true,
             turn,
-            random: seed | 1,
+            // A key that is pressed again has the same seed.
+            random: (seed ^ turn.wrapping_mul(0x9E37_79B9)) | 1,
             ..Self::default()
         };
     }
@@ -111,6 +114,7 @@ impl ZonePlayer {
                     zone: *zone,
                     voice: voice as u8,
                     sounds: true,
+                    looping: false,
                     double: None,
                     level: level * share,
                     place: start - f64::from(late * recording.rate()),
@@ -211,7 +215,7 @@ impl Part<'_> {
         let steps = [0, 1].map(|s| (to[s] - from[s]) / len.max(1) as f32);
         let [left, right] = out;
         for (l, r) in left.iter_mut().zip(right).take(len) {
-            if head.place >= start {
+            if head.place >= start || head.looping {
                 let [a, b] = self.view.read(head.place);
                 let fade = match self.looped {
                     Some(_) => 1.0,
@@ -225,6 +229,7 @@ impl Part<'_> {
             head.place += step;
             match self.looped {
                 Some([from, to]) if head.place >= to => {
+                    head.looping = true;
                     head.place = from + (head.place - to).rem_euclid((to - from).max(1.0));
                 }
                 None if head.place >= end => {

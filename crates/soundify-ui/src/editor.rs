@@ -27,6 +27,7 @@ use crate::matrix_panel::MatrixPanel;
 use crate::meter::Meter;
 use crate::mixer::mixer;
 use crate::number::number;
+use crate::preset_panel::Presets;
 use crate::sample_panel::SamplePanel;
 use crate::scope_view::ScopeView;
 use crate::sources::{source_chip, Sound};
@@ -106,6 +107,7 @@ enum Tab {
     Arpeggiator,
     Sequencer,
     Matrix,
+    Presets,
 }
 
 /// For the instruments of the list.
@@ -140,6 +142,7 @@ pub struct Editor {
     effects: EffectsPanel,
     clips: ClipPanel,
     scope: ScopeView,
+    presets: Presets,
 }
 
 impl Editor {
@@ -165,6 +168,7 @@ impl Editor {
             effects: EffectsPanel::default(),
             clips: ClipPanel::default(),
             scope: ScopeView::default(),
+            presets: Presets::new(computer_keys),
             hint: if computer_keys {
                 "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
             } else {
@@ -182,6 +186,7 @@ impl Editor {
     /// Draws the whole screen and applies all input.
     pub fn show(&mut self, ui: &mut Ui, params: &dyn ParamAccess, shared: &SharedState) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        self.presets.watch(ui, params, shared);
         let assignments = shared.matrix().assignments();
         let sound = &Sound {
             params,
@@ -211,6 +216,7 @@ impl Editor {
             Tab::Arpeggiator => arp_panel(ui, sound, TAB_HEIGHT),
             Tab::Sequencer => self.clips.show(ui, sound, TAB_HEIGHT),
             Tab::Matrix => self.matrix.show(ui, sound, TAB_HEIGHT),
+            Tab::Presets => self.presets.show(ui, sound, TAB_HEIGHT),
         }
         ui.horizontal_top(|ui| {
             small_source(
@@ -345,7 +351,20 @@ impl Editor {
                     }
                 });
                 let size = vec2(ui.available_width().max(20.0), 74.0);
-                self.scope.show(ui, size, shared);
+                ui.allocate_ui_with_layout(size, layout, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    let open = self.tab == Tab::Presets;
+                    if self.presets.bar(ui, sound, open) {
+                        self.tab = if open {
+                            Tab::Oscillators
+                        } else {
+                            self.presets.open();
+                            Tab::Presets
+                        };
+                    }
+                    let size = vec2(size.x, ui.available_height().max(20.0));
+                    self.scope.show(ui, size, shared);
+                });
             });
         });
     }

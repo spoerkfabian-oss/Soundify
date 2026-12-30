@@ -14,6 +14,10 @@ const STEPS: usize = 128;
 const FASTEST: f32 = 2.6;
 /// Shorter loops are repeated until they are at least so long.
 const SHORTEST_LOOP: usize = 1_024;
+/// Versions with fewer samples.
+const MAX_HALVES: usize = 8;
+/// Samples to each side that a halving needs.
+const REACH: usize = 24;
 
 /// One recording as it is stored: small, because an instrument can have hundreds.
 #[derive(Debug, Clone)]
@@ -64,9 +68,19 @@ impl Recording {
             .collect();
         let len = sides.first().map_or(0, Vec::len);
         let mut halves = Vec::new();
-        let mut last = sides.clone();
         let mut speed = fastest / FASTEST;
-        while speed > 1.0 && last[0].len() > 2 * TAPS && halves.len() < 8 {
+        // Behind a loop its beginning follows, or it would click where it starts over. Every
+        // halving needs some of that.
+        let levels = speed.max(1.0).log2().ceil().min(MAX_HALVES as f32) as u32;
+        let behind = (REACH + 2 * TAPS) << levels;
+        let mut last = sides.clone();
+        if let (Some([start, end]), true) = (looped_now, speed > 1.0) {
+            for side in &mut last {
+                let cycle = side[start..end].to_vec();
+                side.extend(cycle.iter().cycle().take(behind));
+            }
+        }
+        while speed > 1.0 && last[0].len() > 2 * TAPS && halves.len() < MAX_HALVES {
             last = last.iter().map(|side| halve(side)).collect();
             halves.push(last.iter().map(|side| pack(side, None)).collect());
             speed /= 2.0;
@@ -106,13 +120,13 @@ fn pack(sound: &[f32], looped: Option<[usize; 2]>) -> Vec<i16> {
 
 /// Every second sample, after the upper half of the frequencies was removed.
 fn halve(sound: &[f32]) -> Vec<f32> {
-    const REACH: isize = 24;
-    let weights: Vec<f32> = (-REACH..=REACH)
-        .map(|i| (0.45 * sinc(0.45 * i as f64) * window(i as f64 / (REACH + 1) as f64)) as f32)
+    const SIDE: isize = REACH as isize;
+    let weights: Vec<f32> = (-SIDE..=SIDE)
+        .map(|i| (0.45 * sinc(0.45 * i as f64) * window(i as f64 / (SIDE + 1) as f64)) as f32)
         .collect();
     (0..sound.len().div_ceil(2))
         .map(|i| {
-            let around = (-REACH..=REACH).zip(&weights);
+            let around = (-SIDE..=SIDE).zip(&weights);
             let sum = around.filter_map(|(k, w)| {
                 let place = usize::try_from(2 * i as isize + k).ok()?;
                 Some(sound.get(place)? * w)
@@ -332,8 +346,8 @@ impl Multisample {
             right: sides.get(1).map(Vec::as_slice),
             weights: &self.weights,
             part,
-            // Even the last version cannot save tones that are still too high.
-            scale: if left > FASTEST { 0.0 } else { recording.scale },
+            // Even the last version cannot save tones that are still too high. They fade out.
+            scale: recording.scale * (3.0 - 2.0 * left / FASTEST).clamp(0.0, 1.0),
         }
     }
 }

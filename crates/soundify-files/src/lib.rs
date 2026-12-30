@@ -7,6 +7,7 @@ mod dialog;
 mod folder;
 mod instrument;
 mod midi_file;
+mod preset_folder;
 mod sfz;
 mod wav;
 
@@ -20,4 +21,5 @@ pub use dialog::{
 pub use folder::settings_folder;
 pub use instrument::{load_instrument, InstrumentError};
 pub use midi_file::{read_midi, MidiError, MidiNote, MidiTrack};
+pub use preset_folder::{read_preset, write_whole, PresetFile, PresetFolder};
 pub use wav::{read, read_recording, write, WavError, WavRecording, WavSound, LONGEST_CYCLE};

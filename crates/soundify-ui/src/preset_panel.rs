@@ -1,0 +1,581 @@
+//! Presets: the bar in the header with steps back and A/B, and the page to find and save them.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use egui::{vec2, Align2, Color32, Key, Modifiers, RichText, Sense, Ui, Vec2};
+use soundify_files::{read_preset, write_whole, PresetFile, PresetFolder};
+use soundify_model::{factory_presets, History, ParamAccess, Preset, SharedState, Snapshot};
+
+use crate::editor::section;
+use crate::sources::Sound;
+use crate::theme;
+
+const ROW: f32 = 24.0;
+const CATEGORIES_WIDTH: f32 = 132.0;
+const COLUMNS: usize = 5;
+
+/// What the list shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Group {
+    All,
+    Favourites,
+    Own,
+    Category(String),
+}
+
+/// Where a preset comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Source {
+    /// Place in the list of factory presets.
+    Factory(usize),
+    File(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    category: String,
+    name: String,
+    source: Source,
+}
+
+impl Entry {
+    /// Name in the list of favourites.
+    fn key(&self) -> String {
+        match self.source {
+            Source::Factory(_) => format!("factory/{}", self.name),
+            Source::File(_) => format!("{}/{}", self.category, self.name),
+        }
+    }
+}
+
+/// Everything about presets that is not part of the sound.
+#[derive(Debug)]
+pub struct Presets {
+    history: History,
+    /// The two sounds to compare, and which one is heard. That one is kept only when leaving.
+    sides: [Option<Snapshot>; 2],
+    side: usize,
+    /// The preset as it was loaded, to see changes.
+    loaded: Option<Snapshot>,
+    /// It was loaded, but the DAW may still be moving knobs.
+    fresh: bool,
+    current: Option<Source>,
+    folder: Option<PresetFolder>,
+    entries: Vec<Entry>,
+    favourites: BTreeSet<String>,
+    group: Group,
+    search: String,
+    name: String,
+    category: String,
+    message: Option<String>,
+    /// A file that would be replaced or deleted by a second click.
+    asked: Option<(Question, PathBuf)>,
+    /// Ctrl+Z only where no DAW wants it.
+    keys: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Question {
+    Replace,
+    Delete,
+}
+
+impl Presets {
+    /// `keys`: whether Ctrl+Z and Ctrl+Y go back and forth.
+    pub fn new(keys: bool) -> Self {
+        Self {
+            history: History::default(),
+            sides: [None, None],
+            side: 0,
+            loaded: None,
+            fresh: true,
+            current: None,
+            folder: PresetFolder::usual(),
+            entries: Vec::new(),
+            favourites: BTreeSet::new(),
+            group: Group::All,
+            search: String::new(),
+            name: String::new(),
+            category: "My Sounds".into(),
+            message: None,
+            asked: None,
+            keys,
+        }
+    }
+
+    /// Reads which presets there are.
+    fn list(&mut self) {
+        let factory = factory_presets().iter().enumerate().map(|(i, p)| Entry {
+            category: p.category.into(),
+            name: p.name.into(),
+            source: Source::Factory(i),
+        });
+        let files = self.folder.as_ref().map(PresetFolder::list);
+        let own = files.unwrap_or_default().into_iter().map(|f| Entry {
+            category: f.category,
+            name: f.name,
+            source: Source::File(f.path),
+        });
+        self.entries = factory.chain(own).collect();
+        self.favourites = self
+            .folder
+            .as_ref()
+            .map(PresetFolder::favourites)
+            .unwrap_or_default();
+    }
+
+    /// Notices changes of the sound. Call in every picture, before anything is drawn.
+    pub fn watch(&mut self, ui: &Ui, params: &dyn ParamAccess, shared: &SharedState) {
+        let (down, touched, scrolls) = ui.input(|i| {
+            let keys = i
+                .events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { .. }));
+            let scrolls = i.smooth_scroll_delta != Vec2::ZERO;
+            let pointer = i.pointer.any_released() || i.pointer.any_pressed();
+            (i.pointer.any_down(), pointer || keys || scrolls, scrolls)
+        });
+        // One movement is one step, however long it takes.
+        if !down && !scrolls {
+            let touched = touched || self.was_busy(ui);
+            self.history.watch(params, shared, touched);
+        }
+        ui.data_mut(|d| d.insert_temp(busy_id(), down || scrolls));
+        if self.fresh && !self.history.is_settling() {
+            self.fresh = false;
+            self.loaded = Some(Snapshot::take(params, shared));
+        }
+        if self.keys && !ui.ctx().wants_keyboard_input() {
+            let pressed = |modifiers, key| ui.input_mut(|i| i.consume_key(modifiers, key));
+            // The one with more keys first, or the other one would take it.
+            let forth = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+                || pressed(Modifiers::COMMAND, Key::Y);
+            if forth {
+                self.history.redo(params, shared);
+            } else if pressed(Modifiers::COMMAND, Key::Z) {
+                self.history.undo(params, shared);
+            }
+        }
+    }
+
+    fn was_busy(&self, ui: &Ui) -> bool {
+        ui.data(|d| d.get_temp(busy_id())).unwrap_or(false)
+    }
+
+    /// The bar with the name. Returns whether the page was asked for.
+    pub fn bar(&mut self, ui: &mut Ui, sound: &Sound, open: bool) -> bool {
+        let (params, shared) = (sound.params, sound.shared);
+        let mut asked = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.spacing_mut().button_padding.x = 4.0;
+            if ui.button("⏴").on_hover_text("Previous preset").clicked() {
+                self.go(params, shared, -1);
+            }
+            let rest = 4.0 * 27.0 + 6.0;
+            let name = shared.preset_name();
+            let changed = self.loaded.as_ref();
+            let changed = !self.fresh && changed.is_some_and(|l| !l.is_current(params, shared));
+            let name = match (name.is_empty(), changed) {
+                (true, _) => "Presets".to_owned(),
+                (_, true) => format!("{name} *"),
+                _ => name,
+            };
+            let width = (ui.available_width() - rest).max(60.0);
+            let button = egui::Button::new(RichText::new(name).color(theme::ACCENT_MAIN))
+                .truncate()
+                .selected(open)
+                .min_size(vec2(width, 22.0));
+            let button = ui.add_sized(vec2(width, 22.0), button);
+            asked = button.on_hover_text("Find and save presets").clicked();
+            if ui.button("⏵").on_hover_text("Next preset").clicked() {
+                self.go(params, shared, 1);
+            }
+            let undo = ui.add_enabled(self.history.can_undo(), egui::Button::new("⟲"));
+            if undo.on_hover_text("Undo (Ctrl+Z)").clicked() {
+                self.history.undo(params, shared);
+            }
+            let redo = ui.add_enabled(self.history.can_redo(), egui::Button::new("⟳"));
+            if redo.on_hover_text("Redo (Ctrl+Y)").clicked() {
+                self.history.redo(params, shared);
+            }
+            let side = ui.button(["A", "B"][self.side]).on_hover_text(
+                "Compare two sounds: click to change between A and B.\nRight click: copy this one to the other side",
+            );
+            if side.clicked() {
+                self.change_side(params, shared);
+            }
+            if side.secondary_clicked() {
+                self.sides[1 - self.side] = Some(Snapshot::take(params, shared));
+            }
+        });
+        asked
+    }
+
+    fn change_side(&mut self, params: &dyn ParamAccess, shared: &SharedState) {
+        self.sides[self.side] = Some(Snapshot::take(params, shared));
+        self.side = 1 - self.side;
+        // The first time both are the same.
+        if let Some(other) = &self.sides[self.side] {
+            self.history
+                .exchange(params, shared, || other.apply(params, shared));
+        }
+    }
+
+    /// Entries of the group that contain what was typed.
+    fn shown(&self) -> Vec<Entry> {
+        let words = self.search.to_lowercase();
+        let fits = |e: &&Entry| {
+            let group = match &self.group {
+                Group::All => true,
+                Group::Favourites => self.favourites.contains(&e.key()),
+                Group::Own => matches!(e.source, Source::File(_)),
+                Group::Category(name) => e.category == *name,
+            };
+            let text = format!("{} {}", e.name, e.category).to_lowercase();
+            group && words.split_whitespace().all(|w| text.contains(w))
+        };
+        self.entries.iter().filter(fits).cloned().collect()
+    }
+
+    /// Loads the one before or after the current one.
+    fn go(&mut self, params: &dyn ParamAccess, shared: &SharedState, way: isize) {
+        if self.entries.is_empty() {
+            self.list();
+        }
+        let shown = self.shown();
+        let now = shown
+            .iter()
+            .position(|e| Some(&e.source) == self.current.as_ref());
+        let count = shown.len() as isize;
+        let next = match now {
+            Some(now) => now as isize + way,
+            None if way < 0 => -1,
+            None => 0,
+        };
+        if count > 0 {
+            let entry = shown[next.rem_euclid(count) as usize].clone();
+            self.load(params, shared, &entry);
+        }
+    }
+
+    fn load(&mut self, params: &dyn ParamAccess, shared: &SharedState, entry: &Entry) {
+        self.asked = None;
+        let preset = match &entry.source {
+            Source::Factory(i) => factory_presets()
+                .get(*i)
+                .map(|p| p.preset())
+                .ok_or_else(String::new),
+            Source::File(path) => read_preset(path)
+                .map_err(|e| e.to_string())
+                .and_then(|text| Preset::from_text(&text).map_err(|e| e.to_string())),
+        };
+        let mut preset = match preset {
+            Ok(preset) => preset,
+            Err(problem) => {
+                self.message = Some(format!("{}: {problem}", entry.name));
+                return;
+            }
+        };
+        // Files can be renamed outside.
+        preset.set_name(&entry.name);
+        let change = || preset.apply(params, shared);
+        let problems = self.history.exchange(params, shared, change);
+        self.message =
+            (!problems.is_empty()).then(|| format!("{}: a part of it cannot be read", entry.name));
+        self.fresh = true;
+        self.current = Some(entry.source.clone());
+        if matches!(entry.source, Source::File(_)) {
+            self.name.clone_from(&entry.name);
+            self.category.clone_from(&entry.category);
+        }
+    }
+
+    fn save(&mut self, params: &dyn ParamAccess, shared: &SharedState, file: PresetFile) {
+        let before = shared.preset_name();
+        shared.set_preset_name(&file.name);
+        let text = Snapshot::take(params, shared).to_preset().to_text();
+        match write_whole(&file.path, &text) {
+            Ok(()) => {
+                self.message = Some(format!("Saved as {}", file.name));
+                self.current = Some(Source::File(file.path));
+                self.fresh = true;
+            }
+            Err(e) => {
+                shared.set_preset_name(&before);
+                self.message = Some(format!("Could not be saved: {e}"));
+            }
+        }
+        self.list();
+    }
+
+    /// Whether the page has just been opened: then it looks for files again.
+    pub fn open(&mut self) {
+        self.list();
+        self.message = None;
+        self.asked = None;
+    }
+
+    /// The page to find and save presets.
+    pub fn show(&mut self, ui: &mut Ui, sound: &Sound, height: f32) {
+        section(ui, |ui| {
+            ui.set_height(height - 20.0);
+            ui.horizontal(|ui| self.top(ui, sound));
+            ui.separator();
+            ui.horizontal_top(|ui| {
+                let left = vec2(CATEGORIES_WIDTH, ui.available_height());
+                let layout = egui::Layout::top_down_justified(egui::Align::Min);
+                ui.allocate_ui_with_layout(left, layout, |ui| self.groups(ui));
+                ui.separator();
+                ui.vertical(|ui| self.entries(ui, sound));
+            });
+        });
+    }
+
+    fn top(&mut self, ui: &mut Ui, sound: &Sound) {
+        let mut field = |text: &mut String, hint: &str, width: f32| {
+            let field = egui::TextEdit::singleline(text)
+                .hint_text(hint)
+                .char_limit(60);
+            ui.add_sized(vec2(width, 22.0), field);
+        };
+        field(&mut self.search, "Search", 160.0);
+        field(&mut self.name, "Name of your sound", 180.0);
+        field(&mut self.category, "Category", 110.0);
+        let place = self
+            .folder
+            .as_ref()
+            .map(|f| f.place(&self.category, &self.name));
+        let Some(file) = place else {
+            ui.label("There is no folder for presets on this computer");
+            return;
+        };
+        let named = !self.name.trim().is_empty() && !self.category.trim().is_empty();
+        let replaces = self.asked == Some((Question::Replace, file.path.clone()));
+        let text = if replaces { "Replace it?" } else { "Save" };
+        let save = ui.add_enabled(named, egui::Button::new(text));
+        if save
+            .on_hover_text("Save the sound with this name")
+            .clicked()
+        {
+            if replaces || !file.path.exists() {
+                self.asked = None;
+                self.save(sound.params, sound.shared, file);
+            } else {
+                self.asked = Some((Question::Replace, file.path));
+            }
+        }
+        if let Some(Source::File(path)) = self.current.clone() {
+            let sure = self.asked == Some((Question::Delete, path.clone()));
+            let text = if sure { "Really delete?" } else { "Delete" };
+            let delete = ui
+                .button(text)
+                .on_hover_text("Delete the file of this preset");
+            if delete.clicked() {
+                if sure {
+                    let result = std::fs::remove_file(&path);
+                    self.message = result.err().map(|e| format!("Could not be deleted: {e}"));
+                    (self.asked, self.current) = (None, None);
+                    self.list();
+                } else {
+                    self.asked = Some((Question::Delete, path));
+                }
+            }
+        }
+        if let Some(message) = &self.message {
+            let text = RichText::new(message).font(theme::small_font());
+            ui.add(egui::Label::new(text).truncate());
+        }
+    }
+
+    fn groups(&mut self, ui: &mut Ui) {
+        let mut categories: Vec<String> = Vec::new();
+        for entry in &self.entries {
+            if !categories.contains(&entry.category) {
+                categories.push(entry.category.clone());
+            }
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("groups")
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                let fixed = [
+                    (Group::All, "All".to_owned()),
+                    (Group::Favourites, "★ Favourites".to_owned()),
+                    (Group::Own, "My presets".to_owned()),
+                ];
+                let categories = categories
+                    .into_iter()
+                    .map(|c| (Group::Category(c.clone()), c));
+                for (group, name) in fixed.into_iter().chain(categories) {
+                    if ui.selectable_label(self.group == group, name).clicked() {
+                        self.group = group;
+                    }
+                }
+            });
+    }
+
+    fn entries(&mut self, ui: &mut Ui, sound: &Sound) {
+        let shown = self.shown();
+        if shown.is_empty() {
+            ui.label(match self.group {
+                Group::Favourites => "Click the star beside a preset to find it here",
+                Group::Own => "Type a name above and click Save: your sounds are here then",
+                _ => "Nothing found",
+            });
+            return;
+        }
+        let gap = 6.0;
+        ui.spacing_mut().item_spacing = vec2(gap, 2.0);
+        let width = (ui.available_width() - 14.0) / COLUMNS as f32 - gap;
+        // Down first, as in a list that is folded.
+        let rows = shown.len().div_ceil(COLUMNS);
+        egui::ScrollArea::vertical()
+            .id_salt("presets")
+            .auto_shrink([false, false])
+            .show_rows(ui, ROW, rows, |ui, visible| {
+                for row in visible {
+                    ui.horizontal(|ui| {
+                        for entry in (0..COLUMNS).filter_map(|c| shown.get(c * rows + row)) {
+                            self.entry(ui, sound, entry, width);
+                        }
+                    });
+                }
+            });
+    }
+
+    fn entry(&mut self, ui: &mut Ui, sound: &Sound, entry: &Entry, width: f32) {
+        let (rect, response) = ui.allocate_exact_size(vec2(width, ROW), Sense::click());
+        let star = rect.left_center() + vec2(11.0, 0.0);
+        let on_star = |place: egui::Pos2| place.x < rect.left() + 22.0;
+        let favourite = self.favourites.contains(&entry.key());
+        let current = self.current.as_ref() == Some(&entry.source);
+        let fill = match (current, response.hovered()) {
+            (true, _) => theme::faded(theme::ACCENT_MAIN, 0.35),
+            (_, true) => theme::LINE,
+            _ => theme::WELL,
+        };
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        painter.rect_filled(rect, 4.0, fill);
+        let (sign, color) = if favourite {
+            ("★", theme::ACCENT_LFO)
+        } else {
+            ("☆", theme::TEXT_DIM)
+        };
+        painter.text(
+            star,
+            Align2::CENTER_CENTER,
+            sign,
+            theme::title_font(),
+            color,
+        );
+        let font = egui::FontId::proportional(13.0);
+        let text: Color32 = theme::TEXT;
+        let place = rect.left_center() + vec2(24.0, 0.0);
+        painter.text(place, Align2::LEFT_CENTER, &entry.name, font, text);
+        if response.clicked() {
+            let mouse = response.interact_pointer_pos();
+            if mouse.is_some_and(on_star) {
+                self.star(entry);
+            } else {
+                self.load(sound.params, sound.shared, entry);
+            }
+        }
+        let own = matches!(entry.source, Source::File(_));
+        let kind = if own {
+            "own preset"
+        } else {
+            "comes with Soundify"
+        };
+        response.on_hover_text(format!("{} ({}, {kind})", entry.name, entry.category));
+    }
+
+    fn star(&mut self, entry: &Entry) {
+        let key = entry.key();
+        if !self.favourites.remove(&key) {
+            self.favourites.insert(key);
+        }
+        if let Some(Err(e)) = self
+            .folder
+            .as_ref()
+            .map(|f| f.save_favourites(&self.favourites))
+        {
+            self.message = Some(format!("Favourites could not be saved: {e}"));
+        }
+    }
+}
+
+fn busy_id() -> egui::Id {
+    egui::Id::new("presets: a movement goes on")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soundify_model::{ParamId, ParamStore};
+
+    fn setup() -> (Presets, ParamStore, SharedState, PathBuf) {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("soundify-panel-{}-{n}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        let mut presets = Presets::new(true);
+        presets.folder = Some(PresetFolder::at(&root));
+        presets.list();
+        (presets, ParamStore::default(), SharedState::default(), root)
+    }
+
+    #[test]
+    fn a_saved_sound_is_found_loaded_and_can_be_left_again() {
+        let (mut presets, params, shared, root) = setup();
+        params.change(ParamId::MASTER, 0.2);
+        let place = presets.folder.as_ref().unwrap().place("Test", "Quiet");
+        presets.save(&params, &shared, place);
+        assert_eq!(shared.preset_name(), "Quiet");
+        params.change(ParamId::MASTER, 0.9);
+        presets.search = "qui TEST".into();
+        let found = presets.shown();
+        assert_eq!(found.len(), 1);
+        presets.load(&params, &shared, &found[0]);
+        assert_eq!(params.get(ParamId::MASTER), 0.2);
+        presets.star(&found[0]);
+        presets.group = Group::Favourites;
+        presets.list();
+        assert_eq!(presets.shown(), found);
+        presets.history.undo(&params, &shared);
+        assert_eq!(params.get(ParamId::MASTER), 0.9);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn next_and_previous_go_round() {
+        let (mut presets, params, shared, root) = setup();
+        for name in ["a", "b", "c"] {
+            let place = presets.folder.as_ref().unwrap().place("Test", name);
+            presets.save(&params, &shared, place);
+        }
+        presets.group = Group::Own;
+        presets.current = None;
+        let mut names = String::new();
+        for way in [1, 1, 1, 1, -1, -1] {
+            presets.go(&params, &shared, way);
+            names += &shared.preset_name();
+        }
+        assert_eq!(names, "abcacb");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn two_sounds_can_be_compared() {
+        let (mut presets, params, shared, _) = setup();
+        params.change(ParamId::MASTER, 0.2);
+        presets.change_side(&params, &shared);
+        assert_eq!(params.get(ParamId::MASTER), 0.2);
+        params.change(ParamId::MASTER, 0.7);
+        presets.change_side(&params, &shared);
+        assert_eq!(params.get(ParamId::MASTER), 0.2);
+        presets.change_side(&params, &shared);
+        assert_eq!(params.get(ParamId::MASTER), 0.7);
+    }
+}

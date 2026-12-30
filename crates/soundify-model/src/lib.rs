@@ -4,6 +4,7 @@
 mod choices;
 mod clip_store;
 mod effect_params;
+mod factory_presets;
 mod instrument;
 mod instrument_store;
 mod matrix;
@@ -21,6 +22,7 @@ mod value;
 
 pub use choices::{shared_warps, Choice};
 pub use clip_store::ClipStore;
+pub use factory_presets::{factory_presets, FactoryPreset};
 pub use instrument::Instrument;
 pub use instrument_store::{
     InstrumentChoice, InstrumentLoader, InstrumentSource, InstrumentStatus, InstrumentStore,
