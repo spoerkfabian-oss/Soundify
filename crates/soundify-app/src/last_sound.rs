@@ -1,5 +1,6 @@
 //! The sound stays as it was when the app is opened again.
 
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -17,7 +18,8 @@ pub struct LastSound {
     seen: Snapshot,
     looked: Instant,
     saved: bool,
-    writing: Option<JoinHandle<()>>,
+    /// Gives whether it worked.
+    writing: Option<JoinHandle<bool>>,
 }
 
 impl LastSound {
@@ -31,12 +33,22 @@ impl LastSound {
     }
 
     fn from_file(file: Option<PathBuf>, params: &dyn ParamAccess, shared: &SharedState) -> Self {
-        let text = file.as_ref().and_then(|f| read_preset(f).ok());
-        // A damaged file must not keep the app from starting.
-        if let Some(preset) = text.and_then(|t| Preset::from_text(&t).ok()) {
-            for (part, problem) in preset.apply(params, shared) {
-                eprintln!("last sound: {part}: {problem}");
+        let text = file.as_ref().map(|f| read_preset(f));
+        let preset = text.map(|t| t.map(|t| Preset::from_text(&t)));
+        match (preset, &file) {
+            (Some(Ok(Ok(preset))), _) => {
+                for (part, problem) in preset.apply(params, shared) {
+                    eprintln!("last sound: {part}: {problem}");
+                }
             }
+            (Some(Err(e)), _) if e.kind() == ErrorKind::NotFound => {}
+            // Damaged or from a newer version: the app starts, and the file is not lost.
+            (Some(_), Some(file)) => {
+                if let Err(e) = std::fs::rename(file, file.with_extension("unreadable")) {
+                    eprintln!("last sound: {e}");
+                }
+            }
+            _ => {}
         }
         Self {
             file,
@@ -56,6 +68,9 @@ impl LastSound {
 
     fn look(&mut self, params: &dyn ParamAccess, shared: &SharedState) {
         self.looked = Instant::now();
+        if self.writing.as_ref().is_some_and(JoinHandle::is_finished) {
+            self.wait();
+        }
         if !self.seen.is_current(params, shared) || self.seen.tempo() != shared.tempo() {
             self.seen = Snapshot::take(params, shared);
             self.saved = false;
@@ -75,9 +90,8 @@ impl LastSound {
         self.writing = Some(std::thread::spawn(move || {
             let mut preset = sound.to_preset();
             preset.tempo = Some(sound.tempo());
-            if let Err(e) = write_whole(&file, &preset.to_text()) {
-                eprintln!("last sound: {e}");
-            }
+            let result = write_whole(&file, &preset.to_text());
+            result.inspect_err(|e| eprintln!("last sound: {e}")).is_ok()
         }));
     }
 
@@ -93,8 +107,8 @@ impl LastSound {
 
     fn wait(&mut self) {
         if let Some(writing) = self.writing.take() {
-            // It cannot panic; if it did, there is nothing left to do.
-            let _ = writing.join();
+            // What did not work is tried again.
+            self.saved &= writing.join().unwrap_or(false);
         }
     }
 }
@@ -132,6 +146,17 @@ mod tests {
             open().1.get(ParamId::MASTER),
             ParamId::MASTER.spec().default
         );
-        std::fs::remove_file(&file).unwrap();
+        let aside = file.with_extension("unreadable");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"{");
+        std::fs::remove_file(&aside).unwrap();
+        // Where nothing can be written, it is tried again later.
+        let (_, params, shared) = open();
+        let nowhere = Some(aside.join("no folder").join("x"));
+        std::fs::write(&aside, "").unwrap();
+        let mut last = LastSound::from_file(nowhere, &params, &shared);
+        params.change(ParamId::MASTER, 0.2);
+        last.finish(&params, &shared);
+        assert!(!last.saved);
+        std::fs::remove_file(&aside).unwrap();
     }
 }

@@ -83,17 +83,28 @@ impl PresetFolder {
         }
     }
 
-    /// Names of the favourites.
-    pub fn favourites(&self) -> BTreeSet<String> {
-        let text = std::fs::read_to_string(self.0.join("favourites.txt")).unwrap_or_default();
-        text.lines()
-            .filter(|l| !l.is_empty())
-            .map(str::to_owned)
-            .collect()
+    /// Names of the favourites. An error if there are some that cannot be read.
+    pub fn favourites(&self) -> io::Result<BTreeSet<String>> {
+        let text = match std::fs::read_to_string(self.0.join("favourites.txt")) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            text => text?,
+        };
+        let names = text.lines().filter(|l| !l.is_empty());
+        Ok(names.map(str::to_owned).collect())
     }
 
-    /// Saves the favourites.
-    pub fn save_favourites(&self, all: &BTreeSet<String>) -> io::Result<()> {
+    /// Adds a favourite, or takes it away. Reads the file again before: app and plugin may
+    /// both be open. Returns all of them.
+    pub fn toggle_favourite(&self, name: &str) -> io::Result<BTreeSet<String>> {
+        let mut all = self.favourites()?;
+        if !all.remove(name) {
+            all.insert(name.to_owned());
+        }
+        self.save_favourites(&all)?;
+        Ok(all)
+    }
+
+    fn save_favourites(&self, all: &BTreeSet<String>) -> io::Result<()> {
         let text: String = all.iter().map(|name| format!("{name}\n")).collect();
         write_whole(&self.0.join("favourites.txt"), &text)
     }
@@ -139,7 +150,7 @@ mod tests {
     fn presets_are_written_listed_and_read() {
         let root = std::env::temp_dir().join(format!("soundify-presets-{}", std::process::id()));
         let folder = PresetFolder::at(&root);
-        assert!(folder.list().is_empty() && folder.favourites().is_empty());
+        assert!(folder.list().is_empty() && folder.favourites().unwrap().is_empty());
         let odd = folder.place("My/Bass", "Deep 2.0: ä");
         assert_eq!((&*odd.category, &*odd.name), ("My-Bass", "Deep 2.0- ä"));
         let other = folder.place("..", "..");
@@ -160,9 +171,17 @@ mod tests {
         assert_eq!(all[1], odd);
         assert_eq!(read_preset(&odd.path).unwrap(), "two");
         assert!(read_preset(&root).is_err());
-        let favourites = BTreeSet::from(["a".to_owned(), "b c".to_owned()]);
-        folder.save_favourites(&favourites).unwrap();
-        assert_eq!(folder.favourites(), favourites);
+        folder.toggle_favourite("a").unwrap();
+        folder.toggle_favourite("b c").unwrap();
+        assert_eq!(folder.toggle_favourite("a").unwrap().len(), 1);
+        assert!(folder.favourites().unwrap().contains("b c"));
+        // What cannot be read is not replaced.
+        std::fs::write(root.join("favourites.txt"), [0xFF, 0xFE]).unwrap();
+        assert!(folder.toggle_favourite("a").is_err());
+        assert_eq!(std::fs::read(root.join("favourites.txt")).unwrap().len(), 2);
+        assert_eq!(folder.place("CON", "nul.x").name, "_nul.x");
+        assert_eq!(folder.place("com1", "Console").category, "_com1");
+        assert_eq!(folder.place("com1", "Console").name, "Console");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

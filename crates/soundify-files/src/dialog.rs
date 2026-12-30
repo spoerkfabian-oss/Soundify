@@ -111,8 +111,20 @@ pub fn file_name(name: &str) -> String {
         .collect();
     match clean.trim_matches([' ', '.']) {
         "" => "Wavetable".to_owned(),
+        clean if is_device(clean) => format!("_{clean}"),
         clean => clean.to_owned(),
     }
+}
+
+/// Windows keeps some names for devices, whatever follows a dot.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let numbered = |s: &str| s.len() == 1 && s != "0" && s.chars().all(|c| c.is_ascii_digit());
+    ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+        || ["COM", "LPT"]
+            .iter()
+            .any(|d| stem.strip_prefix(d).is_some_and(numbered))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! A whole sound in one piece: for presets, for the last sound of the app, and for going back
 //! to an earlier one.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -237,8 +238,8 @@ impl Snapshot {
 
 /// Steps back that are kept.
 const MAX_STEPS: usize = 100;
-/// A DAW moves the knobs a little later than asked. So many looks after a jump, movements do
-/// not count as changes by the user.
+/// A DAW moves the knobs a little later than asked. After so many looks it has done so, or
+/// it never will.
 const SETTLING: u32 = 20;
 
 /// Earlier sounds, to go back and forth between them.
@@ -247,7 +248,36 @@ pub struct History {
     back: Vec<Snapshot>,
     forth: Vec<Snapshot>,
     now: Option<Snapshot>,
+    /// While this is not 0, the knobs may not have reached `now` yet.
     settling: u32,
+}
+
+/// Knobs as they were asked for, whether or not the DAW has moved them already.
+struct Asked<'a> {
+    params: &'a dyn ParamAccess,
+    positions: RefCell<Vec<f32>>,
+}
+
+impl ParamAccess for Asked<'_> {
+    fn get(&self, id: ParamId) -> f32 {
+        let positions = self.positions.borrow();
+        positions.get(id.index()).copied().unwrap_or_default()
+    }
+
+    fn begin(&self, id: ParamId) {
+        self.params.begin(id);
+    }
+
+    fn set(&self, id: ParamId, position: f32) {
+        if let Some(asked) = self.positions.borrow_mut().get_mut(id.index()) {
+            *asked = position;
+        }
+        self.params.set(id, position);
+    }
+
+    fn end(&self, id: ParamId) {
+        self.params.end(id);
+    }
 }
 
 impl History {
@@ -255,45 +285,62 @@ impl History {
     /// false if the user did nothing since the last call: then moving knobs are automation of
     /// a DAW, which is no step.
     pub fn watch(&mut self, params: &dyn ParamAccess, shared: &SharedState, touched: bool) {
-        self.settling = self.settling.saturating_sub(1);
         let Some(now) = &self.now else {
             self.now = Some(Snapshot::take(params, shared));
             return;
         };
-        if now.is_current(params, shared) {
+        if self.settling > 0 {
+            self.settling -= 1;
+            if now.has_positions(params) {
+                self.settling = 0;
+            } else if self.settling > 0 {
+                return;
+            }
+        } else if !now.is_current(params, shared) {
+            let counts = touched || now.revision != shared.revision();
+            let before = self.now.replace(Snapshot::take(params, shared));
+            if counts {
+                self.push(before);
+            }
             return;
         }
-        let counts = self.settling == 0 && (touched || now.revision != shared.revision());
-        let before = self.now.replace(Snapshot::take(params, shared));
-        if counts {
-            self.forth.clear();
-            self.back.extend(before);
-            if self.back.len() > MAX_STEPS {
-                self.back.remove(0);
-            }
+        if !now.is_current(params, shared) {
+            self.now = Some(Snapshot::take(params, shared));
         }
     }
 
-    /// Lets `change` exchange the whole sound, as one step. A DAW may need a moment for it.
+    fn push(&mut self, before: Option<Snapshot>) {
+        self.forth.clear();
+        self.back.extend(before);
+        if self.back.len() > MAX_STEPS {
+            self.back.remove(0);
+        }
+    }
+
+    /// Lets `change` exchange the whole sound, as one step. It must use the access it gets.
     pub fn exchange<T>(
         &mut self,
         params: &dyn ParamAccess,
         shared: &SharedState,
-        change: impl FnOnce() -> T,
+        change: impl FnOnce(&dyn ParamAccess) -> T,
     ) -> T {
-        self.watch(params, shared, true);
-        let before = self.now.take();
-        let result = change();
-        self.forth.clear();
-        self.back.extend(before);
-        self.now = Some(Snapshot::take(params, shared));
-        self.settling = SETTLING;
+        let (before, result) = self.jump(params, shared, change);
+        self.push(Some(before));
         result
     }
 
     /// Whether the DAW may still be moving knobs after a jump.
     pub fn is_settling(&self) -> bool {
         self.settling > 0
+    }
+
+    /// The current sound, with the knobs where they were asked to be.
+    pub fn current(&self, params: &dyn ParamAccess, shared: &SharedState) -> Snapshot {
+        let mut current = Snapshot::take(params, shared);
+        if let Some(now) = self.now.as_ref().filter(|_| self.is_settling()) {
+            current.positions = now.positions.clone();
+        }
+        current
     }
 
     /// Whether there is something to go back to.
@@ -308,31 +355,38 @@ impl History {
 
     /// Goes back one step.
     pub fn undo(&mut self, params: &dyn ParamAccess, shared: &SharedState) {
-        let to = self.back.pop();
-        let from = self.jump(params, shared, to);
-        self.forth.extend(from);
+        if let Some(to) = self.back.pop() {
+            let (from, ()) = self.jump(params, shared, |params| to.apply(params, shared));
+            self.forth.push(from);
+        }
     }
 
     /// Takes back the last step back.
     pub fn redo(&mut self, params: &dyn ParamAccess, shared: &SharedState) {
-        let to = self.forth.pop();
-        let from = self.jump(params, shared, to);
-        self.back.extend(from);
+        if let Some(to) = self.forth.pop() {
+            let (from, ()) = self.jump(params, shared, |params| to.apply(params, shared));
+            self.back.push(from);
+        }
     }
 
-    fn jump(
+    /// Exchanges the sound and returns the one before.
+    fn jump<T>(
         &mut self,
         params: &dyn ParamAccess,
         shared: &SharedState,
-        to: Option<Snapshot>,
-    ) -> Option<Snapshot> {
-        let mut to = to?;
-        let from = Snapshot::take(params, shared);
-        to.apply(params, shared);
-        to.revision = shared.revision();
-        self.now = Some(to);
+        change: impl FnOnce(&dyn ParamAccess) -> T,
+    ) -> (Snapshot, T) {
+        let before = self.current(params, shared);
+        let asked = Asked {
+            params,
+            positions: RefCell::new(before.positions.to_vec()),
+        };
+        let result = change(&asked);
+        let mut now = Snapshot::take(params, shared);
+        now.positions = asked.positions.into_inner().into();
+        self.now = Some(now);
         self.settling = SETTLING;
-        Some(from)
+        (before, result)
     }
 }
 
@@ -433,12 +487,63 @@ mod tests {
         assert_eq!(preset(&params, &shared), last);
         // A new change ends the way forth.
         history.undo(&params, &shared);
-        for _ in 0..SETTLING {
-            history.watch(&params, &shared, false);
-        }
+        history.watch(&params, &shared, false);
         params.change(ParamId::MASTER, 0.9);
         history.watch(&params, &shared, true);
         assert!(!history.can_redo());
+    }
+
+    /// Moves its knobs only when told to, like a DAW between two blocks.
+    #[derive(Default)]
+    struct Late {
+        params: ParamStore,
+        waiting: RefCell<Vec<(ParamId, f32)>>,
+    }
+
+    impl Late {
+        fn block(&self) {
+            for (id, position) in self.waiting.take() {
+                self.params.change(id, position);
+            }
+        }
+    }
+
+    impl ParamAccess for Late {
+        fn get(&self, id: ParamId) -> f32 {
+            self.params.get(id)
+        }
+        fn begin(&self, _: ParamId) {}
+        fn set(&self, id: ParamId, position: f32) {
+            self.waiting.borrow_mut().push((id, position));
+        }
+        fn end(&self, _: ParamId) {}
+    }
+
+    #[test]
+    fn a_daw_that_moves_the_knobs_later_does_not_mix_sounds() {
+        let (late, shared) = (Late::default(), SharedState::default());
+        let start = late.get(ParamId::MASTER);
+        let sound = |position| Preset {
+            positions: BTreeMap::from([("master".to_owned(), position)]),
+            ..Preset::default()
+        };
+        let mut history = History::default();
+        history.watch(&late, &shared, true);
+        history.exchange(&late, &shared, |p| sound(0.1).apply(p, &shared));
+        history.watch(&late, &shared, true);
+        // The same as the knob still shows, but not what was asked for last.
+        history.exchange(&late, &shared, |p| sound(start).apply(p, &shared));
+        late.block();
+        history.watch(&late, &shared, true);
+        assert!(!history.is_settling());
+        assert_eq!(late.get(ParamId::MASTER), start);
+        history.undo(&late, &shared);
+        late.block();
+        assert_eq!(late.get(ParamId::MASTER), 0.1);
+        history.undo(&late, &shared);
+        late.block();
+        assert_eq!(late.get(ParamId::MASTER), start);
+        assert!(!history.can_undo());
     }
 
     #[test]

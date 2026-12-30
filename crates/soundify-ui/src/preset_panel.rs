@@ -15,6 +15,9 @@ use crate::theme;
 const ROW: f32 = 24.0;
 const CATEGORIES_WIDTH: f32 = 132.0;
 const COLUMNS: usize = 5;
+/// The user was at work so many pictures after the last click or key: what it changed shows
+/// one picture later, in a DAW even later.
+const AFTER_TOUCH: u32 = 20;
 
 /// What the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +57,8 @@ impl Entry {
 #[derive(Debug)]
 pub struct Presets {
     history: History,
+    /// Counts down after a click or key.
+    touched: u32,
     /// The two sounds to compare, and which one is heard. That one is kept only when leaving.
     sides: [Option<Snapshot>; 2],
     side: usize,
@@ -87,6 +92,7 @@ impl Presets {
     pub fn new(keys: bool) -> Self {
         Self {
             history: History::default(),
+            touched: 0,
             sides: [None, None],
             side: 0,
             loaded: None,
@@ -119,11 +125,10 @@ impl Presets {
             source: Source::File(f.path),
         });
         self.entries = factory.chain(own).collect();
-        self.favourites = self
-            .folder
-            .as_ref()
-            .map(PresetFolder::favourites)
-            .unwrap_or_default();
+        let favourites = self.folder.as_ref().map(PresetFolder::favourites);
+        if let Some(Ok(favourites)) = favourites {
+            self.favourites = favourites;
+        }
     }
 
     /// Notices changes of the sound. Call in every picture, before anything is drawn.
@@ -138,11 +143,14 @@ impl Presets {
             (i.pointer.any_down(), pointer || keys || scrolls, scrolls)
         });
         // One movement is one step, however long it takes.
-        if !down && !scrolls {
-            let touched = touched || self.was_busy(ui);
-            self.history.watch(params, shared, touched);
+        let busy = down || scrolls;
+        if touched || busy {
+            self.touched = AFTER_TOUCH;
         }
-        ui.data_mut(|d| d.insert_temp(busy_id(), down || scrolls));
+        if !busy {
+            self.history.watch(params, shared, self.touched > 0);
+            self.touched = self.touched.saturating_sub(1);
+        }
         if self.fresh && !self.history.is_settling() {
             self.fresh = false;
             self.loaded = Some(Snapshot::take(params, shared));
@@ -158,10 +166,6 @@ impl Presets {
                 self.history.undo(params, shared);
             }
         }
-    }
-
-    fn was_busy(&self, ui: &Ui) -> bool {
-        ui.data(|d| d.get_temp(busy_id())).unwrap_or(false)
     }
 
     /// The bar with the name. Returns whether the page was asked for.
@@ -220,7 +224,7 @@ impl Presets {
         // The first time both are the same.
         if let Some(other) = &self.sides[self.side] {
             self.history
-                .exchange(params, shared, || other.apply(params, shared));
+                .exchange(params, shared, |params| other.apply(params, shared));
         }
     }
 
@@ -281,7 +285,7 @@ impl Presets {
         };
         // Files can be renamed outside.
         preset.set_name(&entry.name);
-        let change = || preset.apply(params, shared);
+        let change = |params: &dyn ParamAccess| preset.apply(params, shared);
         let problems = self.history.exchange(params, shared, change);
         self.message =
             (!problems.is_empty()).then(|| format!("{}: a part of it cannot be read", entry.name));
@@ -296,7 +300,7 @@ impl Presets {
     fn save(&mut self, params: &dyn ParamAccess, shared: &SharedState, file: PresetFile) {
         let before = shared.preset_name();
         shared.set_preset_name(&file.name);
-        let text = Snapshot::take(params, shared).to_preset().to_text();
+        let text = self.history.current(params, shared).to_preset().to_text();
         match write_whole(&file.path, &text) {
             Ok(()) => {
                 self.message = Some(format!("Saved as {}", file.name));
@@ -494,22 +498,16 @@ impl Presets {
     }
 
     fn star(&mut self, entry: &Entry) {
-        let key = entry.key();
-        if !self.favourites.remove(&key) {
-            self.favourites.insert(key);
-        }
-        if let Some(Err(e)) = self
+        match self
             .folder
             .as_ref()
-            .map(|f| f.save_favourites(&self.favourites))
+            .map(|f| f.toggle_favourite(&entry.key()))
         {
-            self.message = Some(format!("Favourites could not be saved: {e}"));
+            Some(Ok(all)) => self.favourites = all,
+            Some(Err(e)) => self.message = Some(format!("Favourites could not be saved: {e}")),
+            None => {}
         }
     }
-}
-
-fn busy_id() -> egui::Id {
-    egui::Id::new("presets: a movement goes on")
 }
 
 #[cfg(test)]
@@ -548,6 +546,44 @@ mod tests {
         presets.history.undo(&params, &shared);
         assert_eq!(params.get(ParamId::MASTER), 0.9);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_click_that_changes_something_is_a_step() {
+        let (mut presets, params, shared, _) = setup();
+        let ctx = egui::Context::default();
+        let at = egui::pos2(20.0, 20.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let moved = egui::Event::PointerMoved(at);
+        let pictures = [
+            vec![],
+            vec![moved],
+            vec![button(true)],
+            vec![button(false)],
+            vec![],
+        ];
+        for events in pictures {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    presets.watch(ui, &params, &shared);
+                    let button = egui::Button::new("x").min_size(vec2(60.0, 60.0));
+                    if ui.add(button).clicked() {
+                        params.change(ParamId::MASTER, 0.1);
+                    }
+                });
+            });
+        }
+        assert_eq!(params.get(ParamId::MASTER), 0.1);
+        assert!(presets.history.can_undo());
     }
 
     #[test]
