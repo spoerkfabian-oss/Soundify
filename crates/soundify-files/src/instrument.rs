@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::SystemTime;
 
 use soundify_dsp::{Multisample, Recording};
 use soundify_model::{InstrumentSource, LoadedInstrument};
@@ -58,8 +59,10 @@ pub fn load_instrument(source: &InstrumentSource) -> Result<LoadedInstrument, St
 /// Loads an SFZ file. Slow. One that is still in use somewhere is not loaded again.
 fn load_sfz(path: &Path) -> Result<LoadedInstrument, InstrumentError> {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    let key = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    shared(&key, || {
+    let place = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    // One that was changed is read again.
+    let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    shared((place, changed), || {
         let shown = path.display().to_string();
         let text = read_file(path, MAX_TEXT).ok_or(InstrumentError::NoFile(shown))?;
         let folder = path.parent().unwrap_or(Path::new(""));
@@ -72,7 +75,7 @@ fn load_sfz(path: &Path) -> Result<LoadedInstrument, InstrumentError> {
 /// Loads an instrument that is part of Soundify.
 fn load_built_in(id: &str) -> Result<LoadedInstrument, InstrumentError> {
     let (name, files) = built_in(id).ok_or(InstrumentError::Unknown)?;
-    shared(&PathBuf::from(format!("built-in:{id}")), || {
+    shared((PathBuf::from(format!("built-in:{id}")), None), || {
         let text = files.get("instrument.sfz").copied().unwrap_or_default();
         load(name, text, &|file, _| files.get(file).map(|f| f.to_vec()))
     })
@@ -88,33 +91,42 @@ fn load_from_catalog(id: &str) -> Result<LoadedInstrument, InstrumentError> {
 }
 
 /// Instruments in use, so that several oscillators and plugins share the memory.
-type InUse = HashMap<PathBuf, (String, Weak<Multisample>, usize)>;
+type InUse = HashMap<Key, Arc<Mutex<Entry>>>;
+/// Its place and when it was changed last.
+type Key = (PathBuf, Option<SystemTime>);
+/// Name, sound and number of missing recordings. Locked while it is being loaded, so that
+/// others wait instead of loading it too.
+type Entry = Option<(String, Weak<Multisample>, usize)>;
 static IN_USE: Mutex<Option<InUse>> = Mutex::new(None);
 
 fn shared(
-    key: &Path,
+    key: Key,
     load: impl FnOnce() -> Result<LoadedInstrument, InstrumentError>,
 ) -> Result<LoadedInstrument, InstrumentError> {
-    let lock = || IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((name, playable, missing)) = lock().as_ref().and_then(|all| all.get(key)) {
+    let entry = {
+        let mut all = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = all.get_or_insert_default();
+        // One that is locked is being loaded.
+        all.retain(|_, entry| {
+            let used = |e: &Entry| e.as_ref().is_some_and(|e| e.1.strong_count() > 0);
+            Arc::strong_count(entry) > 1 || entry.try_lock().map_or(true, |e| used(&e))
+        });
+        all.entry(key).or_default().clone()
+    };
+    let mut entry = entry.lock().unwrap_or_else(PoisonError::into_inner);
+    // Recordings that were missing may be there now.
+    if let Some((name, playable, 0)) = &*entry {
         if let Some(playable) = playable.upgrade() {
             return Ok(LoadedInstrument {
                 name: name.clone(),
                 playable,
-                missing: *missing,
+                missing: 0,
             });
         }
     }
     let loaded = load()?;
-    let mut all = lock();
-    let all = all.get_or_insert_default();
-    all.retain(|_, (_, playable, _)| playable.strong_count() > 0);
-    let entry = (
-        loaded.name.clone(),
-        Arc::downgrade(&loaded.playable),
-        loaded.missing,
-    );
-    all.insert(key.to_owned(), entry);
+    let playable = Arc::downgrade(&loaded.playable);
+    *entry = Some((loaded.name.clone(), playable, loaded.missing));
     Ok(loaded)
 }
 
@@ -274,12 +286,16 @@ mod tests {
         // The one that is missing plays nothing.
         assert_eq!(loaded.playable.zone_count(), 2);
         assert_eq!(loaded.playable.keys(), Some(40..=42));
+        // Not again if everything was there.
+        std::fs::copy(folder.join("Samples/Low.wav"), folder.join("gone.wav")).unwrap();
+        let loaded = load_sfz(&path).unwrap();
+        assert_eq!((loaded.missing, loaded.playable.zone_count()), (0, 3));
         let again = load_sfz(&path).unwrap();
         assert!(Arc::ptr_eq(&loaded.playable, &again.playable));
 
-        std::fs::write(folder.join("b.sfz"), "<region> sample=gone.wav").unwrap();
+        std::fs::write(folder.join("b.sfz"), "<region> sample=none.wav").unwrap();
         let error = load_sfz(&folder.join("b.sfz")).unwrap_err();
-        assert_eq!(error, InstrumentError::NoRecordings("gone.wav".into()));
+        assert_eq!(error, InstrumentError::NoRecordings("none.wav".into()));
         std::fs::write(folder.join("c.sfz"), [0xff, 0x00, 0x3c]).unwrap();
         assert_eq!(
             load_sfz(&folder.join("c.sfz")).unwrap_err(),

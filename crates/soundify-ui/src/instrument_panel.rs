@@ -20,8 +20,9 @@ const NAMES: [&str; 12] = [
 pub struct InstrumentPanel {
     oscillator: Oscillator,
     opening: Option<Pending<PathBuf>>,
-    /// Is chosen when its download is complete.
-    waiting: Option<&'static CatalogEntry>,
+    /// Is chosen when its download is complete, unless another one was chosen instead of this
+    /// one meanwhile.
+    waiting: Option<(&'static CatalogEntry, Option<InstrumentChoice>)>,
 }
 
 /// The first built-in one, for who has not chosen any yet.
@@ -84,7 +85,9 @@ impl InstrumentPanel {
                 instruments.set(which, Some(choice));
             }
         }
-        if let (Some(entry), Some(downloads)) = (self.waiting, downloads) {
+        let now = instruments.choice(which);
+        self.waiting.take_if(|(_, before)| *before != now);
+        if let (Some((entry, _)), Some(downloads)) = (self.waiting.clone(), downloads) {
             if downloads.state(entry).is_none() {
                 self.waiting = None;
                 if entry.is_here() {
@@ -104,9 +107,14 @@ impl InstrumentPanel {
         }
     }
 
-    fn download(&mut self, entry: &'static CatalogEntry, downloads: &dyn Downloads) {
+    fn download(
+        &mut self,
+        entry: &'static CatalogEntry,
+        downloads: &dyn Downloads,
+        now: Option<InstrumentChoice>,
+    ) {
         downloads.start(entry);
-        self.waiting = Some(entry);
+        self.waiting = Some((entry, now));
     }
 
     /// Menu with the name of the instrument.
@@ -157,7 +165,7 @@ impl InstrumentPanel {
                     match downloads {
                         Some(downloads) => {
                             if row.on_hover_text("Click to download it").clicked() {
-                                self.download(entry, downloads);
+                                self.download(entry, downloads, choice.clone());
                             }
                         }
                         None => {
@@ -192,7 +200,7 @@ impl InstrumentPanel {
             let galley = painter.layout(text, theme::small_font(), color, rect.width() - 16.0);
             painter.galley(rect.center() - 0.5 * galley.size(), galley, color);
         };
-        if let (Some(entry), Some(downloads)) = (self.waiting, downloads) {
+        if let (Some((entry, _)), Some(downloads)) = (self.waiting.clone(), downloads) {
             let (text, color) = match downloads.state(entry) {
                 Some(Download::Failed(problem)) => {
                     let text = format!("{}: {problem}. Click to try again.", entry.name);
@@ -251,7 +259,7 @@ impl InstrumentPanel {
                 write(format!("{name}: {problem}. {more}"), theme::WARNING);
                 if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     match (missing, downloads) {
-                        (Some(entry), Some(downloads)) => self.download(entry, downloads),
+                        (Some(entry), Some(downloads)) => self.download(entry, downloads, choice),
                         _ if choice.is_some() => instruments.set(which, choice),
                         _ => {}
                     }

@@ -9,6 +9,14 @@ use soundify_dsp::{Zone, MAX_ZONES};
 const MAX_DEPTH: usize = 8;
 /// Text with everything included and replaced.
 const MAX_TEXT: usize = 16_000_000;
+/// Files that are included in all: one that includes itself twice would never end.
+const MAX_INCLUDES: usize = 500;
+/// Characters that a defined name can stand for.
+const MAX_VALUE: usize = 1_000;
+/// Characters that defined names can add to a line.
+const MAX_GROWTH: usize = 100_000;
+/// Opcodes of one header. There are far fewer different ones.
+const MAX_OPCODES: usize = 300;
 
 /// A zone and the recording it plays.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +50,7 @@ pub fn parse_sfz(text: &str, include: &dyn Fn(&str) -> Option<String>) -> Vec<Re
         include,
         defines: Vec::new(),
         used: 0,
+        includes: 0,
         out: Vec::new(),
     };
     reader.read(text, 0);
@@ -55,18 +64,22 @@ struct Reader<'a> {
     include: &'a dyn Fn(&str) -> Option<String>,
     /// Names with `$` and what they stand for, the longest first.
     defines: Vec<(String, String)>,
+    /// Characters read so far, of all files.
     used: usize,
+    includes: usize,
     out: Vec<Section>,
 }
 
 impl Reader<'_> {
     fn read(&mut self, text: &str, depth: usize) {
+        self.used += text.len();
         let text = without_comments(text);
         for line in text.lines() {
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("#include") {
                 let name = rest.trim().trim_matches('"').replace('\\', "/");
-                if depth < MAX_DEPTH {
+                self.includes += 1;
+                if depth < MAX_DEPTH && self.includes <= MAX_INCLUDES && self.used < MAX_TEXT {
                     if let Some(text) = (self.include)(&self.replaced(&name)) {
                         self.read(&text, depth + 1);
                     }
@@ -76,7 +89,7 @@ impl Reader<'_> {
             if let Some(rest) = line.strip_prefix("#define") {
                 let mut words = rest.split_whitespace();
                 if let (Some(name), Some(value)) = (words.next(), words.next()) {
-                    if name.len() > 1 && name.starts_with('$') {
+                    if name.len() > 1 && name.starts_with('$') && value.len() <= MAX_VALUE {
                         self.defines.retain(|(n, _)| n != name);
                         self.defines.push((name.to_owned(), value.to_owned()));
                         self.defines
@@ -95,13 +108,14 @@ impl Reader<'_> {
     }
 
     fn replaced(&self, line: &str) -> String {
+        let most = line.len() + MAX_GROWTH;
         let mut line = line.to_owned();
         if line.contains('$') {
             for (name, value) in &self.defines {
-                line = line.replace(name, value);
-                if line.len() > 10_000 {
+                if line.len() + line.matches(name.as_str()).count() * value.len() > most {
                     break;
                 }
+                line = line.replace(name, value);
             }
         }
         line
@@ -128,7 +142,9 @@ impl Reader<'_> {
             let name = name.split_whitespace().last().unwrap_or_default();
             let end = value_end(rest);
             if let Some((_, opcodes)) = self.out.last_mut() {
-                opcodes.push((name.to_ascii_lowercase(), rest[..end].trim().to_owned()));
+                if opcodes.len() < MAX_OPCODES {
+                    opcodes.push((name.to_ascii_lowercase(), rest[..end].trim().to_owned()));
+                }
             }
             line = &rest[end..];
         }
@@ -190,13 +206,35 @@ fn without_comments(text: &str) -> String {
 
 /// Puts what headers say together with what those above them say.
 fn regions(sections: &[Section]) -> Vec<Region> {
-    let mut control = Opcodes::new();
+    let of_control = sections.iter().filter(|(header, _)| header == "control");
+    let control: Opcodes = of_control.flat_map(|(_, o)| o.iter().cloned()).collect();
+    // Keys that choose a way of playing: the one that is chosen at the start.
+    let (mut chosen, mut lowest) = (None, None);
+    each_region(sections, |o, _| {
+        let named = |name: &str| o.get(name).and_then(|v| key(v));
+        chosen = chosen.or(named("sw_default"));
+        lowest = named("sw_last").into_iter().chain(lowest).min();
+        true
+    });
+    let switch = chosen.or(lowest);
+    let mut out = Vec::new();
+    each_region(sections, |o, folder| {
+        out.extend(region(o, folder, &control, switch));
+        out.len() < MAX_ZONES
+    });
+    out
+}
+
+/// Calls `take` with all opcodes of every region and the folder of its recording, until it
+/// returns false. One after the other: all at once could need any amount of memory.
+fn each_region(sections: &[Section], mut take: impl FnMut(&Opcodes, &str) -> bool) {
+    let mut folder = String::new();
     let mut levels: [Opcodes; 3] = Default::default();
-    let mut found = Vec::new();
     for (header, opcodes) in sections {
         let level = match header.as_str() {
             "control" => {
-                control.extend(opcodes.iter().cloned());
+                let named = opcodes.iter().rfind(|(name, _)| name == "default_path");
+                folder = named.map_or(folder, |(_, value)| value.clone());
                 continue;
             }
             "global" => 0,
@@ -208,8 +246,8 @@ fn regions(sections: &[Section]) -> Vec<Region> {
         for below in levels.iter_mut().skip(level) {
             below.clear();
         }
-        if level < 3 {
-            levels[level].extend(opcodes.iter().cloned());
+        if let Some(level) = levels.get_mut(level) {
+            level.extend(opcodes.iter().cloned());
             continue;
         }
         let mut all = Opcodes::new();
@@ -217,24 +255,10 @@ fn regions(sections: &[Section]) -> Vec<Region> {
             all.extend(above.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
         all.extend(opcodes.iter().cloned());
-        let folder = control.get("default_path").cloned().unwrap_or_default();
-        found.push((all, folder));
+        if !take(&all, &folder) {
+            return;
+        }
     }
-    let switch = first_switch(found.iter().map(|(o, _)| o));
-    let all = found.iter();
-    all.filter_map(|(o, folder)| region(o, folder, &control, switch))
-        .take(MAX_ZONES)
-        .collect()
-}
-
-/// Keys that choose a way of playing: the one that is chosen at the start.
-fn first_switch<'a>(regions: impl Iterator<Item = &'a Opcodes> + Clone) -> Option<i32> {
-    let named = |name: &'static str| {
-        let all = regions.clone();
-        all.filter_map(move |o| o.get(name).and_then(|v| key(v)))
-    };
-    let chosen = named("sw_default").next();
-    chosen.or_else(|| named("sw_last").min())
 }
 
 /// A key as a number or a name like `c#4`.
@@ -421,7 +445,8 @@ mod tests {
         assert_eq!(regions.len(), 1);
         assert_eq!(regions[0].sample, "drum.wav");
         // One that includes itself comes to an end.
-        assert!(parse_sfz("#include \"a\"", &|_| Some("#include \"a\"".into())).is_empty());
+        let itself = "#include \"a\"\n".repeat(20);
+        assert!(parse_sfz(&itself, &|_| Some(itself.clone())).is_empty());
     }
 
     #[test]

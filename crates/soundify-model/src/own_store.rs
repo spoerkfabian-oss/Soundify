@@ -141,7 +141,12 @@ impl<T: OwnSound> OwnStore<T> {
         }
         let (sound, playable) = ready.map(|r| (r.sound, r.playable)).unzip();
         let mut state = self.state();
-        state.kept.extend(playable.clone());
+        // Every one only once, or they would keep each other.
+        let new = playable
+            .iter()
+            .filter(|p| !state.kept.iter().any(|k| Arc::ptr_eq(k, p)));
+        let new: Vec<_> = new.cloned().collect();
+        state.kept.extend(new);
         state.sounds[which] = sound;
         state.unreadable[which] = None;
         state.playable[which] = playable;
