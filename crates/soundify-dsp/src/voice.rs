@@ -93,7 +93,7 @@ impl Voice {
         }
         self.oscillators
             .iter_mut()
-            .for_each(Oscillator::press_again);
+            .for_each(|o| o.press_again(age as u32));
         self.note = note;
         self.velocity = velocity;
         self.sustained = false;

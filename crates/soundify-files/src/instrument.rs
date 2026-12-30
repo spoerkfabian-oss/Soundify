@@ -1,0 +1,302 @@
+//! Loading instruments with all their recordings.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use soundify_dsp::{Multisample, Recording};
+use soundify_model::{InstrumentSource, LoadedInstrument};
+
+use crate::catalog::{built_in, catalog_file};
+use crate::sfz::{parse_sfz, Loop, Region};
+use crate::wav::{parse_recording, WavRecording};
+
+/// Longer recordings are cut.
+const MAX_SECONDS: f32 = 60.0;
+/// Memory for one instrument.
+const MAX_BYTES: usize = 1_500_000_000;
+/// Larger ones are no lists of recordings.
+const MAX_TEXT: u64 = 16_000_000;
+/// Larger files are no single tones.
+const MAX_FILE: u64 = 400_000_000;
+
+/// Why an instrument cannot be loaded.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InstrumentError {
+    /// The file is gone or cannot be opened.
+    #[error("cannot open {0}")]
+    NoFile(String),
+    /// Text without anything to play.
+    #[error("no recordings are named in this file")]
+    Empty,
+    /// None of its recordings can be read.
+    #[error("none of its recordings can be read, for example {0}")]
+    NoRecordings(String),
+    /// More than [`MAX_BYTES`].
+    #[error("the instrument is too large (more than 1.5 GB)")]
+    TooLarge,
+    /// One of the list that is not on this computer.
+    #[error("not on this computer yet")]
+    NotDownloaded,
+    /// A name that this version does not know.
+    #[error("this version of Soundify does not know it")]
+    Unknown,
+}
+
+/// Loads an instrument from wherever it is, for
+/// [`InstrumentStore::set_loader`](soundify_model::InstrumentStore::set_loader).
+pub fn load_instrument(source: &InstrumentSource) -> Result<LoadedInstrument, String> {
+    let loaded = match source {
+        InstrumentSource::BuiltIn(id) => load_built_in(id),
+        InstrumentSource::Catalog(id) => load_from_catalog(id),
+        InstrumentSource::File(path) => load_sfz(Path::new(path)),
+    };
+    loaded.map_err(|e| e.to_string())
+}
+
+/// Loads an SFZ file. Slow. One that is still in use somewhere is not loaded again.
+fn load_sfz(path: &Path) -> Result<LoadedInstrument, InstrumentError> {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let key = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    shared(&key, || {
+        let shown = path.display().to_string();
+        let text = read_file(path, MAX_TEXT).ok_or(InstrumentError::NoFile(shown))?;
+        let folder = path.parent().unwrap_or(Path::new(""));
+        load(&name, &text, &|file, most| {
+            read_file(&find(folder, file)?, most)
+        })
+    })
+}
+
+/// Loads an instrument that is part of Soundify.
+fn load_built_in(id: &str) -> Result<LoadedInstrument, InstrumentError> {
+    let (name, files) = built_in(id).ok_or(InstrumentError::Unknown)?;
+    shared(&PathBuf::from(format!("built-in:{id}")), || {
+        let text = files.get("instrument.sfz").copied().unwrap_or_default();
+        load(name, text, &|file, _| files.get(file).map(|f| f.to_vec()))
+    })
+}
+
+/// Loads an instrument of the list that was downloaded before.
+fn load_from_catalog(id: &str) -> Result<LoadedInstrument, InstrumentError> {
+    let (name, path) = catalog_file(id).ok_or(InstrumentError::Unknown)?;
+    let path = path.filter(|p| p.is_file());
+    let mut loaded = load_sfz(&path.ok_or(InstrumentError::NotDownloaded)?)?;
+    loaded.name = name.to_owned();
+    Ok(loaded)
+}
+
+/// Instruments in use, so that several oscillators and plugins share the memory.
+type InUse = HashMap<PathBuf, (String, Weak<Multisample>, usize)>;
+static IN_USE: Mutex<Option<InUse>> = Mutex::new(None);
+
+fn shared(
+    key: &Path,
+    load: impl FnOnce() -> Result<LoadedInstrument, InstrumentError>,
+) -> Result<LoadedInstrument, InstrumentError> {
+    let lock = || IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((name, playable, missing)) = lock().as_ref().and_then(|all| all.get(key)) {
+        if let Some(playable) = playable.upgrade() {
+            return Ok(LoadedInstrument {
+                name: name.clone(),
+                playable,
+                missing: *missing,
+            });
+        }
+    }
+    let loaded = load()?;
+    let mut all = lock();
+    let all = all.get_or_insert_default();
+    all.retain(|_, (_, playable, _)| playable.strong_count() > 0);
+    let entry = (
+        loaded.name.clone(),
+        Arc::downgrade(&loaded.playable),
+        loaded.missing,
+    );
+    all.insert(key.to_owned(), entry);
+    Ok(loaded)
+}
+
+fn read_file(path: &Path, most: u64) -> Option<Vec<u8>> {
+    let size = std::fs::metadata(path).ok().filter(|m| m.is_file())?.len();
+    (size <= most).then(|| std::fs::read(path).ok())?
+}
+
+/// The file `name` inside of `folder`. Many instruments come from systems that do not tell
+/// capitals apart.
+fn find(folder: &Path, name: &str) -> Option<PathBuf> {
+    let direct = folder.join(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let mut place = folder.to_owned();
+    for part in name.split('/').filter(|p| !p.is_empty() && *p != ".") {
+        let next = place.join(part);
+        if part == ".." || next.exists() {
+            place = next;
+            continue;
+        }
+        let same = |e: &std::fs::DirEntry| {
+            e.file_name().to_string_lossy().to_lowercase() == part.to_lowercase()
+        };
+        let found = std::fs::read_dir(&place).ok()?.flatten().find(same)?;
+        place = found.path();
+    }
+    place.is_file().then_some(place)
+}
+
+type Files<'a> = &'a (dyn Fn(&str, u64) -> Option<Vec<u8>> + Sync);
+
+fn load(name: &str, text: &[u8], files: Files) -> Result<LoadedInstrument, InstrumentError> {
+    let include = |name: &str| {
+        let bytes = files(name, MAX_TEXT)?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let regions = parse_sfz(&String::from_utf8_lossy(text), &include);
+    // Every recording once, although several zones may play it.
+    let mut wanted: Vec<Wanted> = Vec::new();
+    let mut places = HashMap::new();
+    let mut zones = Vec::new();
+    for region in regions {
+        let Region {
+            sample,
+            mut zone,
+            looped,
+        } = region;
+        let place = *places.entry((sample.clone(), looped)).or_insert_with(|| {
+            wanted.push(Wanted {
+                sample,
+                looped,
+                fastest: 0.0,
+            });
+            wanted.len() - 1
+        });
+        // For the highest rate that is common; the exact one is known only with the file.
+        let fastest = &mut wanted[place].fastest;
+        *fastest = fastest.max(zone.fastest(1.0));
+        zone.recording = place;
+        zones.push(zone);
+    }
+    let example = wanted.first().ok_or(InstrumentError::Empty)?.sample.clone();
+    let read = read_all(&wanted, files)?;
+    let missing = read.iter().filter(|r| r.is_none()).count();
+    if missing == wanted.len() {
+        return Err(InstrumentError::NoRecordings(example));
+    }
+    let silence = || Recording::new(&[], 48_000.0, None, 1.0);
+    let recordings = read
+        .into_iter()
+        .map(|r| r.unwrap_or_else(silence))
+        .collect();
+    Ok(LoadedInstrument {
+        name: name.to_owned(),
+        playable: Arc::new(Multisample::new(recordings, zones)),
+        missing,
+    })
+}
+
+struct Wanted {
+    sample: String,
+    looped: Loop,
+    /// How many times faster it is played at most, for one sample per second.
+    fastest: f32,
+}
+
+/// Reads all recordings, on several threads. None for those that cannot be read.
+fn read_all(wanted: &[Wanted], files: Files) -> Result<Vec<Option<Recording>>, InstrumentError> {
+    let (next, size) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let done = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 8));
+    let work = || {
+        while size.load(Ordering::Relaxed) <= MAX_BYTES {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some(wanted) = wanted.get(i) else { return };
+            let bytes = files(&wanted.sample, MAX_FILE);
+            let sound = bytes.and_then(|b| parse_recording("", &b, MAX_SECONDS).ok());
+            let recording = sound.map(|s| prepare(&s, wanted));
+            let bytes = recording.as_ref().map_or(0, Recording::size);
+            size.fetch_add(bytes, Ordering::Relaxed);
+            let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+            done.push((i, recording));
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..threads.min(wanted.len()) {
+            scope.spawn(work);
+        }
+    });
+    if size.load(Ordering::Relaxed) > MAX_BYTES {
+        return Err(InstrumentError::TooLarge);
+    }
+    let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
+    done.sort_by_key(|(i, _)| *i);
+    Ok(done.into_iter().map(|(_, r)| r).collect())
+}
+
+fn prepare(sound: &WavRecording, wanted: &Wanted) -> Recording {
+    let len = sound.frames.len();
+    let looped = match wanted.looped {
+        Loop::Off => None,
+        Loop::AsNoted => sound.looped,
+        Loop::At(from, to) => {
+            let noted = sound.looped.unwrap_or([0, len]);
+            Some([from.unwrap_or(noted[0]), to.unwrap_or(noted[1]).min(len)])
+        }
+    };
+    let fastest = wanted.fastest * sound.rate as f32;
+    Recording::new(&sound.frames, sound.rate as f32, looped, fastest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wav::write;
+
+    #[test]
+    fn an_instrument_is_loaded_with_its_recordings_and_shared() {
+        let folder = std::env::temp_dir().join(format!("soundify-sfz-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("Samples")).unwrap();
+        let tone = |i: usize| (i as f32 * 0.05).sin();
+        write(
+            &folder.join("Samples/Low.wav"),
+            44_100,
+            1,
+            (0..5_000).map(tone),
+        )
+        .unwrap();
+        let path = folder.join("My Piano.sfz");
+        let text = "<region> sample=samples\\low.WAV key=40 <region> sample=gone.wav key=41\n\
+                    <region> sample=samples\\low.WAV key=42";
+        std::fs::write(&path, text).unwrap();
+        let loaded = load_sfz(&path).unwrap();
+        assert_eq!((loaded.name.as_str(), loaded.missing), ("My Piano", 1));
+        // The one that is missing plays nothing.
+        assert_eq!(loaded.playable.zone_count(), 2);
+        assert_eq!(loaded.playable.keys(), Some(40..=42));
+        let again = load_sfz(&path).unwrap();
+        assert!(Arc::ptr_eq(&loaded.playable, &again.playable));
+
+        std::fs::write(folder.join("b.sfz"), "<region> sample=gone.wav").unwrap();
+        let error = load_sfz(&folder.join("b.sfz")).unwrap_err();
+        assert_eq!(error, InstrumentError::NoRecordings("gone.wav".into()));
+        std::fs::write(folder.join("c.sfz"), [0xff, 0x00, 0x3c]).unwrap();
+        assert_eq!(
+            load_sfz(&folder.join("c.sfz")).unwrap_err(),
+            InstrumentError::Empty
+        );
+        let gone = load_sfz(&folder.join("d.sfz"));
+        assert!(matches!(gone, Err(InstrumentError::NoFile(_))));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn every_built_in_instrument_can_be_played() {
+        for (id, name) in crate::catalog::BUILT_IN {
+            let loaded = load_built_in(id).unwrap();
+            assert_eq!((loaded.name.as_str(), loaded.missing), (name, 0));
+            assert!(loaded.playable.zone_count() > 5);
+        }
+        assert!(matches!(load_built_in("?"), Err(InstrumentError::Unknown)));
+    }
+}

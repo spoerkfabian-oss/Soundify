@@ -87,6 +87,16 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         Arc::new(Wavetable::from_cycles_as_loud("", &[cycle]))
     });
     let recordings = [0.1, 0.4].map(|level| Arc::new(Sample::new(&[[level; 2]; 9_000], 44_100.0)));
+    let instruments = [0.1, 0.4].map(|level| {
+        let looped = (level > 0.2).then_some([8_000, 8_100]);
+        let recording = Recording::new(&[[level; 2]; 9_000], 44_100.0, looped, 8.0);
+        let zone = |turn| Zone {
+            turns: [2, turn],
+            ..Zone::default()
+        };
+        let zones = vec![zone(0), zone(1), Zone::default()];
+        Arc::new(Multisample::new(vec![recording], zones))
+    });
     let rooms = [0, 8].map(|which| {
         let answer = built_in_room(which, 48_000.0);
         Arc::new(Room::new(&answer, 48_000.0, 48_000.0))
@@ -112,9 +122,16 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         patch.oscillators[0].own_table = i % 3 != 0;
         patch.oscillators[1].own_table = i % 5 != 0;
         let choose = |i: usize| (i % 3 != 2).then(|| own[i % 2].clone());
-        engine.set_own_tables(&[choose(i), choose(i / 2), choose(i / 3)]);
+        let own_tables = [choose(i), choose(i / 2), choose(i / 3)];
         let choose = |i: usize| (i % 5 != 2).then(|| recordings[i % 2].clone());
-        engine.set_own_samples(&[choose(i / 9), choose(i / 7), choose(i / 11)]);
+        let samples = [choose(i / 9), choose(i / 7), choose(i / 11)];
+        let choose = |i: usize| (i % 5 != 2).then(|| instruments[i % 2].clone());
+        // At once: directly after another exchange the engine would refuse.
+        engine.set_own_sounds(OwnSounds {
+            tables: Some(&own_tables),
+            samples: Some(&samples),
+            instruments: Some(&[choose(i / 9), choose(i / 7), choose(i / 11)]),
+        });
         patch.sub.shape = i % 4;
         patch.noise.kind = i % 2;
         patch.oscillators[2].enabled = i % 7 != 0;

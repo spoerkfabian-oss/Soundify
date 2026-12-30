@@ -1,6 +1,7 @@
 //! Exchange between the interface and the audio thread, apart from parameters.
 
 use crate::clip_store::ClipStore;
+use crate::instrument_store::InstrumentStore;
 use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
 use crate::own_room::RoomStore;
@@ -61,6 +62,7 @@ pub struct SharedState {
     voices: AtomicU32,
     own_tables: OwnTables,
     own_samples: OwnSamples,
+    instruments: InstrumentStore,
     room: RoomStore,
     clips: ClipStore,
     /// The sequencer runs without a song. Not saved, or a project would sound when opened.
@@ -108,6 +110,11 @@ impl SharedState {
         &self.own_samples
     }
 
+    /// The instruments of the oscillators. Not for the audio thread.
+    pub fn instruments(&self) -> &InstrumentStore {
+        &self.instruments
+    }
+
     /// The room of the convolver.
     pub fn room(&self) -> &RoomStore {
         &self.room
@@ -142,12 +149,13 @@ impl SharedState {
         self.clip_place.store(bits, Ordering::Relaxed);
     }
 
-    /// The sound as it is now, apart from the parameters: tables, recordings, room, modulation,
+    /// The sound as it is now, apart from the parameters: tables, recordings, instruments, room, modulation,
     /// patterns, tempo, mod wheel and the last key. Shares the large parts.
     pub fn copy_sound(&self) -> Self {
         let copy = Self::default();
         copy.own_tables.copy_from(&self.own_tables);
         copy.own_samples.copy_from(&self.own_samples);
+        copy.instruments.copy_from(&self.instruments);
         copy.room.set(Some(self.room.get()));
         // What was saved can be loaded; anything else would be shown elsewhere already.
         let _ = copy.matrix.load(self.matrix.save().as_deref());

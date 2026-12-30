@@ -16,7 +16,7 @@ use crate::room::Room;
 use crate::self_test::{PhraseEvent, PhrasePlayer};
 use crate::sequencer::{Clip, ClipSettings, Sequencer};
 use crate::smoothing::{block_coefficient, Smoother};
-use crate::tables::{OwnSamples, OwnWavetables, Tables};
+use crate::tables::{OwnSamples, OwnSounds, OwnWavetables, Tables};
 use crate::voice::Voice;
 use crate::warp::WarpedCycle;
 use crate::wavetable::Wavetable;
@@ -196,27 +196,31 @@ impl Engine {
     /// try again after the next samples. Tables may be let go here, so the caller must see to
     /// it that somebody outside the audio thread holds them too.
     pub fn set_own_tables(&mut self, own: &OwnWavetables) -> bool {
-        self.set_own_sounds(Some(own), None)
+        self.set_own_sounds(OwnSounds {
+            tables: Some(own),
+            ..OwnSounds::default()
+        })
     }
 
     /// The same for the recordings of all oscillators.
     pub fn set_own_samples(&mut self, own: &OwnSamples) -> bool {
-        self.set_own_sounds(None, Some(own))
+        self.set_own_sounds(OwnSounds {
+            samples: Some(own),
+            ..OwnSounds::default()
+        })
     }
 
-    /// Exchanges both at once, as far as given. The rules are those of
+    /// Exchanges all at once, as far as given. The rules are those of
     /// [`Engine::set_own_tables`].
-    pub fn set_own_sounds(
-        &mut self,
-        tables: Option<&OwnWavetables>,
-        samples: Option<&OwnSamples>,
-    ) -> bool {
+    pub fn set_own_sounds(&mut self, own: OwnSounds) -> bool {
         if !self.tables_settled {
             return false;
         }
-        let tables = tables.is_some_and(|t| self.tables.set_own(t));
-        let samples = samples.is_some_and(|s| self.tables.set_samples(s));
-        self.tables_settled = !tables && !samples;
+        let tables = own.tables.is_some_and(|t| self.tables.set_own(t));
+        let samples = own.samples.is_some_and(|s| self.tables.set_samples(s));
+        let instruments = own.instruments;
+        let instruments = instruments.is_some_and(|i| self.tables.set_instruments(i));
+        self.tables_settled = !tables && !samples && !instruments;
         true
     }
 

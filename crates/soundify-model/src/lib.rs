@@ -5,6 +5,7 @@ mod choices;
 mod clip_store;
 mod effect_params;
 mod instrument;
+mod instrument_store;
 mod matrix;
 mod midi;
 mod own_room;
@@ -20,6 +21,10 @@ mod value;
 pub use choices::{shared_warps, Choice};
 pub use clip_store::ClipStore;
 pub use instrument::Instrument;
+pub use instrument_store::{
+    InstrumentChoice, InstrumentLoader, InstrumentSource, InstrumentStatus, InstrumentStore,
+    LoadedInstrument,
+};
 pub use matrix::{source_key, source_name, Assignment, ModMatrix};
 pub use midi::{MidiMessage, MidiSource};
 pub use own_room::{OwnRoom, RoomStore};

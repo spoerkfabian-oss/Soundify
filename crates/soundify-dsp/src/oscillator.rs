@@ -9,6 +9,7 @@ use crate::spectral::Spectral;
 use crate::tables::{SampleRef, TableRef, Tables};
 use crate::warp::{WarpMode, WarpedCycle};
 use crate::wavetable::{Reader, Wavetable};
+use crate::zone_player::ZonePlayer;
 use crate::CONTROL_BLOCK;
 
 /// Most unison voices per oscillator.
@@ -33,6 +34,8 @@ pub enum Wave {
     Grains(SampleRef),
     /// The tones of an own recording.
     Spectral(SampleRef),
+    /// An instrument of many recordings.
+    Instrument(SampleRef),
 }
 
 /// What an oscillator plays. A change of it is faded.
@@ -67,7 +70,8 @@ impl Source {
             0 => {}
             1 => return Self::plain(Wave::Sample(recording)),
             2 => return Self::plain(Wave::Grains(recording)),
-            _ => return Self::plain(Wave::Spectral(recording)),
+            3 => return Self::plain(Wave::Spectral(recording)),
+            _ => return Self::plain(Wave::Instrument(tables.newest_instrument(which))),
         }
         Self {
             wave: wave(which, own),
@@ -111,7 +115,7 @@ impl<'a> Waves<'a> {
         match wave {
             Wave::Table(table) => self.tables.get(table),
             Wave::Warped(which) => self.warped.get(which).map(WarpedCycle::table),
-            Wave::Sample(_) | Wave::Grains(_) | Wave::Spectral(_) => None,
+            Wave::Sample(_) | Wave::Grains(_) | Wave::Spectral(_) | Wave::Instrument(_) => None,
         }
     }
 }
@@ -287,6 +291,9 @@ pub struct Oscillator {
     source: Source,
     fm: Fm,
     sampler: Sampler,
+    zones: ZonePlayer,
+    /// Counts the notes, for zones that take turns.
+    turn: u32,
     /// The key was pressed again: a recording has to start over.
     again: bool,
 }
@@ -300,6 +307,8 @@ impl Default for Oscillator {
             source: Source::table(0),
             fm: Fm::default(),
             sampler: Sampler::default(),
+            zones: ZonePlayer::default(),
+            turn: 0,
             again: false,
         }
     }
@@ -329,6 +338,7 @@ impl Oscillator {
         self.source = block.source;
         self.fm.start();
         self.sampler.start(self.phases[1]);
+        self.zones.start(self.phases[1], self.turn);
         if let Some(spectral) = spectral {
             spectral.start(self.phases[1]);
         }
@@ -337,7 +347,8 @@ impl Oscillator {
 
     /// Call when a key is pressed while its note still sounds. Waves go on, recordings start
     /// over.
-    pub fn press_again(&mut self) {
+    pub fn press_again(&mut self, turn: u32) {
+        self.turn = turn;
         self.again = true;
     }
 
@@ -359,7 +370,7 @@ impl Oscillator {
         // next.
         let recorded = matches!(
             self.source.wave,
-            Wave::Sample(_) | Wave::Grains(_) | Wave::Spectral(_)
+            Wave::Sample(_) | Wave::Grains(_) | Wave::Spectral(_) | Wave::Instrument(_)
         );
         let again = std::mem::take(&mut self.again) && recorded;
         let switching = self.source != block.source || again;
@@ -395,6 +406,32 @@ impl Oscillator {
                 let (s, rate) = (&block.sample, waves.sample_rate);
                 tones.render(sample, s, &voices, note, rate, len, out);
                 self.fm.finish(waves.halfband, len, out);
+                if switching {
+                    self.switch(block, spectral);
+                }
+                return;
+            }
+        }
+        if let (Wave::Instrument(instrument), false) = (wave, silent) {
+            if let Some(instrument) = waves.tables.instrument(instrument) {
+                let voices = Voices {
+                    ratios: &block.ratios,
+                    from: &from,
+                    to: &targets,
+                    count: block.count,
+                };
+                let mut sound = [[0.0; DOUBLE_BLOCK]; 2];
+                self.zones.play(
+                    instrument,
+                    &block.sample,
+                    &voices,
+                    [note, velocity],
+                    waves.sample_rate,
+                    len,
+                    out,
+                    &mut sound,
+                );
+                self.fm.add(waves.halfband, &sound, len, out);
                 if switching {
                     self.switch(block, spectral);
                 }
@@ -496,6 +533,7 @@ impl Oscillator {
         self.fm.forget_levels();
         self.levels = [None; MAX_UNISON];
         self.sampler.start(self.phases[1]);
+        self.zones.start(self.phases[1], self.turn);
         if let Some(spectral) = spectral {
             spectral.start(self.phases[1]);
         }

@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use soundify_dsp::{
-    factory_library, Engine, Modulation, OwnSamples, OwnWavetables, Room, Transport,
+    factory_library, Engine, Modulation, OwnInstruments, OwnSamples, OwnSounds, OwnWavetables,
+    Room, Transport,
 };
 use triple_buffer::Output;
 
@@ -27,9 +28,10 @@ pub struct Instrument {
     matrix: Output<Assigned>,
     modulation: Modulation,
     samples: Output<OwnSamples>,
+    instruments: Output<OwnInstruments>,
     room: Output<Option<Arc<Room>>>,
     clips: Output<Clips>,
-    /// The engine does not have the newest of both yet.
+    /// The engine does not have the newest of these three yet.
     own_sounds_wait: bool,
     /// On-screen keys that sound at the moment.
     playing: Keys,
@@ -50,6 +52,7 @@ impl Instrument {
             engine: Engine::new(factory_library(), sample_rate, patch),
             own_tables: shared.own_tables().connect(),
             samples: shared.own_samples().connect(),
+            instruments: shared.instruments().connect(),
             room: shared.room().connect(sample_rate),
             clips: shared.clips().connect(),
             own_sounds_wait: true,
@@ -95,12 +98,13 @@ impl Instrument {
         }));
         self.own_sounds_wait |= self.own_tables.update();
         self.own_sounds_wait |= self.samples.update();
+        self.own_sounds_wait |= self.instruments.update();
         if self.own_sounds_wait {
-            let newest = (
-                self.own_tables.output_buffer(),
-                self.samples.output_buffer(),
-            );
-            self.own_sounds_wait = !self.engine.set_own_sounds(Some(newest.0), Some(newest.1));
+            self.own_sounds_wait = !self.engine.set_own_sounds(OwnSounds {
+                tables: Some(self.own_tables.output_buffer()),
+                samples: Some(self.samples.output_buffer()),
+                instruments: Some(self.instruments.output_buffer()),
+            });
         }
         self.engine.set_room(self.room.read());
         if !interface_open {

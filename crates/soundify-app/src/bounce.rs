@@ -65,6 +65,10 @@ impl Snapshot {
         let which = oscillator as usize;
         let patch = soundify_model::patch(|id| self.positions[id.index()]);
         let settings = &patch.oscillators[which];
+        if settings.kind == 4 {
+            let choice = self.shared.instruments().choice(which);
+            return choice.map_or("Sound".into(), |c| c.name);
+        }
         if settings.kind != 0 {
             let sample = self.shared.own_samples().get(which);
             return sample.map_or("Sound".into(), |s| s.name().to_owned());
@@ -81,6 +85,7 @@ impl Snapshot {
 
     /// Plays it. Takes a moment: not for the interface or the audio thread.
     pub fn render(mut self) -> Bounce {
+        self.shared.instruments().wait();
         let p = ParamId::sequencer();
         let pattern = self.pattern(&p);
         let key = self.shared.last_key();

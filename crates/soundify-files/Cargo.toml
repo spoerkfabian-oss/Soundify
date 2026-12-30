@@ -1,6 +1,6 @@
 [package]
 name = "soundify-files"
-description = "WAV files and the windows to choose them, for the app and the plugin."
+description = "Sound files, instruments and the windows to choose them, for the app and the plugin."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 hound = "3.5"
+soundify-dsp.workspace = true
+soundify-model.workspace = true
 midly = { version = "0.5", default-features = false, features = ["std"] }
 # Without "wayland": the plugin would need its libraries on every computer.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }

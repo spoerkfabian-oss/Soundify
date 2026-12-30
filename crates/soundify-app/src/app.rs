@@ -6,6 +6,7 @@ use eframe::egui;
 use soundify_dsp::factory_library;
 use soundify_model::{ParamStore, SharedState};
 use soundify_remote::{Control, Server};
+use soundify_services::library::InstrumentDownloads;
 use soundify_services::settings::Settings;
 use soundify_ui::{theme, Editor, EDITOR_SIZE};
 
@@ -58,6 +59,9 @@ impl App {
         let monitor = Monitor::start(settings);
         let params = Arc::new(ParamStore::default());
         let shared = Arc::new(SharedState::default());
+        shared
+            .instruments()
+            .set_loader(soundify_files::load_instrument);
         let mut updater = Updater::default();
         updater.check_at_start(ctx);
         Self {
@@ -71,7 +75,8 @@ impl App {
             remote: start_remote(&params, &shared),
             params,
             shared,
-            editor: Editor::new(true, factory_library()),
+            editor: Editor::new(true, factory_library())
+                .with_downloads(Box::new(InstrumentDownloads::default())),
             updater,
         }
     }

@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use soundify_dsp::{
-    built_in_room, factory_library, Engine, FilterSettings, ModSource, OscillatorSettings, Patch,
-    Room, Sample, SideChain, WarpMode, EFFECT_NAMES, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS,
-    SELF_TEST_SECONDS,
+    built_in_room, factory_library, Engine, FilterSettings, ModSource, Multisample,
+    OscillatorSettings, OwnSounds, Patch, Recording, Room, Sample, SideChain, WarpMode, Zone,
+    EFFECT_NAMES, MAX_UNISON, MAX_VOICES, OSCILLATOR_KINDS, SELF_TEST_SECONDS,
 };
 use soundify_model::{patch, Instrument, OscParam, Oscillator, ParamId, SharedState};
 
@@ -122,6 +122,17 @@ fn main() -> anyhow::Result<()> {
             ]
         })
         .collect();
+    // Two layers in stereo that sound together, with zones of three keys, as in a good piano.
+    let zones = (0..42_u8).flat_map(|i| {
+        [0, 1].map(|recording| Zone {
+            recording,
+            keys: 3 * i..=3 * i + 2,
+            root: f32::from(3 * i + 1),
+            ..Zone::default()
+        })
+    });
+    let tone = Recording::new(&recording, RATE as f32, None, 40.0);
+    let instrument = Arc::new(Multisample::new(vec![tone.clone(), tone], zones.collect()));
     let start = Instant::now();
     let recording = Arc::new(Sample::new(&recording, RATE as f32));
     let seconds_needed = start.elapsed().as_secs_f32();
@@ -134,7 +145,11 @@ fn main() -> anyhow::Result<()> {
                 (o.sample.loop_mode, o.sample.grain_rate) = (1, 200.0);
             }
             let mut engine = Engine::new(factory_library(), RATE as f32, p);
-            engine.set_own_samples(&std::array::from_fn(|_| Some(recording.clone())));
+            engine.set_own_sounds(OwnSounds {
+                samples: Some(&std::array::from_fn(|_| Some(recording.clone()))),
+                instruments: Some(&std::array::from_fn(|_| Some(instrument.clone()))),
+                ..OwnSounds::default()
+            });
             for i in 0..MAX_VOICES {
                 engine.note_on(36 + 3 * i as u8, 1.0);
             }

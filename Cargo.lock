@@ -3239,6 +3239,7 @@ dependencies = [
  "assert_no_alloc 1.1.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "eframe",
  "soundify-dsp",
+ "soundify-files",
  "soundify-model",
  "soundify-profiling",
  "soundify-remote",
@@ -3277,6 +3278,8 @@ dependencies = [
  "hound",
  "midly",
  "rfd",
+ "soundify-dsp",
+ "soundify-model",
  "symphonia",
  "thiserror 2.0.23",
 ]

@@ -142,7 +142,7 @@ fn download_folder() -> PathBuf {
         .join("soundify-update")
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .https_only(true)

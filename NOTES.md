@@ -89,10 +89,15 @@
 | 2026-12-27 | C4 plays a pattern as it is drawn. A second key changes the pitch, not the time; a pattern without notes leaves the keys alone | one can play chord changes without losing the beat, and nothing is silent by surprise |
 | 2026-12-27 | PLAY of the sequencer is not saved | a project must not begin to sound when it is opened |
 | 2026-12-27 | The spectral oscillator adds up sines instead of transforming back | fixed cost per block, no delay, tones can go anywhere without false ones |
+| 2026-12-30 | A DAW project keeps only the place of an instrument, not its recordings | a piano has over 100 MB; the owner's rule for own wavetables would make every project that large |
+| 2026-12-30 | Downloads come directly from the library's repository at a fixed commit; only the app downloads | nothing to host, never changes; a plugin should not use the network inside a DAW |
+| 2026-12-30 | From SFZ files the zones are taken, not envelopes, filters, pedals or release sounds | Soundify has its own envelopes and filters, and they must do what they show |
+| 2026-12-30 | An instrument plays at most 8 recordings per note and oscillator | with 16 the load of layered instruments doubled |
 | 2026-12-27 | "Send to Musiton" sends the last played key held for four beats, or one round of the pattern, as 32-bit float WAV at 48 kHz (`outbox.rs`, `bounce.rs`; contract in the owner's Knowledge vault). Only in the app, and only shown with `--send-to-musiton` until a released Musiton takes the files in | the plugin runs inside a music program already; whole bars fit onto a track |
 | 2026-12-27 | MIDI files are read with `midly` (Unlicense) | small, without dependencies, made for damaged files too |
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
+- **Load of instruments:** 16 notes on two oscillators, two stereo layers each: about 25 % of a core, 60 to 80 % with unison. `cargo run --release -p soundify-services --example fetch` downloads every instrument of the list and shows size, zones, missing recordings and level.
 - `soundify-cli` has no command for the patterns of the sequencer yet; the app's connection has (`set_clips`).
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
 - The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.

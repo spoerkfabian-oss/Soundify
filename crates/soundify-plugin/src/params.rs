@@ -92,6 +92,10 @@ const SAMPLES: [&str; OSCILLATOR_COUNT] = [
     "osc_c_sample_data",
 ];
 
+/// The same for the instruments: only where they are.
+const INSTRUMENTS: [&str; OSCILLATOR_COUNT] =
+    ["osc_a_instrument", "osc_b_instrument", "osc_c_instrument"];
+
 /// Name of the modulation matrix in DAW projects. Never change it.
 const MATRIX: &str = "modulation_data";
 const ROOM: &str = "room_data";
@@ -145,10 +149,14 @@ unsafe impl Params for SynthParams {
         let recordings = (0..OSCILLATOR_COUNT)
             .zip(SAMPLES)
             .filter_map(|(which, key)| Some((key.to_owned(), samples.save(which)?)));
+        let instruments = (0..OSCILLATOR_COUNT)
+            .zip(INSTRUMENTS)
+            .filter_map(|(i, key)| Some((key.to_owned(), self.shared.instruments().save(i)?)));
         (0..OSCILLATOR_COUNT)
             .zip(OWN_TABLES)
             .filter_map(|(which, key)| Some((key.to_owned(), own.save(which)?)))
             .chain(recordings)
+            .chain(instruments)
             .chain(matrix.map(|text| (MATRIX.to_owned(), text)))
             .chain(room.map(|text| (ROOM.to_owned(), text)))
             .chain(clips.map(|text| (CLIPS.to_owned(), text)))
@@ -166,6 +174,12 @@ unsafe impl Params for SynthParams {
         for (which, key) in SAMPLES.into_iter().enumerate() {
             let text = saved.get(key).map(String::as_str);
             if let Err(e) = self.shared.own_samples().load(which, text) {
+                nih_error!("{key}: {e}");
+            }
+        }
+        for (which, key) in INSTRUMENTS.into_iter().enumerate() {
+            let text = saved.get(key).map(String::as_str);
+            if let Err(e) = self.shared.instruments().load(which, text) {
                 nih_error!("{key}: {e}");
             }
         }
@@ -237,7 +251,7 @@ impl ParamAccess for HostParams<'_> {
 mod tests {
     use super::*;
     use soundify_dsp::{Clip, ModSource};
-    use soundify_model::{patch, OwnRoom, OwnSample, OwnTable};
+    use soundify_model::{patch, InstrumentChoice, InstrumentSource, OwnRoom, OwnSample, OwnTable};
 
     #[test]
     fn the_daw_starts_with_the_same_sound_as_the_app() {
@@ -287,11 +301,19 @@ mod tests {
         shared.clips().set(3, Arc::new(Clip::new(Vec::new(), 8)));
         let project = saved.serialize_fields();
         assert_eq!(project.len(), 5);
+        let kalimba = InstrumentChoice {
+            name: "Kalimba".into(),
+            source: InstrumentSource::Catalog("kalimba".into()),
+        };
+        shared.instruments().set(1, Some(kalimba.clone()));
+        let project = saved.serialize_fields();
+        assert_eq!(project.len(), 6);
 
         let (loaded, shared) = new();
         loaded.deserialize_fields(&project);
         assert_eq!(shared.own_tables().get(1).unwrap().name(), "Mine");
         assert_eq!(shared.own_samples().get(2).unwrap().name(), "Voice");
+        assert_eq!(shared.instruments().choice(1), Some(kalimba));
         assert_eq!(shared.matrix().assignments().len(), 1);
         assert_eq!(shared.room().get().name(), "Cathedral");
         assert_eq!(shared.clips().get(3).beats(), 8);
@@ -303,6 +325,7 @@ mod tests {
             loaded.deserialize_fields(&other);
             assert!(shared.own_tables().get(1).is_none());
             assert!(shared.own_samples().get(2).is_none());
+            assert!(shared.instruments().choice(1).is_none());
             assert!(shared.matrix().assignments().is_empty());
             assert_eq!(*shared.room().get(), OwnRoom::default());
             assert_eq!(shared.clips().save(), None);

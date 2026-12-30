@@ -47,6 +47,16 @@ pub fn choose_recording<T: Send + 'static>(
     })
 }
 
+/// Lets the user choose an instrument.
+pub fn choose_sfz() -> Pending<std::path::PathBuf> {
+    Pending::start(|| {
+        rfd::FileDialog::new()
+            .set_title("Open an instrument")
+            .add_filter("SFZ instruments", &["sfz", "SFZ"])
+            .pick_file()
+    })
+}
+
 /// Lets the user choose a MIDI file and reads its notes.
 pub fn choose_midi() -> Pending<Result<Vec<MidiTrack>, MidiError>> {
     Pending::start(|| {
