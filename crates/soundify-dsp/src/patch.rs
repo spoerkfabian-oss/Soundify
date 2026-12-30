@@ -4,6 +4,7 @@ use crate::buses::{SideChain, SplitSettings, SIDE_CHAINS};
 use crate::effects::EffectSettings;
 use crate::envelope::EnvelopeSettings;
 use crate::sampler::SampleSettings;
+use crate::voicing::VoicingSettings;
 use crate::warp::WarpMode;
 
 /// Number of wavetable oscillators (A, B and C).
@@ -219,6 +220,8 @@ pub struct Patch {
     pub master_gain: f32,
     /// How far pitch bend goes, in semitones.
     pub bend_range: f32,
+    /// How notes follow each other.
+    pub voicing: VoicingSettings,
 }
 
 impl Patch {

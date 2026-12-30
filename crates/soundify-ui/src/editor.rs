@@ -25,7 +25,7 @@ use crate::lfo_view::LfoView;
 use crate::macro_field;
 use crate::matrix_panel::MatrixPanel;
 use crate::meter::Meter;
-use crate::mixer::mixer;
+use crate::mixer::{mixer, toggle};
 use crate::number::number;
 use crate::preset_panel::Presets;
 use crate::sample_panel::SamplePanel;
@@ -220,16 +220,15 @@ impl Editor {
             Tab::Presets => self.presets.show(ui, sound, TAB_HEIGHT),
         }
         ui.horizontal_top(|ui| {
-            small_source(
-                ui,
-                sound,
-                "SUB",
-                theme::ACCENT_SUB,
-                ParamId::SUB_ENABLED,
-                &SUB,
-            );
-            let accent = theme::ACCENT_NOISE;
-            small_source(ui, sound, "NOISE", accent, ParamId::NOISE_ENABLED, &NOISE);
+            ui.vertical(|ui| {
+                let row = ui.horizontal_top(|ui| {
+                    let accent = theme::ACCENT_SUB;
+                    small_source(ui, sound, "SUB", accent, ParamId::SUB_ENABLED, &SUB);
+                    let accent = theme::ACCENT_NOISE;
+                    small_source(ui, sound, "NOISE", accent, ParamId::NOISE_ENABLED, &NOISE);
+                });
+                voice_row(ui, sound, row.response.rect.width());
+            });
             let top_down = egui::Layout::top_down(egui::Align::Min);
             ui.allocate_ui_with_layout(vec2(ENVELOPES_WIDTH, 0.0), top_down, |ui| {
                 self.envelopes(ui, sound);
@@ -695,6 +694,27 @@ pub(crate) fn switch(ui: &mut Ui, params: &dyn ParamAccess, id: ParamId) {
     if response.on_hover_text("Switch on or off").changed() {
         params.change(id, if on { 1.0 } else { 0.0 });
     }
+}
+
+/// How notes follow each other: one at a time, gliding.
+fn voice_row(ui: &mut Ui, sound: &Sound, width: f32) {
+    let (params, accent) = (sound.params, theme::ACCENT_MAIN);
+    ui.allocate_ui_with_layout(
+        vec2(width, 24.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            let button = |ui: &mut Ui, id: ParamId, hint: &str| {
+                toggle(ui, params, id, id.spec().label, hint, accent);
+            };
+            button(ui, ParamId::MONO, "Only one note at a time: the newest key");
+            let hint = "With MONO: play the next key before you let go, and the note slides on without starting again";
+            button(ui, ParamId::LEGATO, hint);
+            let rest = ui.available_width() - 62.0 - ui.spacing().item_spacing.x;
+            number(ui, sound, ParamId::GLIDE, rest.max(20.0), accent);
+            let hint = "Glide from the last note even if its key is up. Otherwise only while a key is held";
+            button(ui, ParamId::GLIDE_ALWAYS, hint);
+        },
+    );
 }
 
 /// A sound source that needs only a switch and a few knobs.

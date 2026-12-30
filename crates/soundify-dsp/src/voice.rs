@@ -14,6 +14,7 @@ use crate::patch::{
     OSCILLATOR_PLACES, OUTPUTS, SUB_PLACE,
 };
 use crate::spectral::Spectral;
+use crate::voicing::Glide;
 use crate::CONTROL_BLOCK;
 
 /// What all notes share during one control block.
@@ -40,8 +41,9 @@ pub struct VoiceBlock {
 pub struct Voice {
     note: u8,
     velocity: f32,
-    /// Pitch in cycles per sample.
+    /// Pitch in cycles per sample, at the end of the glide.
     pitch: f32,
+    glide: Glide,
     /// Notes started before this one.
     age: u64,
     /// The key is up and only the pedal holds the note.
@@ -84,7 +86,7 @@ impl Voice {
 
     /// Starts a note. If the slot still sounds, the new note takes over its phases and
     /// levels, which avoids a click.
-    pub fn press(&mut self, note: u8, velocity: f32, sample_rate: f32, age: u64) {
+    pub fn press(&mut self, note: u8, velocity: f32, glide: Glide, sample_rate: f32, age: u64) {
         // A second press before the first was rendered must not cancel the fresh start.
         if !self.envelope.is_active() {
             self.fresh = true;
@@ -94,13 +96,29 @@ impl Voice {
         self.oscillators
             .iter_mut()
             .for_each(|o| o.press_again(age as u32));
-        self.note = note;
         self.velocity = velocity;
         self.sustained = false;
-        self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
         self.age = age;
+        self.move_to(note, glide, sample_rate);
         self.envelope.press();
         self.modulation.press(age as u32);
+    }
+
+    /// Changes the pitch of a note that goes on sounding.
+    pub fn move_to(&mut self, note: u8, glide: Glide, sample_rate: f32) {
+        self.note = note;
+        self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
+        self.glide = glide;
+    }
+
+    /// True while the pitch is on its way.
+    pub fn glides(&self) -> bool {
+        self.glide.offset() != 0.0
+    }
+
+    /// The note it plays, in semitones, with a glide that is under way.
+    pub fn semitone(&self) -> f32 {
+        f32::from(self.note) + self.glide.offset()
     }
 
     /// The key goes up while the pedal is down: the note stays until the pedal comes up.
@@ -128,6 +146,11 @@ impl Voice {
     /// True for a note that starts from silence and has not been rendered yet.
     pub fn is_fresh(&self) -> bool {
         self.fresh
+    }
+
+    /// True while a key or the pedal holds the slot.
+    pub fn is_held(&self) -> bool {
+        self.is_active() && !self.envelope.is_releasing()
     }
 
     /// True while the slot plays `note` with its key or the pedal held.
@@ -225,7 +248,9 @@ impl Voice {
         if !self.is_active() {
             return;
         }
-        let pitch = self.pitch * block.pitch_factor;
+        let glide = (self.glide.offset() / 12.0).exp2();
+        let pitch = self.pitch * block.pitch_factor * glide;
+        self.glide.advance(len);
         let silence: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
         // What goes into every effect chain, and into every filter.
         let mut raw = [silence; CHAINS];

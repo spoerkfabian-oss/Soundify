@@ -18,6 +18,7 @@ use crate::sequencer::{Clip, ClipSettings, Sequencer};
 use crate::smoothing::{block_coefficient, Smoother};
 use crate::tables::{OwnSamples, OwnSounds, OwnWavetables, Tables};
 use crate::voice::Voice;
+use crate::voicing::{Glide, HeldKeys};
 use crate::warp::WarpedCycle;
 use crate::wavetable::Wavetable;
 use crate::CONTROL_BLOCK;
@@ -69,6 +70,8 @@ pub struct Engine {
     /// Notes that the sequencer holds. Both can hold the same one.
     clip_notes: u128,
     last_key: Option<u8>,
+    /// Only used while one note sounds at a time.
+    held: HeldKeys,
 }
 
 impl Engine {
@@ -104,11 +107,20 @@ impl Engine {
             fingers: 0,
             clip_notes: 0,
             last_key: None,
+            held: Default::default(),
         }
     }
 
     /// Changes the sound. Playing notes follow without clicks.
     pub fn set_patch(&mut self, patch: Patch) {
+        if self.patch.voicing.mono && !patch.voicing.mono {
+            // The note that sounds goes on like any other.
+            if self.held.newest_is_sustained() {
+                let held = self.voices.iter_mut().filter(|v| v.is_held());
+                held.for_each(Voice::sustain);
+            }
+            self.held.clear();
+        }
         self.patch = patch;
     }
 
@@ -127,6 +139,7 @@ impl Engine {
         if settings.enabled {
             // Everything, not only what the arpeggiator knows: from now on no key reaches the
             // voices, so nothing else would end them.
+            self.held.clear();
             self.voices.iter_mut().for_each(Voice::release);
         } else {
             before.sounding().for_each(|n| self.release(n));
@@ -170,6 +183,7 @@ impl Engine {
         (self.fingers, self.clip_notes) = (0, 0);
         self.pedal = false;
         self.arpeggiator.clear();
+        self.held.clear();
         self.voices.iter_mut().for_each(Voice::release);
     }
 
@@ -253,15 +267,64 @@ impl Engine {
     /// Starts a note. A note that still sounds is played again in its
     /// slot; with all slots busy the least audible one is taken over.
     fn start_note(&mut self, note: u8, velocity: f32) {
-        self.notes_started += 1;
-        let (sample_rate, age) = (self.sample_rate, self.notes_started);
+        let (note, velocity) = (note.min(127), velocity.clamp(0.0, 1.0));
+        if self.patch.voicing.mono {
+            self.held.press(note, velocity);
+            self.play_alone(note, velocity);
+            return;
+        }
+        let glide = self.glide_to(note);
         let slot = self
             .voices
             .iter_mut()
             .min_by_key(|v| (!v.plays(note), v.steal_order()));
+        self.notes_started += 1;
         if let Some(voice) = slot {
-            voice.press(note, velocity.clamp(0.0, 1.0), sample_rate, age);
+            voice.press(note, velocity, glide, self.sample_rate, self.notes_started);
         }
+    }
+
+    /// Plays the only note, in the slot of the one before if that still sounds.
+    fn play_alone(&mut self, note: u8, velocity: f32) {
+        let glide = self.glide_to(note);
+        let slots = self.voices.iter().enumerate();
+        // Without one that sounds, any does.
+        let newest = slots.max_by_key(|(_, v)| (v.is_active(), v.age()));
+        let Some(newest) = newest.map(|(i, _)| i) else {
+            return;
+        };
+        self.notes_started += 1;
+        for (i, voice) in self.voices.iter_mut().enumerate() {
+            if i != newest {
+                // From before there was only one.
+                voice.release();
+            } else if self.patch.voicing.legato && voice.is_held() {
+                voice.move_to(note, glide, self.sample_rate);
+            } else {
+                voice.press(note, velocity, glide, self.sample_rate, self.notes_started);
+            }
+        }
+    }
+
+    /// The way from the last note to this one.
+    fn glide_to(&self, note: u8) -> Glide {
+        let settings = &self.patch.voicing;
+        let last = self.voices.iter().max_by_key(|v| v.age());
+        // Slots that never played have the age 0.
+        let last = last.filter(|v| v.age() > 0);
+        let Some(last) = last.filter(|_| settings.glide_always || self.is_any_held()) else {
+            return Glide::default();
+        };
+        // Keys pressed together are a chord: they come from the same note.
+        if last.is_fresh() && !last.glides() {
+            return Glide::default();
+        }
+        let from = last.semitone() - f32::from(note);
+        Glide::new(from, settings.glide_seconds, self.sample_rate)
+    }
+
+    fn is_any_held(&self) -> bool {
+        self.voices.iter().any(Voice::is_held)
     }
 
     /// Releases a note; unknown notes are ignored. While the sustain pedal is down, the note
@@ -286,7 +349,9 @@ impl Engine {
         if self.arpeggiator.is_on() {
             return;
         }
-        if self.pedal {
+        if self.pedal && self.held.contains(note) {
+            self.held.sustain(note);
+        } else if self.pedal {
             let held = self.voices.iter_mut().filter(|v| v.holds(note));
             held.for_each(Voice::sustain);
         } else {
@@ -310,8 +375,23 @@ impl Engine {
     }
 
     fn release(&mut self, note: u8) {
+        if self.held.contains(note) {
+            self.change_held(|held| held.lift(note));
+            return;
+        }
         let held = self.voices.iter_mut().filter(|v| v.holds(note));
         held.for_each(Voice::release);
+    }
+
+    /// Lets go of keys while only one note sounds. It goes back to the newest one that is left.
+    fn change_held(&mut self, change: impl FnOnce(&mut HeldKeys)) {
+        let before = self.held.newest();
+        change(&mut self.held);
+        match self.held.newest() {
+            now if now == before => {}
+            Some((note, velocity)) => self.play_alone(note, velocity),
+            None => self.voices.iter_mut().for_each(Voice::release),
+        }
     }
 
     /// The sustain pedal goes down or comes up.
@@ -326,6 +406,7 @@ impl Engine {
         if !down {
             let sustained = self.voices.iter_mut().filter(|v| v.is_sustained());
             sustained.for_each(Voice::release);
+            self.change_held(HeldKeys::pedal_up);
         }
     }
 
@@ -365,6 +446,7 @@ impl Engine {
         self.sequencer.clear();
         (self.fingers, self.clip_notes) = (0, 0);
         self.arpeggiator.clear();
+        self.held.clear();
         self.voices.iter_mut().for_each(Voice::silence);
         self.last_note = None;
         self.effects.clear();

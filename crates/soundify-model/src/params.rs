@@ -6,11 +6,11 @@ use std::sync::LazyLock;
 use soundify_dsp::{
     effect_order, ArpSettings, ClipSettings, EffectSettings, EnvelopeSettings, FilterSettings,
     LfoKind, LfoMode, LfoRate, Modulation, NoiseSettings, OscillatorSettings, Part, Patch,
-    SampleSettings, SideChain, SplitSettings, SubSettings, WarpMode, ARP_MODES, ARP_STEPS, CHAINS,
-    CLIP_COUNT, CLIP_SPEEDS, CLIP_STARTS, EFFECTS, EXTRA_ENVELOPES, FACTORY_NAMES, FILTER_COUNT,
-    FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LFO_KINDS, LOOP_MODES, MACRO_COUNT, MAX_UNISON,
-    NOISE_KINDS, OSCILLATOR_COUNT, OSCILLATOR_KINDS, OUTPUTS, SIDE_CHAINS, SPLIT_MODES, SUB_SHAPES,
-    WARP_MODES,
+    SampleSettings, SideChain, SplitSettings, SubSettings, VoicingSettings, WarpMode, ARP_MODES,
+    ARP_STEPS, CHAINS, CLIP_COUNT, CLIP_SPEEDS, CLIP_STARTS, EFFECTS, EXTRA_ENVELOPES,
+    FACTORY_NAMES, FILTER_COUNT, FILTER_SOURCES, FILTER_TYPES, LFO_COUNT, LFO_KINDS, LOOP_MODES,
+    MACRO_COUNT, MAX_UNISON, NOISE_KINDS, OSCILLATOR_COUNT, OSCILLATOR_KINDS, OUTPUTS, SIDE_CHAINS,
+    SPLIT_MODES, SUB_SHAPES, WARP_MODES,
 };
 
 use crate::choices::{
@@ -198,6 +198,9 @@ const AFTER_OUTPUTS: usize = AFTER_SPLIT + OUTPUTS;
 const CLIP_PARAMS: usize = 8;
 const AFTER_CLIPS: usize = AFTER_OUTPUTS + CLIP_PARAMS;
 const AFTER_SPECTRAL: usize = AFTER_CLIPS + OSCILLATOR_COUNT * SPECTRAL_PARAMS.len();
+const AFTER_PITCH: usize = AFTER_SPECTRAL + OSCILLATOR_COUNT * GLIDING_PARAMS.len();
+/// How notes follow each other.
+const VOICE_PARAMS: usize = 4;
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
 /// The button that sends oscillator C through the first filter, the second filter and the
 /// button that puts the filters in series.
@@ -433,6 +436,7 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     for oscillator in Oscillator::ALL {
         specs.extend(GLIDING_PARAMS.map(|p| oscillator_spec(oscillator, p)));
     }
+    specs.extend(voice_specs());
     specs
 });
 
@@ -685,6 +689,31 @@ fn arp_specs() -> impl Iterator<Item = ParamSpec> {
         arp(key, name, "", steps(-24, 24), Format::Semitones, 0.0)
     });
     knobs.into_iter().chain(levels).chain(transposition)
+}
+
+fn voice_specs() -> [ParamSpec; VOICE_PARAMS] {
+    let switch = Curve::Steps { min: 0, max: 1 };
+    // Half of the way is an eighth of a second.
+    let time = Curve::Power {
+        max: 2.0,
+        exponent: 4.0,
+    };
+    [
+        ("mono", "Mono", "MONO", switch, Format::Switch),
+        ("legato", "Legato", "LEGATO", switch, Format::Switch),
+        ("glide", "Glide", "GLIDE", time, Format::Seconds),
+        (
+            "glide_always",
+            "Glide Always",
+            "ALWAYS",
+            switch,
+            Format::Switch,
+        ),
+    ]
+    .map(|(key, name, label, curve, format)| {
+        let key = format!("voice_{key}");
+        spec(key, name.into(), label, "Voice", curve, format, 0.0)
+    })
 }
 
 fn clip_specs() -> [ParamSpec; CLIP_PARAMS] {
@@ -976,7 +1005,15 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_SPECTRAL + OSCILLATOR_COUNT * GLIDING_PARAMS.len();
+    pub const COUNT: usize = AFTER_PITCH + VOICE_PARAMS;
+    /// One note at a time.
+    pub const MONO: Self = Self(AFTER_PITCH);
+    /// Keys pressed while another is held only change the pitch.
+    pub const LEGATO: Self = Self(AFTER_PITCH + 1);
+    /// Time from one pitch to the next.
+    pub const GLIDE: Self = Self(AFTER_PITCH + 2);
+    /// Glide even if the last key is up.
+    pub const GLIDE_ALWAYS: Self = Self(AFTER_PITCH + 3);
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -1732,6 +1769,12 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
         amp_envelope: envelope_settings(0, value),
         master_gain: value(ParamId::MASTER),
         bend_range: value(ParamId::BEND_RANGE),
+        voicing: VoicingSettings {
+            mono: value(ParamId::MONO) >= 0.5,
+            legato: value(ParamId::LEGATO) >= 0.5,
+            glide_seconds: value(ParamId::GLIDE),
+            glide_always: value(ParamId::GLIDE_ALWAYS) >= 0.5,
+        },
     }
 }
 
@@ -1769,6 +1812,8 @@ mod tests {
         assert_eq!(key(ParamId::AMP_RELEASE), "amp_release");
         assert_eq!(key(ParamId::MASTER), "master");
         assert_eq!(key(ParamId::BEND_RANGE), "bend_range");
+        assert_eq!(key(ParamId::MONO), "voice_mono");
+        assert_eq!(key(ParamId::GLIDE_ALWAYS), "voice_glide_always");
         assert_eq!(key(ParamId::FILTER_ENABLED), "filter_enabled");
         assert_eq!(key(ParamId::FILTER_CUTOFF), "filter_cutoff");
         assert_eq!(key(ParamId::FILTER_RESONANCE), "filter_resonance");

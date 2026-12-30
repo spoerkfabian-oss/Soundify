@@ -80,6 +80,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         outputs: [0; OUTPUTS],
         master_gain: 1.0,
         bend_range: 12.0,
+        voicing: Default::default(),
     };
     let mut engine = Engine::new(factory_library(), 48_000.0, patch);
     // Held here too, so the engine never drops the last reference.
@@ -176,6 +177,12 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         engine.set_pitch_bend((i as f32 * 0.1).sin());
         engine.set_mod_wheel(i as f32 / 400.0);
         engine.set_sustain(i / 20 % 2 == 0);
+        patch.voicing = VoicingSettings {
+            mono: i / 35 % 3 == 1,
+            legato: i / 11 % 2 == 0,
+            glide_seconds: (i % 3) as f32 * 0.05,
+            glide_always: i / 5 % 2 == 0,
+        };
         engine.set_patch(patch);
         engine.set_arpeggiator(ArpSettings {
             enabled: i % 40 < 30,

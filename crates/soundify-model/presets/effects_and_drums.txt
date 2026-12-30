@@ -11,7 +11,7 @@ a_position 0 %; a_octave -2; noise_kind Pink; noise_level -6 dB; e_attack 0 ms; 
 - Laser
 a_position 67 %; a_octave -1; e_attack 0 ms; e_decay 220 ms; env_2 > a_pitch 45 %; amp_attack 0 ms; amp_decay 280 ms; amp_sustain -inf dB; amp_release 100 ms; del_sync_left 1/16; del_sync_right 1/8; del_feedback 50 %; del_mix 25 %; rev_mix 15 %
 - Siren
-a_position 33 %; a_octave 1; lfo_1_sync Off; lfo_1_rate 0.4 Hz; lfo_1_shape Triangle; lfo_1 > a_pitch 11.25 %; dist_type Tube; dist_drive 25 %; del_mix 25 %; rev_mix 20 %
+a_position 33 %; a_octave 1; lfo_1_sync Off; lfo_1_rate 0.4 Hz; lfo_1_shape Triangle; lfo_1 > a_pitch 11.25 %; dist_type Tube; dist_drive 25 %; del_mix 25 %; rev_mix 20 %; voice_mono On; voice_legato On; voice_glide 300 ms
 - Alien Radio
 a_table Random Partials; a_position 50 %; a_warp Ring; a_warp_amount 50 %; lfo_1_sync Off; lfo_1_rate 7 Hz; lfo_1_kind Random; lfo_1 > a_position 60 %; lfo_1 > a_semitones 30 %; fx_shifter_mode Ring; fx_shifter_shift 330 Hz; fx_shifter_mix 50 %; a_level 0 dB; f_type Low 12; f_cutoff 3 kHz; del_mix 25 %; rev_mix 20 %
 - Engine Room

@@ -66,6 +66,7 @@ fn patch() -> Patch {
         outputs: [0; OUTPUTS],
         master_gain: 1.0,
         bend_range: 2.0,
+        voicing: Default::default(),
     }
 }
 
@@ -496,6 +497,175 @@ fn a_tone_that_leaves_the_audible_range_fades_out() {
         p.oscillators[0].semitones = 1;
     });
     assert!(db < -50.0, "{db:.1} dB");
+}
+
+/// The pitch in Hz of a sine, by its zero crossings.
+fn sine_hz(s: &[f32]) -> f32 {
+    let up = |w: &[f32]| w[0] < 0.0 && w[1] >= 0.0;
+    let places = s.windows(2).enumerate().filter(|(_, w)| up(w));
+    let places: Vec<f32> = places
+        .map(|(i, w)| i as f32 + w[0] / (w[0] - w[1]))
+        .collect();
+    (places.len() - 1) as f32 * RATE / (places[places.len() - 1] - places[0])
+}
+
+fn one_at_a_time(voicing: VoicingSettings) -> Engine {
+    let mut p = patch();
+    p.oscillators[0].position = 0.0;
+    p.voicing = VoicingSettings {
+        mono: true,
+        ..voicing
+    };
+    engine(p)
+}
+
+#[test]
+fn mono_plays_the_newest_held_key_and_goes_back() {
+    for legato in [false, true] {
+        let mut e = one_at_a_time(VoicingSettings {
+            legato,
+            ..Default::default()
+        });
+        let mut play = |change: &dyn Fn(&mut Engine), hz: f32| {
+            change(&mut e);
+            render(&mut e, 4_800);
+            let (l, _) = render(&mut e, 9_600);
+            assert_eq!(e.active_voices(), 1);
+            assert!(
+                (sine_hz(&l) / hz - 1.0).abs() < 2.0e-3,
+                "{} {hz}",
+                sine_hz(&l)
+            );
+        };
+        play(&|e| e.note_on(60, 1.0), hz(60));
+        play(&|e| e.note_on(67, 1.0), hz(67));
+        play(&|e| e.note_off(60), hz(67));
+        play(&|e| e.note_on(72, 1.0), hz(72));
+        play(&|e| e.note_off(72), hz(67));
+        // The pedal keeps the last one; coming up, the held one is back.
+        play(&|e| e.set_sustain(true), hz(67));
+        play(&|e| e.note_on(64, 1.0), hz(64));
+        play(&|e| e.note_off(64), hz(64));
+        play(&|e| e.set_sustain(false), hz(67));
+        e.note_off(67);
+        render(&mut e, 48_000);
+        assert_eq!(e.active_voices(), 0);
+    }
+}
+
+#[test]
+fn only_without_legato_the_envelope_starts_again() {
+    let loudness = |legato| {
+        let mut e = one_at_a_time(VoicingSettings {
+            legato,
+            ..Default::default()
+        });
+        let mut p = one_at_a_time_patch(legato);
+        p.amp_envelope.decay = 0.05;
+        p.amp_envelope.sustain = 0.1;
+        e.set_patch(p);
+        e.note_on(60, 1.0);
+        render(&mut e, 24_000);
+        e.note_on(62, 1.0);
+        peak(&render(&mut e, 4_800).0)
+    };
+    assert!(loudness(false) > 4.0 * loudness(true));
+}
+
+fn one_at_a_time_patch(legato: bool) -> Patch {
+    let mut p = patch();
+    p.oscillators[0].position = 0.0;
+    p.voicing = VoicingSettings {
+        mono: true,
+        legato,
+        ..Default::default()
+    };
+    p
+}
+
+#[test]
+fn glides_reach_the_note_in_time_without_clicks() {
+    for (mono, always) in [(true, false), (false, true)] {
+        let mut p = one_at_a_time_patch(true);
+        p.voicing.mono = mono;
+        p.voicing.glide_seconds = 0.5;
+        p.voicing.glide_always = always;
+        let mut e = engine(p);
+        e.note_on(48, 1.0);
+        let (first, _) = render(&mut e, 24_000);
+        assert!((sine_hz(&first[4_800..]) / hz(48) - 1.0).abs() < 2.0e-3);
+        if always {
+            e.note_off(48);
+            render(&mut e, 24_000);
+        }
+        e.note_on(60, 1.0);
+        let (way, _) = render(&mut e, 24_000);
+        // In the middle of the time, in the middle of the way.
+        let middle = sine_hz(&way[11_000..13_000]);
+        assert!((middle / hz(54) - 1.0).abs() < 0.02, "{middle}");
+        assert!(
+            largest_step(&way[2_400..]) < 1.2 * peak(&way) * std::f32::consts::TAU * hz(60) / RATE
+        );
+        let (there, _) = render(&mut e, 9_600);
+        assert!((sine_hz(&there) / hz(60) - 1.0).abs() < 2.0e-3);
+    }
+}
+
+#[test]
+fn a_chord_does_not_glide_into_itself_and_mono_can_be_switched_while_playing() {
+    let mut p = one_at_a_time_patch(false);
+    p.voicing.mono = false;
+    p.voicing.glide_seconds = 1.0;
+    let mut e = engine(p);
+    e.note_on(72, 1.0);
+    e.note_on(60, 1.0);
+    e.note_off(72);
+    render(&mut e, 9_600);
+    let (l, _) = render(&mut e, 9_600);
+    assert!((sine_hz(&l) / hz(60) - 1.0).abs() < 2.0e-3);
+    e.note_on(64, 1.0);
+    p.voicing.mono = true;
+    e.set_patch(p);
+    e.note_on(67, 1.0);
+    e.set_sustain(true);
+    e.note_off(67);
+    render(&mut e, 48_000);
+    assert_eq!(e.active_voices(), 1);
+    p.voicing.mono = false;
+    e.set_patch(p);
+    render(&mut e, 4_800);
+    assert_eq!(e.active_voices(), 1);
+    e.set_sustain(false);
+    render(&mut e, 48_000);
+    assert_eq!(e.active_voices(), 0);
+}
+
+#[test]
+fn the_arpeggiator_leaves_no_note_behind_in_mono() {
+    let mut e = engine(one_at_a_time_patch(true));
+    e.note_on(60, 1.0);
+    e.note_on(64, 1.0);
+    render(&mut e, 4_800);
+    let on = ArpSettings {
+        enabled: true,
+        ..Default::default()
+    };
+    e.set_arpeggiator(on);
+    render(&mut e, 24_000);
+    assert!(e.active_voices() <= 1);
+    e.note_off(60);
+    e.note_off(64);
+    render(&mut e, 48_000);
+    assert_eq!(e.active_voices(), 0);
+    // And back: held keys play again.
+    e.note_on(60, 1.0);
+    render(&mut e, 4_800);
+    e.set_arpeggiator(ArpSettings::default());
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 1);
+    e.note_off(60);
+    render(&mut e, 48_000);
+    assert_eq!(e.active_voices(), 0);
 }
 
 #[test]
