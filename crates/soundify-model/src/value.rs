@@ -80,6 +80,8 @@ pub enum Format {
     Cents,
     /// "+7 st".
     Semitones,
+    /// "+7.00 st".
+    Pitch,
     /// "-1 oct".
     Octaves,
     /// Milliseconds below one second.
@@ -122,6 +124,7 @@ impl Format {
             Format::Hertz => format!("{:.1} kHz", value / 1000.0),
             Format::Cents => format!("{:.1} ct", (value * 10.0).round() / 10.0 + 0.0),
             Format::Semitones => format!("{:+} st", value as i32),
+            Format::Pitch => format!("{:+.2} st", value + 0.0),
             Format::Octaves => format!("{:+} oct", value as i32),
             Format::Seconds if value < 0.9995 => format!("{:.0} ms", value * 1000.0),
             Format::Seconds => format!("{value:.2} s"),
@@ -203,6 +206,7 @@ mod tests {
             (Format::Seconds, 0.005, "5 ms"),
             (Format::Seconds, 0.9999, "1.00 s"),
             (Format::Semitones, 7.0, "+7 st"),
+            (Format::Pitch, -7.25, "-7.25 st"),
             (Format::Cents, -0.01, "0.0 ct"),
             (CHOICE, 1.0, "Saw to Square"),
             (CHOICE, 99.0, "Saw to Square"),

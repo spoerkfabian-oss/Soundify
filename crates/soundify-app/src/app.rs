@@ -10,6 +10,7 @@ use soundify_services::library::InstrumentDownloads;
 use soundify_services::settings::Settings;
 use soundify_ui::{theme, Editor, EDITOR_SIZE};
 
+use crate::last_sound::LastSound;
 use crate::midi_button::MidiButton;
 use crate::monitor::Monitor;
 use crate::send_button::SendButton;
@@ -46,6 +47,7 @@ pub struct App {
     send: Option<SendButton>,
     editor: Editor,
     updater: Updater,
+    last_sound: LastSound,
     /// Lets `soundify-cli` control the sound while the app runs.
     remote: Option<Server>,
 }
@@ -62,6 +64,7 @@ impl App {
         shared
             .instruments()
             .set_loader(soundify_files::load_instrument);
+        let last_sound = LastSound::load(&*params, &shared);
         let mut updater = Updater::default();
         updater.check_at_start(ctx);
         Self {
@@ -78,6 +81,7 @@ impl App {
             editor: Editor::new(true, factory_library())
                 .with_downloads(Box::new(InstrumentDownloads::default())),
             updater,
+            last_sound,
         }
     }
 }
@@ -184,6 +188,7 @@ impl eframe::App for App {
         if reopen {
             self.sound.reopen();
         }
+        self.last_sound.keep(&*self.params, &self.shared);
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.
         ctx.request_repaint();
@@ -192,6 +197,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.monitor.close();
+        self.last_sound.finish(&*self.params, &self.shared);
         if let Some(send) = &mut self.send {
             send.finish();
         }

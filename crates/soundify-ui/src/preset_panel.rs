@@ -8,6 +8,7 @@ use soundify_files::{read_preset, write_whole, PresetFile, PresetFolder};
 use soundify_model::{factory_presets, History, ParamAccess, Preset, SharedState, Snapshot};
 
 use crate::editor::section;
+use crate::keyboard::is_typing;
 use crate::sources::Sound;
 use crate::theme;
 
@@ -146,7 +147,7 @@ impl Presets {
             self.fresh = false;
             self.loaded = Some(Snapshot::take(params, shared));
         }
-        if self.keys && !ui.ctx().wants_keyboard_input() {
+        if self.keys && !is_typing(ui.ctx()) {
             let pressed = |modifiers, key| ui.input_mut(|i| i.consume_key(modifiers, key));
             // The one with more keys first, or the other one would take it.
             let forth = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
@@ -207,14 +208,14 @@ impl Presets {
                 self.change_side(params, shared);
             }
             if side.secondary_clicked() {
-                self.sides[1 - self.side] = Some(Snapshot::take(params, shared));
+                self.sides[1 - self.side] = Some(Snapshot::take_with_instruments(params, shared));
             }
         });
         asked
     }
 
     fn change_side(&mut self, params: &dyn ParamAccess, shared: &SharedState) {
-        self.sides[self.side] = Some(Snapshot::take(params, shared));
+        self.sides[self.side] = Some(Snapshot::take_with_instruments(params, shared));
         self.side = 1 - self.side;
         // The first time both are the same.
         if let Some(other) = &self.sides[self.side] {
@@ -336,6 +337,7 @@ impl Presets {
     fn top(&mut self, ui: &mut Ui, sound: &Sound) {
         let mut field = |text: &mut String, hint: &str, width: f32| {
             let field = egui::TextEdit::singleline(text)
+                .vertical_align(egui::Align::Center)
                 .hint_text(hint)
                 .char_limit(60);
             ui.add_sized(vec2(width, 22.0), field);

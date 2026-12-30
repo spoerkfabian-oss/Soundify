@@ -1,1 +1,40 @@
 
+# Arp
+- Classic Up
+a_position 67 %; a_unison 3; a_detune 10 ct; f_type Low 24; f_cutoff 900 Hz; f_resonance 20 %; e_attack 0 ms; e_decay 150 ms; env_2 > f_cutoff 28 %; amp_decay 250 ms; amp_sustain -10 dB; amp_release 100 ms; arp_mode Up; arp_octaves 2; arp_rate 1/16; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 22 %; rev_mix 15 %
+- Berlin
+a_position 100 %; a_octave -1; f_type Ladder 24; f_cutoff 500 Hz; f_resonance 40 %; e_attack 0 ms; e_decay 130 ms; env_2 > f_cutoff 22 %; lfo_1_sync_rate 8 bars; lfo_1_mode Free; lfo_1 > f_cutoff 18 %; amp_decay 220 ms; amp_sustain -inf dB; amp_release 80 ms; arp_mode Up; arp_octaves 2; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/8 D; del_feedback 50 %; del_mix 30 %; rev_mix 18 %
+- Neon Drive
+a_position 67 %; b_position 100 %; b_octave -1; b_level -6 dB; f_type Low 24; f_cutoff 1.2 kHz; e_attack 0 ms; e_decay 180 ms; env_2 > f_cutoff 22 %; amp_decay 220 ms; amp_sustain -12 dB; amp_release 80 ms; arp_mode Up Down; arp_octaves 2; arp_level_2 60 %; arp_level_4 70 %; arp_level_6 60 %; arp_level_8 70 %; arp_steps 8; cho_mix 35 %; rev_type Vintage; rev_mix 20 %
+- Random Rain
+a_table Glass; a_position 25 %; a_octave 1; amp_attack 0 ms; amp_decay 400 ms; amp_sustain -inf dB; amp_release 400 ms; arp_mode Random; arp_octaves 3; arp_rate 1/16; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/4; del_mix 30 %; rev_mix 35 %; rev_decay 4 s
+- Chip Chord
+a_table Pulse Width; a_position 50 %; amp_attack 0 ms; amp_release 20 ms; arp_mode Up; arp_rate 1/32; arp_gate 100 %; fx_utility_width 0 %
+- Chord Pulse
+a_position 67 %; a_unison 7; a_detune 18 ct; f_type Low 24; f_cutoff 1.2 kHz; e_attack 0 ms; e_decay 160 ms; env_2 > f_cutoff 25 %; amp_decay 220 ms; amp_sustain -12 dB; amp_release 80 ms; arp_mode Chord; arp_rate 1/16; arp_steps 8; arp_level_2 0 %; arp_level_3 0 %; arp_level_5 0 %; arp_level_6 0 %; arp_level_8 0 %; rev_mix 22 %
+- Octave Runner
+a_table Resonant Square; a_position 35 %; a_octave -1; amp_decay 180 ms; amp_sustain -inf dB; amp_release 60 ms; arp_mode Played; arp_steps 4; arp_semitones_2 +12; arp_semitones_4 +12; arp_level_1 100 %; arp_level_2 70 %; arp_level_3 85 %; arp_level_4 70 %; dist_type Tube; dist_drive 20 %; del_sync_left 1/8; del_sync_right 1/8 D; del_mix 15 %
+- Swing Bells
+a_table FM Bell; a_position 15 %; a_octave 1; amp_attack 0 ms; amp_decay 500 ms; amp_sustain -inf dB; amp_release 400 ms; arp_mode Down Up; arp_octaves 2; arp_swing 45 %; rev_mix 25 %; del_mix 15 %
+- Goa Runner
+a_position 67 %; f_type Ladder 24; f_cutoff 400 Hz; f_resonance 60 %; e_attack 0 ms; e_decay 100 ms; env_2 > f_cutoff 30 %; lfo_1_sync_rate 4 bars; lfo_1_mode Free; lfo_1 > f_cutoff 15 %; amp_decay 140 ms; amp_sustain -inf dB; amp_release 50 ms; arp_mode Inward; arp_octaves 3; dist_type Diode; dist_drive 20 %; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 28 %
+- Slow Harp
+a_table Triangle Fold; a_position 15 %; a_unison 2; a_detune 6 ct; amp_attack 0 ms; amp_decay 1.4 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 1 s; arp_mode Up Down; arp_octaves 3; arp_rate 1/8; arp_gate 100 %; rev_mix 35 %; rev_decay 4 s
+
+# Sequence
+- Minor Riff
+a_position 67 %; f_type Low 24; f_cutoff 700 Hz; f_resonance 30 %; e_attack 0 ms; e_decay 140 ms; env_2 > f_cutoff 28 %; velocity > f_cutoff 12 %; amp_decay 200 ms; amp_sustain -inf dB; amp_release 80 ms; clip 1 1: 0 1 0 100, 3 1 0 70, 4 1 12 90, 6 1 7 80, 8 1 0 100, 10 1 3 80, 12 1 10 90, 14 1 7 70; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 22 %
+- Acid Pattern
+a_position 67 %; a_octave -1; f_type Ladder 24; f_cutoff 260 Hz; f_resonance 72 %; f_drive 40 %; e_attack 0 ms; e_decay 180 ms; env_2 > f_cutoff 38 %; velocity > f_cutoff 18 %; amp_decay 250 ms; amp_sustain -inf dB; amp_release 40 ms; dist_type Diode; dist_drive 30 %; clip 1 1: 0 1 0 100, 1 1 0 60, 2 1 12 80, 3 1 0 70, 5 1 3 100, 6 1 0 60, 7 1 10 90, 8 1 0 100, 10 1 0 70, 11 1 12 100, 12 1 0 60, 13 1 7 80, 14 1 3 100, 15 1 0 70
+- Rolling Bass
+a_position 67 %; a_octave -1; sub_level -6 dB; f_type Low 24; f_cutoff 350 Hz; f_resonance 15 %; e_attack 0 ms; e_decay 80 ms; env_2 > f_cutoff 25 %; amp_decay 120 ms; amp_sustain -inf dB; amp_release 30 ms; clip 1 1: 1 1 0 80, 2 1 0 90, 3 1 0 100, 5 1 0 80, 6 1 0 90, 7 1 0 100, 9 1 0 80, 10 1 0 90, 11 1 0 100, 13 1 0 80, 14 1 0 90, 15 1 0 100
+- House Chords
+a_position 67 %; a_unison 3; a_detune 11 ct; f_type Low 24; f_cutoff 900 Hz; e_attack 0 ms; e_decay 200 ms; env_2 > f_cutoff 25 %; amp_decay 280 ms; amp_sustain -inf dB; amp_release 120 ms; rev_mix 22 %; clip 1 1: 0 2 0 90, 0 2 3 90, 0 2 7 90, 0 2 10 90, 3 1 0 75, 3 1 3 75, 3 1 7 75, 3 1 10 75, 6 2 0 90, 6 2 3 90, 6 2 7 90, 6 2 10 90, 11 1 0 80, 11 1 3 80, 11 1 7 80, 11 1 10 80
+- Trap Bells
+a_table FM Bell; a_position 25 %; amp_attack 0 ms; amp_decay 900 ms; amp_sustain -inf dB; amp_release 600 ms; rev_mix 30 %; clip 1 2: 0 2 0 100, 3 2 3 80, 6 2 7 90, 10 2 8 85, 12 2 7 80, 16 2 0 100, 19 2 3 80, 22 2 7 90, 26 2 12 90, 28 2 10 80
+- Dreamy Steps
+a_table Harmonic Pairs; a_position 30 %; a_unison 3; a_detune 8 ct; amp_attack 2 ms; amp_decay 500 ms; amp_sustain -inf dB; amp_release 500 ms; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 30 %; rev_mix 35 %; clip 1 2: 0 2 0 90, 2 2 7 70, 4 2 12 80, 6 2 14 90, 8 2 19 80, 10 2 14 70, 12 2 12 80, 14 2 7 70, 16 2 0 90, 18 2 7 70, 20 2 12 80, 22 2 16 90, 24 2 19 80, 26 2 16 70, 28 2 12 80, 30 2 7 70
+- Broken Machine
+a_table Bit Steps; a_position 40 %; a_octave -1; lfo_1_sync_rate 1/16; lfo_1_kind Random; lfo_1 > a_position 40 %; amp_decay 120 ms; amp_sustain -inf dB; amp_release 40 ms; dist_type Bit Crush; dist_drive 25 %; clip 1 1: 0 1 0 100, 2 1 0 60, 3 1 12 90, 6 1 1 80, 7 1 0 100, 9 1 0 70, 10 1 13 90, 12 1 0 100, 15 1 6 80; rev_mix 12 %
+- Stepped Filter
+a_position 67 %; a_unison 5; a_detune 14 ct; f_type Low 24; f_cutoff 300 Hz; f_resonance 35 %; lfo_1_sync_rate 1 bar; lfo_1_steps 20 80 40 100 0 60 30 90; lfo_1_smooth 4 %; lfo_1 > f_cutoff 45 % one way; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 20 %; rev_mix 18 %

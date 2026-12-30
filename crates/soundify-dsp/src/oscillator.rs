@@ -210,7 +210,10 @@ impl OscillatorControl {
             let amount = self.amounts[i].follow(warps[i].1, coefficient);
             ramp(&mut self.last_amounts[i], amount)
         });
-        let cents = self.fine.follow(s.fine_cents, coefficient) + 100.0 * s.semitone_shift();
+        let fine = self
+            .fine
+            .follow(s.fine_cents + 100.0 * s.pitch, coefficient);
+        let cents = fine + 100.0 * s.semitone_shift();
         let detune = self.detune.follow(s.detune_cents, coefficient);
         let blend = self.blend.follow(s.blend, coefficient);
         let width = self.width.follow(s.width, coefficient);

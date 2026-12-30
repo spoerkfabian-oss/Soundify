@@ -86,6 +86,15 @@ The window for choosing files runs on its own thread. The plugin therefore stays
 
 WAV files are cut into frames by the length noted in the file (`clm ` chunk), otherwise into 2048 samples if the length is a multiple of it, otherwise files up to 8192 samples are one cycle. Of more than 64 frames, evenly spread ones are kept.
 
+## Presets, undo and the last sound
+`soundify-model/src/preset.rs`: a `Preset` is JSON with `format`, `params` (knob position by key) and `fields` (everything else, by the names of a DAW project; the plugin uses the same `save_fields` and `load_fields`). What is missing gets its start value, so older files keep loading; `tests/golden/preset_1.soundify` guards that.
+
+A `Snapshot` is the sound at one moment. It is quick to take because large parts are shared; every store counts its changes (`SharedState::revision`), so an unchanged sound is noticed without comparing. `History` holds the steps back; the panel calls `watch` in every picture in which nothing is being dragged. A DAW may set knobs later than asked, so for some pictures after a jump, movements do not count.
+
+Files: `soundify-files/src/preset_folder.rs` (own presets, favourites, last sound; written beside and then renamed, so that no half file can remain). `soundify-app/src/last_sound.rs` saves in the background once the sound stays the same for two seconds, and when the app closes.
+
+Factory presets: `soundify-model/presets/*.txt`, explained in the `README.md` there. `soundify-files/tests/factory_presets.rs` plays all of them and measures loudness and peaks.
+
 ## Command line and AI assistants
 
 `soundify-cli` and its MCP server (`soundify-cli mcp`, JSON-RPC on standard input and output) share one list of commands: `soundify-cli/src/commands.rs`. Parameters come from the list in `soundify-model`, so new ones appear by themselves.

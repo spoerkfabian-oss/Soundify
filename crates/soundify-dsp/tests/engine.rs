@@ -20,6 +20,7 @@ fn oscillator() -> OscillatorSettings {
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
+        pitch: 0.0,
         unison: 1,
         detune_cents: 20.0,
         blend: 1.0,
@@ -495,6 +496,25 @@ fn a_tone_that_leaves_the_audible_range_fades_out() {
         p.oscillators[0].semitones = 1;
     });
     assert!(db < -50.0, "{db:.1} dB");
+}
+
+#[test]
+fn the_gliding_pitch_ends_where_the_steps_are() {
+    let play = |change: &dyn Fn(&mut Patch)| {
+        let mut p = patch();
+        change(&mut p);
+        let mut engine = Engine::new(factory_library(), RATE, p);
+        engine.note_on(60, 1.0);
+        let (mut l, mut r) = (vec![0.0; 4_800], vec![0.0; 4_800]);
+        engine.process(&mut l, &mut r);
+        l
+    };
+    let steps = play(&|p| (p.oscillators[0].octave, p.oscillators[0].semitones) = (1, 3));
+    let glided = play(&|p| p.oscillators[0].pitch = 15.0);
+    assert!(steps
+        .iter()
+        .zip(&glided)
+        .all(|(a, b)| (a - b).abs() < 1.0e-3));
 }
 
 #[test]

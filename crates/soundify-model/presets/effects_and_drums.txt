@@ -1,1 +1,48 @@
 
+# FX
+- Riser
+a_position 67 %; a_unison 9; a_detune 35 ct; noise_kind White; noise_level -14 dB; e_attack 8 s; e_sustain 100 %; env_2 > a_pitch 25 %; f_type Low 24; f_cutoff 300 Hz; f_resonance 25 %; env_2 > f_cutoff 60 %; amp_attack 1.5 s; amp_sustain 0 dB; amp_release 400 ms; rev_mix 35 %
+- Downlifter
+a_enabled Off; noise_kind White; noise_level -3 dB; f_type Low 24; f_cutoff 200 Hz; f_resonance 30 %; e_attack 0 ms; e_decay 5 s; env_2 > f_cutoff 65 %; amp_attack 5 ms; amp_decay 6 s; amp_sustain -inf dB; amp_release 1 s; rev_mix 35 %; rev_decay 5 s
+- Noise Sweep
+a_enabled Off; noise_kind White; noise_level -3 dB; f_type Band 24; f_cutoff 300 Hz; f_resonance 55 %; lfo_1_sync_rate 4 bars; lfo_1_shape Triangle; lfo_1 > f_cutoff 60 % one way; amp_attack 300 ms; amp_sustain 0 dB; amp_release 1 s; pha_mix 40 %; rev_mix 25 %
+- Impact
+a_position 0 %; a_octave -2; noise_kind Pink; noise_level -6 dB; e_attack 0 ms; e_decay 200 ms; env_2 > a_pitch 25 %; f_type Low 24; f_cutoff 200 Hz; env_2 > f_cutoff 40 %; amp_attack 0 ms; amp_decay 2 s; amp_sustain -inf dB; amp_release 2 s; dist_type Tube; dist_drive 45 %; rev_size 90 %; rev_decay 6 s; rev_mix 40 %
+- Laser
+a_position 67 %; a_octave -1; e_attack 0 ms; e_decay 220 ms; env_2 > a_pitch 45 %; amp_attack 0 ms; amp_decay 280 ms; amp_sustain -inf dB; amp_release 100 ms; del_sync_left 1/16; del_sync_right 1/8; del_feedback 50 %; del_mix 25 %; rev_mix 15 %
+- Siren
+a_position 33 %; a_octave 1; lfo_1_sync Off; lfo_1_rate 0.4 Hz; lfo_1_shape Triangle; lfo_1 > a_pitch 11.25 %; dist_type Tube; dist_drive 25 %; del_mix 25 %; rev_mix 20 %
+- Alien Radio
+a_table Random Partials; a_position 50 %; a_warp Ring; a_warp_amount 50 %; lfo_1_sync Off; lfo_1_rate 7 Hz; lfo_1_kind Random; lfo_1 > a_position 60 %; lfo_1 > a_semitones 30 %; fx_shifter_mode Ring; fx_shifter_shift 330 Hz; fx_shifter_mix 50 %; a_level 0 dB; f_type Low 12; f_cutoff 3 kHz; del_mix 25 %; rev_mix 20 %
+- Engine Room
+a_table Broken Saw; a_position 60 %; a_octave -3; a_unison 3; a_detune 30 ct; noise_kind Pink; noise_level -14 dB; f_type Comb; f_cutoff 150 Hz; f_resonance 55 %; lfo_1_sync Off; lfo_1_rate 0.3 Hz; lfo_1_kind Chaos; lfo_1 > f_cutoff 20 %; lfo_1 > a_position 30 %; amp_attack 500 ms; amp_release 1.5 s; room Metal Tank; fx_convolver_mix 40 %
+- Tension Drone
+a_table Harmonic Pairs; a_position 70 %; a_octave -1; b_table Harmonic Pairs; b_position 60 %; b_octave -1; b_semitones 1; b_level -5 dB; lfo_1_sync Off; lfo_1_rate 0.1 Hz; lfo_1_kind Smooth Random; lfo_1 > a_position 40 %; lfo_1 > b_position -40 %; f_type Low 12; f_cutoff 1.5 kHz; amp_attack 2 s; amp_release 3 s; rev_decay 8 s; rev_mix 45 %
+- Wind
+a_enabled Off; noise_kind Pink; noise_level 0 dB; f_type Band 12; f_cutoff 500 Hz; f_resonance 60 %; lfo_1_sync Off; lfo_1_rate 0.3 Hz; lfo_1_kind Smooth Random; lfo_1 > f_cutoff 22 %; lfo_1 > noise_level 25 %; amp_attack 1.5 s; amp_sustain 0 dB; amp_release 2 s; rev_mix 30 %
+- Glitch Rain
+a_table Time Steps; a_position 50 %; a_octave 1; lfo_1_sync_rate 1/32; lfo_1_kind Random; lfo_1 > a_position 50 %; lfo_1 > a_semitones 50 %; lfo_2_sync_rate 1/16; lfo_2_kind Random; lfo_2 > a_level -60 % one way; lfo_2 > a_pan 60 %; dist_type Downsample; dist_drive 25 %; del_mode Ping-Pong; del_sync_left 1/16; del_sync_right 1/8 D; del_mix 30 %; rev_mix 25 %
+- Reverse Swell
+a_table Smeared Saw; a_position 50 %; a_unison 5; a_detune 14 ct; amp_attack 1.8 s; amp_curve 60 %; amp_sustain 0 dB; amp_release 60 ms; room Reverse; fx_convolver_mix 45 %; f_type Low 24; f_cutoff 600 Hz; e_attack 1.8 s; e_sustain 100 %; env_2 > f_cutoff 40 %
+
+# Drums
+- Techno Kick
+a_position 0 %; a_octave -2; e_attack 0 ms; e_decay 60 ms; e_curve 50 %; env_2 > a_pitch 40 %; amp_attack 0 ms; amp_decay 380 ms; amp_sustain -inf dB; amp_release 120 ms; dist_type Tube; dist_drive 40 %; fx_utility_width 0 %
+- Hard Kick
+a_position 0 %; a_octave -2; e_attack 0 ms; e_decay 90 ms; e_curve 50 %; env_2 > a_pitch 45 %; amp_attack 0 ms; amp_decay 500 ms; amp_sustain -inf dB; amp_release 120 ms; dist_type Hard Clip; dist_drive 65 %; fx_utility_width 0 %; eq_high_gain -4 dB
+- Snare
+a_position 33 %; a_octave -1; a_semitones 7; a_level -8 dB; e_attack 0 ms; e_decay 50 ms; env_2 > a_pitch 15 %; noise_kind White; noise_level -3 dB; f_type High 12; f_cutoff 200 Hz; amp_attack 0 ms; amp_decay 180 ms; amp_sustain -inf dB; amp_release 100 ms; dist_type Soft Clip; dist_drive 25 %; rev_type Plate; rev_decay 600 ms; rev_mix 15 %
+- Clap
+a_enabled Off; noise_kind White; noise_level 0 dB; f_type Band 12; f_cutoff 1.2 kHz; f_resonance 25 %; lfo_1_sync Off; lfo_1_rate 30 Hz; lfo_1_mode Envelope; lfo_1_steps 100 20 100 20 100 80; lfo_1 > noise_level -40 % one way; amp_attack 0 ms; amp_decay 200 ms; amp_sustain -inf dB; amp_release 120 ms; dist_type Soft Clip; dist_drive 30 %; rev_type Plate; rev_decay 700 ms; rev_mix 20 %
+- Closed Hat
+a_enabled Off; noise_kind White; noise_level 0 dB; f_type High 24; f_cutoff 7 kHz; f_resonance 20 %; amp_attack 0 ms; amp_decay 60 ms; amp_sustain -inf dB; amp_release 40 ms
+- Open Hat
+a_table FM Metal; a_position 80 %; a_octave 3; a_level -14 dB; noise_kind White; noise_level -3 dB; f_type High 24; f_cutoff 6 kHz; f_resonance 20 %; amp_attack 0 ms; amp_decay 450 ms; amp_sustain -inf dB; amp_release 150 ms
+- Tom
+a_position 0 %; a_octave -1; e_attack 0 ms; e_decay 120 ms; env_2 > a_pitch 15 %; noise_kind Pink; noise_level -24 dB; amp_attack 0 ms; amp_decay 450 ms; amp_sustain -inf dB; amp_release 250 ms; dist_type Tape; dist_drive 25 %; rev_type Plate; rev_decay 900 ms; rev_mix 15 %
+- Cowbell
+a_position 100 %; b_position 100 %; b_semitones 7; b_fine 40 ct; b_level -3 dB; f_type Band 12; f_cutoff 1.6 kHz; f_resonance 30 %; amp_attack 0 ms; amp_decay 280 ms; amp_curve 30 %; amp_sustain -inf dB; amp_release 100 ms
+- Zap Perc
+a_table FM Fifths; a_position 40 %; e_attack 0 ms; e_decay 45 ms; env_2 > a_pitch 35 %; env_2 > a_position 40 %; amp_attack 0 ms; amp_decay 130 ms; amp_sustain -inf dB; amp_release 80 ms; del_sync_left 1/16; del_sync_right 1/8 D; del_mix 18 %; rev_mix 12 %
+- Jungle Hand Drum
+a_instrument Darbuka; f_type Peak; f_cutoff 300 Hz; f_resonance 35 %; dist_type Tape; dist_drive 30 %; del_sync_left 1/16; del_sync_right 1/8 D; del_mix 15 %; rev_type Vintage; rev_mix 15 %

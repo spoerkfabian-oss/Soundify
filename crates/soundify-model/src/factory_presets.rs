@@ -24,8 +24,25 @@ const TEXTS: [&str; 7] = [
     include_str!("../presets/effects_and_drums.txt"),
 ];
 
-/// Every sound starts from the start sound with these changes.
-const BASE: &str = "a_unison 1; a_position 0 %; amp_sustain 0 dB";
+/// Measured volumes in decibels: `name|volume`.
+const LOUDNESS: &str = include_str!("../presets/loudness.txt");
+
+/// Every sound begins as the start sound with these changes; only the first one is the start
+/// sound itself.
+const BASE: &str = "a_unison 1; a_position 0 %";
+
+/// A source, what it moves how far, and the switch without which it is left out.
+const EXTRAS: [(&str, &str, &str); 5] = [
+    ("macro_1", "filter_cutoff 35 %", "filter_enabled"),
+    ("mod_wheel", "filter_cutoff 25 %", "filter_enabled"),
+    ("macro_2", "fx_reverb_mix 50 %", "fx_reverb_enabled"),
+    ("macro_3", "fx_delay_mix 40 %", "fx_delay_enabled"),
+    (
+        "macro_4",
+        "fx_distortion_drive 50 %",
+        "fx_distortion_enabled",
+    ),
+];
 
 /// A sound that comes with Soundify.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +64,12 @@ fn read(text: &'static str) -> Vec<FactoryPreset> {
     let mut out = Vec::new();
     // The part before the first one is empty.
     for part in text.split("\n# ").skip(1) {
-        let (category, sounds) = part.split_once('\n').unwrap_or((part, ""));
-        for sound in sounds.split("\n- ").skip(1) {
+        let mut sounds = part.split("\n- ");
+        let category = sounds.next().unwrap_or_default().trim();
+        for sound in sounds {
             let (name, settings) = sound.split_once('\n').unwrap_or((sound, ""));
             out.push(FactoryPreset {
-                category: category.trim(),
+                category,
                 name: name.trim(),
                 settings,
             });
@@ -69,10 +87,30 @@ impl FactoryPreset {
     /// The sound, and the settings that make no sense.
     fn build(&self) -> (Preset, Vec<String>) {
         let writer = Writer::default();
-        let all = BASE.split(';').chain(self.settings.split([';', '\n']));
+        let start = self.settings.trim().is_empty();
+        let base = if start { "" } else { BASE };
+        let all = base.split(';').chain(self.settings.split([';', '\n']));
         let all = all.map(str::trim).filter(|s| !s.is_empty());
         let wrong = all.filter(|s| writer.apply(s).is_none());
-        let wrong = wrong.map(str::to_owned).collect();
+        let mut wrong: Vec<String> = wrong.map(str::to_owned).collect();
+        for (source, target, switch) in EXTRAS {
+            if param(switch).is_some_and(|id| writer.params.get(id) >= 0.5) {
+                wrong.extend(
+                    writer
+                        .assign(source, target)
+                        .is_none()
+                        .then(|| target.into()),
+                );
+            }
+        }
+        let mut volumes = LOUDNESS.lines().filter_map(|l| l.split_once('|'));
+        if let Some((_, volume)) = volumes.find(|(name, _)| *name == self.name) {
+            // The volume knob stays where the user expects it if something has to be louder.
+            let softer = volume.starts_with('-');
+            let knob = if softer { "master" } else { "fx_utility_gain" };
+            writer.switch_on(knob);
+            wrong.extend(writer.set(knob, volume).is_none().then(|| volume.into()));
+        }
         writer.shared.set_preset_name(self.name);
         (
             Snapshot::take(&writer.params, &writer.shared).to_preset(),
@@ -88,13 +126,22 @@ struct Writer {
 }
 
 /// Short names of the sections.
-const SHORT: [(&str, &str); 6] = [
+const SHORT: [(&str, &str); 15] = [
     ("a_", "osc_a_"),
     ("b_", "osc_b_"),
     ("c_", "osc_c_"),
     ("f_", "filter_"),
     ("g_", "filter_2_"),
     ("e_", "env_2_"),
+    ("hyp_", "fx_hyper_"),
+    ("dist_", "fx_distortion_"),
+    ("fla_", "fx_flanger_"),
+    ("pha_", "fx_phaser_"),
+    ("cho_", "fx_chorus_"),
+    ("del_", "fx_delay_"),
+    ("comp_", "fx_compressor_"),
+    ("rev_", "fx_reverb_"),
+    ("eq_", "fx_eq_"),
 ];
 
 fn long(name: &str) -> String {
@@ -122,10 +169,9 @@ impl Writer {
         }
         if name == "room" {
             let which = ROOM_NAMES.iter().position(|n| *n == value)?;
-            self.shared
-                .room()
-                .set(Some(Arc::new(OwnRoom::BuiltIn(which))));
-            return Some(());
+            let room = OwnRoom::BuiltIn(which);
+            self.shared.room().set(Some(Arc::new(room)));
+            return self.set("fx_convolver_enabled", "On");
         }
         for (which, oscillator) in Oscillator::ALL.into_iter().enumerate() {
             let part = name.strip_prefix(&format!("osc_{}_", ["a", "b", "c"][which]));
@@ -266,12 +312,22 @@ mod tests {
 
     #[test]
     fn every_setting_of_every_sound_makes_sense() {
-        let mut names = BTreeSet::new();
+        let (mut names, mut all_wrong) = (BTreeSet::new(), Vec::new());
         for sound in factory_presets() {
             let (_, wrong) = sound.build();
-            assert!(wrong.is_empty(), "{}: {wrong:?}", sound.name);
+            all_wrong.extend(wrong.into_iter().map(|w| (sound.name, w)));
             assert!(names.insert(sound.name), "{} twice", sound.name);
         }
+        assert_eq!(all_wrong, []);
+    }
+
+    #[test]
+    fn the_first_one_is_the_start_sound() {
+        let start = Snapshot::take(&ParamStore::default(), &SharedState::default()).to_preset();
+        let mut first = factory_presets()[0].preset();
+        assert_eq!(first.name(), "Init");
+        first.fields.remove("preset_name");
+        assert_eq!(first, start);
     }
 
     #[test]

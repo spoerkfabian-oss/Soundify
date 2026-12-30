@@ -179,13 +179,22 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// The current sound.
+    /// The current sound. Instruments are read again if they are needed later.
     pub fn take(params: &dyn ParamAccess, shared: &SharedState) -> Self {
+        Self::remember(params, shared, false)
+    }
+
+    /// The same, but it keeps instruments in memory. They can be large.
+    pub fn take_with_instruments(params: &dyn ParamAccess, shared: &SharedState) -> Self {
+        Self::remember(params, shared, true)
+    }
+
+    fn remember(params: &dyn ParamAccess, shared: &SharedState, large: bool) -> Self {
         // Before the rest: a change in between is then noticed later.
         let revision = shared.revision();
         Self {
             positions: ParamId::all().map(|id| params.get(id)).collect(),
-            shared: Arc::new(shared.copy_sound()),
+            shared: Arc::new(shared.remember(large)),
             revision,
         }
     }

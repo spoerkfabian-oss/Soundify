@@ -59,11 +59,12 @@ Chosen by the owner on 2026-12-27, in this order. Every finished part is release
 
 ## Phase 6 — Presets
 Built by this session now (owner, 2026-12-27), after phase 5b.
-- [ ] JSON presets (parameters by key, tables, modulation, curves) with a version number
-- [ ] Browser with categories, search, favourites; A/B compare, undo
-- [ ] The app remembers its last sound
-- [ ] About 150 factory presets for all kinds of music
-- [ ] **Accepted when**: a preset sounds the same in app and plugin and old versions still load
+- [x] JSON presets (parameters by key, tables, modulation, curves) with a version number
+- [x] Browser with categories, search, favourites; A/B compare, undo
+- [x] The app remembers its last sound
+- [x] About 150 factory presets for all kinds of music (158)
+- [x] **Accepted when**: a preset sounds the same in app and plugin and old versions still load
+- [ ] Glide and mono/legato for basses and leads (missing compared with Serum 2)
 
 ## Phase 7 — Polish
 - [ ] Settings window with pages instead of the small ⚙ menu (wish of the owner, passed on by the Musiton session; details to be agreed):

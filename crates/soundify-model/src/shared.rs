@@ -199,9 +199,24 @@ impl SharedState {
 
     /// Takes over the sound of another state, apart from tempo and mod wheel.
     pub fn take_sound(&self, other: &Self) {
+        self.instruments.copy_from(&other.instruments);
+        self.take_small(other);
+    }
+
+    /// Like [`SharedState::copy_sound`], to go back to it later. Loads nothing, and without
+    /// `large` it does not keep instruments in memory.
+    pub(crate) fn remember(&self, large: bool) -> Self {
+        let copy = Self::default();
+        copy.set_tempo(self.tempo());
+        copy.instruments.remember(&self.instruments, large);
+        copy.take_small(self);
+        copy
+    }
+
+    /// Everything but the instruments.
+    fn take_small(&self, other: &Self) {
         self.own_tables.copy_from(&other.own_tables);
         self.own_samples.copy_from(&other.own_samples);
-        self.instruments.copy_from(&other.instruments);
         self.room.copy_from(&other.room);
         // What was saved can be loaded; anything else is kept as it is.
         let _ = self.matrix.load(other.matrix.save().as_deref());

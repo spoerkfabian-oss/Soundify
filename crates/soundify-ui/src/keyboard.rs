@@ -89,9 +89,8 @@ impl Keyboard {
     fn read_computer_keys(&mut self, ui: &Ui) {
         // Letters used with Ctrl are not notes, nor those that a text field takes. Without focus
         // the release of a key is never reported.
-        let typing = ui.ctx().wants_keyboard_input();
-        let playable =
-            !typing && ui.input(|i| i.focused && !i.modifiers.command && !i.modifiers.alt);
+        let playable = !is_typing(ui.ctx())
+            && ui.input(|i| i.focused && !i.modifiers.command && !i.modifiers.alt);
         if !playable {
             self.down = [None; COMPUTER_KEYS.len()];
             return;
@@ -175,6 +174,12 @@ fn note_at(rect: Rect, at: Pos2) -> Option<u8> {
         .map(|(note, _)| note)
 }
 
+/// Whether a text field takes the keys.
+pub(crate) fn is_typing(ctx: &egui::Context) -> bool {
+    let focus = ctx.memory(|m| m.focused());
+    focus.is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,6 +243,15 @@ mod tests {
         assert_eq!(frame(&mut k, &ctx, vec![key(Key::A, false)]), (0, 0));
         let c4 = 1 << 60;
         assert_eq!(frame(&mut k, &ctx, vec![key(Key::A, true)]), (c4, c4));
+    }
+
+    #[test]
+    fn a_text_field_takes_the_letters() {
+        let (mut k, ctx) = (Keyboard::new(true), egui::Context::default());
+        let field = egui::Id::new("some field");
+        ctx.memory_mut(|m| m.request_focus(field));
+        egui::text_edit::TextEditState::default().store(&ctx, field);
+        assert_eq!(frame(&mut k, &ctx, vec![key(Key::A, true)]), (0, 0));
     }
 
     #[test]

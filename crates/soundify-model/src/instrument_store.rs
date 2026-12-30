@@ -252,7 +252,7 @@ impl InstrumentStore {
     }
 
     /// Takes over the instruments of another store. Ready ones are shared; those that are
-    /// still being loaded are loaded here too.
+    /// still being loaded are loaded here too. One that is here already stays.
     pub fn copy_from(&self, other: &Self) {
         let (slots, loader) = {
             let other = lock(&other.0 .0);
@@ -269,6 +269,10 @@ impl InstrumentStore {
                     _ => None,
                 };
                 let slot = &mut state.slots[which];
+                let usable = !matches!(slot.status, InstrumentStatus::Failed(_));
+                if choice.is_some() && slot.choice == choice && usable {
+                    continue;
+                }
                 slot.turn += 1;
                 (slot.choice, slot.status, slot.unreadable) = (choice, status, unreadable);
                 state.hand_over(which, playable);
@@ -276,6 +280,21 @@ impl InstrumentStore {
         }
         for which in 0..OSCILLATOR_COUNT {
             self.start(which);
+        }
+    }
+
+    /// Takes over what another store chose without loading anything. With `large`, those that
+    /// are ready are kept in memory.
+    pub(crate) fn remember(&self, other: &Self, large: bool) {
+        let other = lock(&other.0 .0);
+        let mut state = lock(&self.0 .0);
+        for (to, from) in state.slots.iter_mut().zip(&other.slots) {
+            to.choice.clone_from(&from.choice);
+            to.unreadable.clone_from(&from.unreadable);
+            to.status = match &from.status {
+                InstrumentStatus::Ready(_) if !large => InstrumentStatus::Loading,
+                status => status.clone(),
+            };
         }
     }
 
@@ -409,6 +428,32 @@ mod tests {
         store.set(0, None);
         store.set(1, None);
         assert_eq!(left.strong_count(), 0);
+    }
+
+    #[test]
+    fn remembering_keeps_nothing_large_and_brings_it_back() {
+        let store = InstrumentStore::default();
+        store.set_loader(loader);
+        store.set(0, choice("a"));
+        store.wait();
+        let ready = |s: &InstrumentStore| match s.status(0) {
+            InstrumentStatus::Ready(loaded) => Some(loaded.playable),
+            _ => None,
+        };
+        let playable = ready(&store).unwrap();
+        let (small, large) = (InstrumentStore::default(), InstrumentStore::default());
+        small.remember(&store, false);
+        large.remember(&store, true);
+        assert!(ready(&small).is_none());
+        assert!(Arc::ptr_eq(&ready(&large).unwrap(), &playable));
+        // The same one is not loaded again, another one is.
+        store.copy_from(&small);
+        assert!(Arc::ptr_eq(&ready(&store).unwrap(), &playable));
+        store.set(0, choice("b"));
+        store.copy_from(&small);
+        store.wait();
+        assert_eq!(store.choice(0), choice("a"));
+        assert!(ready(&store).is_some());
     }
 
     #[test]

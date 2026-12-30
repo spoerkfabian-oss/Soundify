@@ -55,14 +55,15 @@ const METER: Vec2 = vec2(84.0, 10.0);
 const HINT_HEIGHT: f32 = 26.0;
 const KEYBOARD_HEIGHT: f32 = 72.0;
 /// Settings as numbers: the pitch, and below it unison.
-const NUMBERS: [[OscParam; 4]; 2] = [
-    [
+const NUMBERS: [&[OscParam]; 2] = [
+    &[
         OscParam::Octave,
         OscParam::Semitones,
         OscParam::Fine,
+        OscParam::Pitch,
         OscParam::Pan,
     ],
-    [
+    &[
         OscParam::Unison,
         OscParam::Detune,
         OscParam::Blend,
@@ -589,7 +590,8 @@ fn oscillator(
             sample.picture(ui, size, params, shared, kind == 2, accent);
         }
         for row in NUMBERS {
-            numbers(ui, sound, &row.map(id), accent);
+            let row: Vec<ParamId> = row.iter().map(|p| id(*p)).collect();
+            numbers(ui, sound, &row, accent);
         }
         ui.horizontal(|ui| {
             ui.set_height(MENU_HEIGHT);

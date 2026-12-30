@@ -1,0 +1,157 @@
+Solid Sub|-0.0 dB
+Warm Round|8.7 dB
+Deep House|14.4 dB
+Acid Line|-1.8 dB
+Acid Square|10.2 dB
+Reese|-7.1 dB
+Neuro Reese|0.8 dB
+Wobble Half|-6.7 dB
+Wobble Triplet|-8.2 dB
+Growl Talk|8.5 dB
+Yoi Machine|3.3 dB
+Metal Teeth|-3.6 dB
+Hoover|4.7 dB
+Long 808|-1.5 dB
+Dirty 808|1.8 dB
+Picked Bass|14.1 dB
+Slap FM|9.4 dB
+Rubber|12.1 dB
+Donk|1.3 dB
+Synthwave Bass|15.4 dB
+Techno Rumble|4.4 dB
+Drive Pulse|-0.0 dB
+Organ Bass|5.1 dB
+Future Bounce|-2.2 dB
+Fold Bass|4.9 dB
+Vowel Bass|12.7 dB
+Super Saw|9.0 dB
+Festival Stack|-0.8 dB
+Solo Saw|9.0 dB
+Square Solo|5.7 dB
+Hard Sync|3.9 dB
+Sync Sweep|12.9 dB
+Glass Whistle|9.6 dB
+Chip Hero|17.6 dB
+Chip Trill|17.8 dB
+Screamer|-0.3 dB
+Trance Gate|12.7 dB
+Talking Lead|15.4 dB
+Funk Worm|4.4 dB
+Detuned Fifth|-0.8 dB
+Bright Pluck Lead|18.2 dB
+Digital Razor|8.4 dB
+Phaser Lead|14.0 dB
+Ring Lead|15.2 dB
+Psy Lead|4.9 dB
+Soft Flute Lead|9.7 dB
+Future Chords|7.1 dB
+Warm Analog|7.9 dB
+Slow Dawn|2.8 dB
+Glass Garden|0.1 dB
+Choir Hall|5.6 dB
+Shimmer Sky|8.4 dB
+Dark Matter|3.4 dB
+Vintage Strings Pad|9.7 dB
+Floating|4.8 dB
+Air Machine|14.8 dB
+Fifths Drone|1.7 dB
+Morphing Cloud|6.7 dB
+Phase Ocean|4.6 dB
+Sidechain Pad|9.4 dB
+Tape Memories|-3.7 dB
+Metal Dream|0.6 dB
+Robot Choir|5.5 dB
+Hollow Wood|1.7 dB
+Polar Light|5.8 dB
+Wide Fields|4.5 dB
+Breathing|3.8 dB
+Comb Mist|5.3 dB
+Trance Pluck|12.3 dB
+Tropical|7.4 dB
+Muted String|12.5 dB
+Comb String|6.0 dB
+Digital Drop|10.6 dB
+Kalimba Dream|5.4 dB
+Harp Light|5.0 dB
+Bubble|11.3 dB
+Snappy Square|9.6 dB
+Formant Pluck|16.2 dB
+House Stab|6.2 dB
+Dub Chord|15.0 dB
+Electric Piano|6.2 dB
+Suitcase Tremolo|-2.8 dB
+FM Tines|4.6 dB
+House Organ|8.1 dB
+Church Organ|-1.7 dB
+Rotary Organ|-5.1 dB
+Clav Funk|14.2 dB
+Synth Piano|3.8 dB
+Toy Piano|3.6 dB
+Lo-Fi Keys|3.9 dB
+Harpsichord|6.1 dB
+Crystal Bell|4.1 dB
+Tubular|1.0 dB
+Music Box|3.8 dB
+Frozen Chime|9.2 dB
+Gamelan|7.6 dB
+Bell Pad|2.0 dB
+String Ensemble|0.6 dB
+Solo Violin|0.1 dB
+Low Strings|1.9 dB
+Pizzicato|10.7 dB
+Tremolo Strings|1.4 dB
+Synth Strings 80|4.5 dB
+Brass Section|4.3 dB
+Synth Brass 84|2.5 dB
+Soft Horn|1.6 dB
+Cinema Low Brass|-7.0 dB
+Brass Stab|3.8 dB
+Ahh|4.7 dB
+Vocal Chop|15.8 dB
+Android|2.7 dB
+Monks|10.0 dB
+Xylophone|13.7 dB
+Balafon|12.7 dB
+Darbuka|14.3 dB
+Xylophone Echoes|18.5 dB
+Balafon Sub|10.7 dB
+Classic Up|12.3 dB
+Berlin|13.5 dB
+Neon Drive|13.3 dB
+Random Rain|11.8 dB
+Chip Chord|13.9 dB
+Chord Pulse|8.2 dB
+Octave Runner|6.8 dB
+Swing Bells|10.1 dB
+Goa Runner|8.1 dB
+Slow Harp|8.2 dB
+Minor Riff|14.6 dB
+Acid Pattern|3.3 dB
+Rolling Bass|11.5 dB
+House Chords|10.8 dB
+Trap Bells|13.4 dB
+Dreamy Steps|18.4 dB
+Broken Machine|15.9 dB
+Stepped Filter|10.1 dB
+Riser|6.1 dB
+Downlifter|8.8 dB
+Noise Sweep|10.7 dB
+Impact|-2.5 dB
+Laser|18.9 dB
+Siren|1.2 dB
+Alien Radio|20.0 dB
+Engine Room|14.3 dB
+Tension Drone|12.3 dB
+Wind|16.9 dB
+Glitch Rain|12.8 dB
+Reverse Swell|4.1 dB
+Techno Kick|-0.9 dB
+Hard Kick|-7.9 dB
+Snare|3.2 dB
+Clap|17.3 dB
+Closed Hat|7.3 dB
+Open Hat|9.6 dB
+Tom|8.7 dB
+Cowbell|16.3 dB
+Zap Perc|17.0 dB
+Jungle Hand Drum|6.5 dB

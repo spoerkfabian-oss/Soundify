@@ -42,6 +42,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
+        pitch: 0.5,
         unison: 16,
         detune_cents: 20.0,
         blend: 0.8,

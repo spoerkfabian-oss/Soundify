@@ -37,6 +37,8 @@ pub struct OscillatorSettings {
     pub semitones: i32,
     /// Fine tuning in cents.
     pub fine_cents: f32,
+    /// Transposition in semitones that glides, for modulation.
+    pub pitch: f32,
     /// Number of unison voices, 1 to [`MAX_UNISON`](crate::MAX_UNISON).
     pub unison: usize,
     /// How far the outermost unison voices are detuned, in cents.
@@ -73,6 +75,7 @@ impl OscillatorSettings {
             octave: 0,
             semitones: 0,
             fine_cents: 0.0,
+            pitch: 0.0,
             unison: 1,
             detune_cents: 0.0,
             blend: 0.0,
