@@ -7,7 +7,6 @@ use std::sync::Arc;
 use nih_plug::prelude::*;
 use nih_plug::wrapper::state::ParamValue;
 use nih_plug_egui::EguiState;
-use soundify_dsp::OSCILLATOR_COUNT;
 use soundify_model::{Curve, ParamAccess, ParamId, ParamSpec, SharedState};
 use soundify_ui::EDITOR_SIZE;
 
@@ -78,29 +77,6 @@ pub struct SynthParams {
     dragged: AtomicUsize,
 }
 
-/// Names of the own wavetables of the oscillators in DAW projects. Never change them.
-const OWN_TABLES: [&str; OSCILLATOR_COUNT] = [
-    "osc_a_own_table_data",
-    "osc_b_own_table_data",
-    "osc_c_own_table_data",
-];
-
-/// The same for the recordings.
-const SAMPLES: [&str; OSCILLATOR_COUNT] = [
-    "osc_a_sample_data",
-    "osc_b_sample_data",
-    "osc_c_sample_data",
-];
-
-/// The same for the instruments: only where they are.
-const INSTRUMENTS: [&str; OSCILLATOR_COUNT] =
-    ["osc_a_instrument", "osc_b_instrument", "osc_c_instrument"];
-
-/// Name of the modulation matrix in DAW projects. Never change it.
-const MATRIX: &str = "modulation_data";
-const ROOM: &str = "room_data";
-const CLIPS: &str = "clip_data";
-
 const NONE: usize = usize::MAX;
 
 impl SynthParams {
@@ -141,59 +117,12 @@ unsafe impl Params for SynthParams {
     }
 
     fn serialize_fields(&self) -> BTreeMap<String, String> {
-        let own = self.shared.own_tables();
-        let samples = self.shared.own_samples();
-        let matrix = self.shared.matrix().save();
-        let room = self.shared.room().save();
-        let clips = self.shared.clips().save();
-        let recordings = (0..OSCILLATOR_COUNT)
-            .zip(SAMPLES)
-            .filter_map(|(which, key)| Some((key.to_owned(), samples.save(which)?)));
-        let instruments = (0..OSCILLATOR_COUNT)
-            .zip(INSTRUMENTS)
-            .filter_map(|(i, key)| Some((key.to_owned(), self.shared.instruments().save(i)?)));
-        (0..OSCILLATOR_COUNT)
-            .zip(OWN_TABLES)
-            .filter_map(|(which, key)| Some((key.to_owned(), own.save(which)?)))
-            .chain(recordings)
-            .chain(instruments)
-            .chain(matrix.map(|text| (MATRIX.to_owned(), text)))
-            .chain(room.map(|text| (ROOM.to_owned(), text)))
-            .chain(clips.map(|text| (CLIPS.to_owned(), text)))
-            .collect()
+        self.shared.save_fields()
     }
 
     fn deserialize_fields(&self, saved: &BTreeMap<String, String>) {
-        for (which, key) in OWN_TABLES.into_iter().enumerate() {
-            // Also without one: the table of the sound before must not stay.
-            let text = saved.get(key).map(String::as_str);
-            if let Err(e) = self.shared.own_tables().load(which, text) {
-                nih_error!("{key}: {e}");
-            }
-        }
-        for (which, key) in SAMPLES.into_iter().enumerate() {
-            let text = saved.get(key).map(String::as_str);
-            if let Err(e) = self.shared.own_samples().load(which, text) {
-                nih_error!("{key}: {e}");
-            }
-        }
-        for (which, key) in INSTRUMENTS.into_iter().enumerate() {
-            let text = saved.get(key).map(String::as_str);
-            if let Err(e) = self.shared.instruments().load(which, text) {
-                nih_error!("{key}: {e}");
-            }
-        }
-        let text = saved.get(MATRIX).map(String::as_str);
-        if let Err(e) = self.shared.matrix().load(text) {
-            nih_error!("{MATRIX}: {e}");
-        }
-        let text = saved.get(ROOM).map(String::as_str);
-        if let Err(e) = self.shared.room().load(text) {
-            nih_error!("{ROOM}: {e}");
-        }
-        let text = saved.get(CLIPS).map(String::as_str);
-        if let Err(e) = self.shared.clips().load(text) {
-            nih_error!("{CLIPS}: {e}");
+        for (key, problem) in self.shared.load_fields(saved) {
+            nih_error!("{key}: {problem}");
         }
     }
 }
@@ -319,7 +248,7 @@ mod tests {
         assert_eq!(shared.clips().get(3).beats(), 8);
         assert_eq!(loaded.serialize_fields(), project);
         // A project without own tables, and a damaged one.
-        let damaged = [(OWN_TABLES[1].to_owned(), "?".to_owned())].into();
+        let damaged = [("osc_b_own_table_data".to_owned(), "?".to_owned())].into();
         for other in [BTreeMap::new(), damaged] {
             loaded.deserialize_fields(&project);
             loaded.deserialize_fields(&other);

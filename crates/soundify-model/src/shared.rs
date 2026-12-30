@@ -8,8 +8,9 @@ use crate::own_room::RoomStore;
 use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
 use crate::scope::Scope;
-use soundify_dsp::{ModulationState, Transport, CLIP_COUNT, LFO_COUNT};
+use soundify_dsp::{ModulationState, Transport, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A set of MIDI notes: bit `n` stands for note `n`.
 pub type Keys = u128;
@@ -72,6 +73,8 @@ pub struct SharedState {
     /// The key that was played last plus 1, or 0 for none yet.
     last_key: AtomicU32,
     midi: MidiState,
+    /// Name of the preset and how often it changed.
+    preset_name: Mutex<(String, u64)>,
     matrix: ModMatrix,
     /// Quarter notes per minute (`f32` bits), or 0 if nobody chose a tempo.
     tempo: AtomicU32,
@@ -149,23 +152,61 @@ impl SharedState {
         self.clip_place.store(bits, Ordering::Relaxed);
     }
 
+    /// Name of the preset that the sound comes from; empty if there is none.
+    pub fn preset_name(&self) -> String {
+        self.name().0.clone()
+    }
+
+    /// Changes the name of the preset.
+    pub fn set_preset_name(&self, name: &str) {
+        let mut state = self.name();
+        if state.0 != name {
+            *state = (name.to_owned(), state.1 + 1);
+        }
+    }
+
+    fn name(&self) -> MutexGuard<'_, (String, u64)> {
+        self.preset_name
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Grows with every change of the sound that is no parameter.
+    pub fn revision(&self) -> u64 {
+        [
+            self.own_tables.revision(),
+            self.own_samples.revision(),
+            self.instruments.revision(),
+            self.room.revision(),
+            self.clips.revision(),
+            self.matrix.revision(),
+            self.name().1,
+        ]
+        .iter()
+        .sum()
+    }
+
     /// The sound as it is now, apart from the parameters: tables, recordings, instruments, room, modulation,
     /// patterns, tempo, mod wheel and the last key. Shares the large parts.
     pub fn copy_sound(&self) -> Self {
         let copy = Self::default();
-        copy.own_tables.copy_from(&self.own_tables);
-        copy.own_samples.copy_from(&self.own_samples);
-        copy.instruments.copy_from(&self.instruments);
-        copy.room.set(Some(self.room.get()));
-        // What was saved can be loaded; anything else would be shown elsewhere already.
-        let _ = copy.matrix.load(self.matrix.save().as_deref());
-        for which in 0..CLIP_COUNT {
-            copy.clips.set(which, self.clips.get(which));
-        }
+        copy.take_sound(self);
         copy.set_tempo(self.tempo());
         copy.report_key(Some(self.last_key()));
         copy.midi.copy_wheel(&self.midi);
         copy
+    }
+
+    /// Takes over the sound of another state, apart from tempo and mod wheel.
+    pub fn take_sound(&self, other: &Self) {
+        self.own_tables.copy_from(&other.own_tables);
+        self.own_samples.copy_from(&other.own_samples);
+        self.instruments.copy_from(&other.instruments);
+        self.room.copy_from(&other.room);
+        // What was saved can be loaded; anything else is kept as it is.
+        let _ = self.matrix.load(other.matrix.save().as_deref());
+        self.clips.copy_from(&other.clips);
+        self.set_preset_name(&other.preset_name());
     }
 
     /// The key that was played last; C4 at the start.

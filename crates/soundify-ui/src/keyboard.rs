@@ -87,9 +87,11 @@ impl Keyboard {
     }
 
     fn read_computer_keys(&mut self, ui: &Ui) {
-        // Letters used with Ctrl are not notes. Without focus the release of a key is never
-        // reported. (Once there are text fields, a focused one must take the letters.)
-        let playable = ui.input(|i| i.focused && !i.modifiers.command && !i.modifiers.alt);
+        // Letters used with Ctrl are not notes, nor those that a text field takes. Without focus
+        // the release of a key is never reported.
+        let typing = ui.ctx().wants_keyboard_input();
+        let playable =
+            !typing && ui.input(|i| i.focused && !i.modifiers.command && !i.modifiers.alt);
         if !playable {
             self.down = [None; COMPUTER_KEYS.len()];
             return;

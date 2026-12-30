@@ -118,6 +118,7 @@ struct State {
     audio: Option<Input<OwnInstruments>>,
     /// Every one that the audio thread may still hold.
     kept: Vec<Arc<Multisample>>,
+    revision: u64,
 }
 
 impl State {
@@ -158,6 +159,11 @@ impl InstrumentStore {
         }
     }
 
+    /// Counts the changes, so that others notice them.
+    pub(crate) fn revision(&self) -> u64 {
+        lock(&self.0 .0).revision
+    }
+
     /// The chosen instrument of oscillator `which`.
     pub fn choice(&self, which: usize) -> Option<InstrumentChoice> {
         lock(&self.0 .0).slots.get(which)?.choice.clone()
@@ -184,7 +190,9 @@ impl InstrumentStore {
             None => InstrumentStatus::Empty,
         };
         slot.choice = choice;
-        if slot.choice.is_none() {
+        let none = slot.choice.is_none();
+        state.revision += 1;
+        if none {
             state.hand_over(which, None);
         }
         drop(state);
@@ -243,20 +251,21 @@ impl InstrumentStore {
     pub fn copy_from(&self, other: &Self) {
         let (slots, loader) = {
             let other = lock(&other.0 .0);
-            let slot = |s: &Slot| (s.choice.clone(), s.status.clone());
+            let slot = |s: &Slot| (s.choice.clone(), s.status.clone(), s.unreadable.clone());
             (other.slots.each_ref().map(slot), other.loader)
         };
         {
             let mut state = lock(&self.0 .0);
-            state.loader = loader;
-            for (which, (choice, status)) in slots.into_iter().enumerate() {
+            state.loader = state.loader.or(loader);
+            state.revision += 1;
+            for (which, (choice, status, unreadable)) in slots.into_iter().enumerate() {
                 let playable = match &status {
                     InstrumentStatus::Ready(loaded) => Some(loaded.playable.clone()),
                     _ => None,
                 };
                 let slot = &mut state.slots[which];
                 slot.turn += 1;
-                (slot.choice, slot.status, slot.unreadable) = (choice, status, None);
+                (slot.choice, slot.status, slot.unreadable) = (choice, status, unreadable);
                 state.hand_over(which, playable);
             }
         }

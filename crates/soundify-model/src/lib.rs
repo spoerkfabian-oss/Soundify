@@ -13,6 +13,7 @@ mod own_sample;
 mod own_store;
 mod own_table;
 mod params;
+mod preset;
 mod scope;
 mod shared;
 mod store;
@@ -35,6 +36,7 @@ pub use params::{
     envelope_settings, patch, ArpParams, ClipParams, FilterParams, LfoParams, OscParam, Oscillator,
     ParamId, ParamSpec,
 };
+pub use preset::{Fields, History, Preset, Snapshot};
 pub use scope::{Scope, SCOPE_LEN};
 pub use shared::{Keys, SharedState};
 pub use store::{ParamAccess, ParamStore};

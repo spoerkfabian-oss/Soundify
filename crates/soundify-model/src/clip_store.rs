@@ -31,10 +31,12 @@ struct State {
     audio: Option<Input<Clips>>,
     /// Every one that the audio thread may still hold, so that it never frees one.
     kept: Vec<Arc<Clip>>,
+    revision: u64,
 }
 
 impl State {
     fn publish(&mut self) {
+        self.revision += 1;
         for clip in self.clips.iter().flatten() {
             if !self.kept.iter().any(|k| Arc::ptr_eq(k, clip)) {
                 self.kept.push(clip.clone());
@@ -52,6 +54,23 @@ impl ClipStore {
     fn state(&self) -> MutexGuard<'_, State> {
         // Every change is complete in itself, so a panic elsewhere leaves nothing half done.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts the changes, so that others notice them.
+    pub(crate) fn revision(&self) -> u64 {
+        self.state().revision
+    }
+
+    /// Takes over the patterns of another store.
+    pub(crate) fn copy_from(&self, other: &Self) {
+        let (clips, unreadable) = {
+            let other = other.state();
+            (other.clips.clone(), other.unreadable.clone())
+        };
+        let mut state = self.state();
+        state.loads = state.loads.wrapping_add(1);
+        (state.clips, state.unreadable) = (clips, unreadable);
+        state.publish();
     }
 
     /// A pattern; an empty one if nobody has touched it.
