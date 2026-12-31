@@ -8,7 +8,7 @@ use crate::smoothing::Smoother;
 use crate::spectral::Spectral;
 use crate::tables::{SampleRef, TableRef, Tables};
 use crate::warp::{WarpMode, WarpedCycle};
-use crate::wavetable::{Reader, Wavetable};
+use crate::wavetable::{Between, Reader, Wavetable, LANES};
 use crate::zone_player::ZonePlayer;
 use crate::CONTROL_BLOCK;
 
@@ -374,6 +374,14 @@ impl Oscillator {
         len: usize,
         out: &mut StereoBlock,
     ) {
+        const SILENCE: [Gains; MAX_UNISON] = [[0.0; 2]; MAX_UNISON];
+        let rests = self.gains == SILENCE && block.gains == SILENCE && !self.again;
+        if rests && self.source == block.source && !self.fm.rings() {
+            // Switched off. The next sound starts without what was played before.
+            self.levels = [None; MAX_UNISON];
+            self.fm.forget_levels();
+            return;
+        }
         // Switching the source would click: fade out in this block, switch, fade in in the
         // next.
         let recorded = matches!(
@@ -586,12 +594,95 @@ fn render_plain<'a>(
         if reader.is_changing() {
             let read = |phase, frame, i| reader.read(phase, frame, i as f32 * per_sample);
             add_voice(&mut voice, pitch, frame, read, len, out);
+        } else if let Some(frames) = reader.new.between(from, to) {
+            // The usual cases, without a decision per sample.
+            let shifts = [0; CONTROL_BLOCK];
+            let morph = Ramp {
+                from: from - frames.frame,
+                to: to - frames.frame,
+            };
+            let step = (pitch * 4_294_967_296.0) as u32;
+            add_together(&mut voice, step, &frames, morph, &shifts, len, out);
         } else {
-            // The usual case, without a decision per sample.
             let read = |phase, frame, _| reader.new.read(phase, frame);
             add_voice(&mut voice, pitch, frame, read, len, out);
         }
     }
+}
+
+/// Adds one voice that stays between two frames. `morph` is the way from the lower to the
+/// upper one. `shifts` are added to the phase.
+#[inline]
+pub(crate) fn add_together<const N: usize>(
+    voice: &mut UnisonVoice,
+    step: u32,
+    frames: &Between,
+    morph: Ramp,
+    shifts: &[u32; N],
+    len: usize,
+    out: &mut [[f32; N]; 2],
+) {
+    if morph == Ramp::default() {
+        add_lanes::<N, false>(voice, step, frames, morph, shifts, len, out);
+    } else {
+        add_lanes::<N, true>(voice, step, frames, morph, shifts, len, out);
+    }
+}
+
+fn add_lanes<const N: usize, const MORPH: bool>(
+    voice: &mut UnisonVoice,
+    step: u32,
+    frames: &Between,
+    morph: Ramp,
+    shifts: &[u32; N],
+    len: usize,
+    out: &mut [[f32; N]; 2],
+) {
+    let len = len.min(N);
+    let per_sample = 1.0 / len.max(1) as f32;
+    // The value of a ramp in neighbouring samples, and the step to the next ones.
+    let lanes = |from: f32, to: f32| {
+        let step = (to - from) * per_sample;
+        let values: [f32; LANES] = std::array::from_fn(|i| from + step * i as f32);
+        (values, step * LANES as f32)
+    };
+    let (mut morphs, morph_step) = lanes(morph.from, morph.to);
+    let (mut gains_left, step_left) = lanes(voice.from[0], voice.to[0]);
+    let (mut gains_right, step_right) = lanes(voice.from[1], voice.to[1]);
+    let mut phases: [u32; LANES] =
+        std::array::from_fn(|i| voice.phase.wrapping_add(step.wrapping_mul(i as u32)));
+    let far = step.wrapping_mul(LANES as u32);
+    let [left, right] = out;
+    let left = left[..len].chunks_mut(LANES);
+    let right = right[..len].chunks_mut(LANES);
+    for ((l, r), shifts) in left.zip(right).zip(shifts.chunks(LANES)) {
+        let mut at = phases;
+        at.iter_mut()
+            .zip(shifts)
+            .for_each(|(at, shift)| *at = at.wrapping_add(*shift));
+        let s = frames.read::<MORPH>(at, morphs);
+        if let (Ok(l), Ok(r)) = (
+            <&mut [f32; LANES]>::try_from(&mut *l),
+            <&mut [f32; LANES]>::try_from(&mut *r),
+        ) {
+            for i in 0..LANES {
+                l[i] += s[i] * gains_left[i];
+                r[i] += s[i] * gains_right[i];
+            }
+        } else {
+            for (i, (l, r)) in l.iter_mut().zip(r).enumerate() {
+                *l += s[i] * gains_left[i];
+                *r += s[i] * gains_right[i];
+            }
+        }
+        for i in 0..LANES {
+            phases[i] = phases[i].wrapping_add(far);
+            morphs[i] += morph_step;
+            gains_left[i] += step_left;
+            gains_right[i] += step_right;
+        }
+    }
+    *voice.phase = voice.phase.wrapping_add(step.wrapping_mul(len as u32));
 }
 
 /// Adds one voice. `read` gets the phase, the frame number and the number of the sample.

@@ -256,6 +256,20 @@ impl Sampler {
             let mut gain = from;
             let steps = [0, 1].map(|side| (to[side] - from[side]) * per_sample);
             let [left, right] = &mut *out;
+            let way = step * len as f64;
+            if head.is_undisturbed(way, &bounds, mode) {
+                // The usual case, without decisions per sample.
+                let mut run = level.run(head.place, if head.backwards { -step } else { step });
+                for (l, r) in left.iter_mut().zip(right).take(len) {
+                    let [a, b] = run.next();
+                    *l += a * gain[0];
+                    *r += b * gain[1];
+                    gain[0] += steps[0];
+                    gain[1] += steps[1];
+                }
+                head.advance(way, &bounds, mode);
+                continue;
+            }
             for (l, r) in left.iter_mut().zip(right).take(len) {
                 let [a, b] = head.read(&level, &bounds, mode);
                 *l += a * gain[0];
@@ -332,6 +346,29 @@ impl Sampler {
                 to: to[side] * grain.loudness,
             });
             let [left, right] = &mut *out;
+            if total - grain.place - step * len as f64 >= cut {
+                // The usual case: far from the end of the recording.
+                let late = usize::try_from(-grain.age).unwrap_or(0).min(len);
+                let first = (grain.age + late as i32) as f32;
+                let mut run = level.run(grain.place, step);
+                let sides = left.iter_mut().zip(right).take(len).skip(late);
+                let mut along = late as f32 * per_sample;
+                for (i, (l, r)) in sides.enumerate() {
+                    let t = (first + i as f32) * part;
+                    let bow = (4.0 * t * (1.0 - t)).max(0.0);
+                    let window = bow * bow;
+                    let [a, b] = run.next();
+                    *l += a * window * (gain[0].from + (gain[0].to - gain[0].from) * along);
+                    *r += b * window * (gain[1].from + (gain[1].to - gain[1].from) * along);
+                    along += per_sample;
+                }
+                grain.place += step * (len - late) as f64;
+                grain.age += len as i32;
+                if grain.age >= grain.len {
+                    grain.len = 0;
+                }
+                continue;
+            }
             for (i, (l, r)) in left.iter_mut().zip(right).take(len).enumerate() {
                 if grain.age >= 0 {
                     let t = grain.age as f32 * part;
@@ -388,6 +425,26 @@ fn bounds(s: &SampleSettings, sample: &Sample) -> Bounds {
 }
 
 impl Head {
+    /// Whether it plays the recording as it is while it moves by `way`: no blend, fade or turn.
+    fn is_undisturbed(&self, way: f64, b: &Bounds, mode: usize) -> bool {
+        let left = if self.backwards {
+            let start = if mode == 2 {
+                b.loop_start.min(self.end)
+            } else {
+                b.start
+            };
+            self.place - start
+        } else {
+            self.end - self.place
+        };
+        let needed = match mode {
+            1 => b.blend,
+            2 => 0.0,
+            _ => b.cut,
+        };
+        self.target.is_none() && left - way > needed
+    }
+
     #[inline]
     fn read(&self, level: &LevelView, b: &Bounds, mode: usize) -> [f32; 2] {
         let sound = level.read(self.place);

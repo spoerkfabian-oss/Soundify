@@ -388,6 +388,76 @@ impl TableView<'_> {
     }
 }
 
+/// Neighbouring samples that are computed together: processors do that in one go.
+pub(crate) const LANES: usize = 4;
+
+/// Two frames of a view, ready to be read as long as the position stays between them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Between<'a> {
+    lower: &'a [f32],
+    upper: &'a [f32],
+    len_bits: u32,
+    /// Number of the lower frame.
+    pub frame: f32,
+}
+
+impl<'a> TableView<'a> {
+    /// The frames around fractional frame numbers. None if there is another one between them.
+    pub fn between(&self, from: f32, to: f32) -> Option<Between<'a>> {
+        let lower = (from.min(to) as usize).min(self.last_frame);
+        let upper = (lower + 1).min(self.last_frame);
+        if from.max(to) > upper as f32 {
+            return None;
+        }
+        let stride = stride(1 << self.len_bits);
+        let frame = |i: usize| self.samples.get(i * stride..(i + 1) * stride);
+        Some(Between {
+            lower: frame(lower)?,
+            upper: frame(upper)?,
+            len_bits: self.len_bits,
+            frame: lower as f32,
+        })
+    }
+}
+
+impl Between<'_> {
+    /// Like [`TableView::read`], for several samples. `morphs` says how far each one is on the
+    /// way to the upper frame. Without `MORPH` only the lower one is read.
+    #[inline(always)]
+    pub fn read<const MORPH: bool>(
+        &self,
+        phases: [u32; LANES],
+        morphs: [f32; LANES],
+    ) -> [f32; LANES] {
+        // The four samples around every phase.
+        let mut around = [[0.0_f32; 4]; LANES];
+        for ((around, phase), morph) in around.iter_mut().zip(phases).zip(morphs) {
+            let index = (phase >> (32 - self.len_bits)) as usize;
+            let near = |frame: &[f32]| frame.get(index..)?.first_chunk::<4>().copied();
+            let Some(a) = near(self.lower) else {
+                continue;
+            };
+            *around = a;
+            if MORPH {
+                let b = near(self.upper).unwrap_or(a);
+                *around = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * morph);
+            }
+        }
+        let [a, b, c, d] = around;
+        let [y0, y1, y2, y3]: [[f32; LANES]; 4] = std::array::from_fn(|i| [a[i], b[i], c[i], d[i]]);
+        std::array::from_fn(|i| {
+            // Signed numbers convert faster; the lost bit is far below what `f32` holds.
+            let between = ((phases[i] << self.len_bits) >> 1) as i32 as f32;
+            let between = between * (1.0 / 2_147_483_648.0);
+            // Catmull-Rom spline.
+            let c1 = 0.5 * (y2[i] - y0[i]);
+            let c2 = y0[i] - 2.5 * y1[i] + 2.0 * y2[i] - 0.5 * y3[i];
+            let c3 = 0.5 * (y3[i] - y0[i]) + 1.5 * (y1[i] - y2[i]);
+            ((c3 * between + c2) * between + c1) * between + y1[i]
+        })
+    }
+}
+
 /// Reads a table while it changes from one mip level to another. Changing at once would
 /// click.
 pub(crate) struct Reader<'a> {
@@ -435,6 +505,35 @@ mod tests {
         let mut out = vec![0.0; 512];
         table.draw_cycle(position, &mut out);
         out
+    }
+
+    #[test]
+    fn samples_read_together_are_the_same_as_one_by_one() {
+        let frame = |n: usize| (0..200).map(|k| (0.3 / (k + n) as f32, 0.1)).collect();
+        let table = Wavetable::from_spectra("t", &[frame(1), frame(5), frame(9)]);
+        for level in [0, 3, 9] {
+            let view = table.view_level(level);
+            for (from, to) in [(0.0, 0.0), (1.0, 1.0), (0.2, 0.9), (2.0, 1.3), (2.0, 2.0)] {
+                let frames = view.between(from, to).unwrap();
+                for start in (0..64_u32).map(|i| i.wrapping_mul(0x0765_4321)) {
+                    let phases = [0, 1, 2, 3].map(|i| start.wrapping_add(i * 0x3FFF_FFF1));
+                    let place = [0.0, 0.25, 0.5, 1.0].map(|t| from + (to - from) * t);
+                    let sound = if from == to && from.fract() == 0.0 && from < 2.0 {
+                        frames.read::<false>(phases, [0.0; LANES])
+                    } else {
+                        frames.read::<true>(phases, place.map(|p| p - frames.frame))
+                    };
+                    for i in 0..LANES {
+                        let alone = view.read(phases[i], place[i]);
+                        assert!((sound[i] - alone).abs() < 1.0e-4, "{} {alone}", sound[i]);
+                    }
+                }
+            }
+            assert!(
+                view.between(0.5, 1.5).is_none(),
+                "another frame between them"
+            );
+        }
     }
 
     #[test]
