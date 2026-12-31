@@ -24,6 +24,12 @@ wget -O /tmp/Soundify-amd64.deb https://github.com/spoerkfabian-oss/Soundify/rel
 
 This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/usr/lib/clap`). The app updates itself; the system asks for your password. Delete copies you installed by hand before, or they hide the package: `~/.local/bin/soundify`, `~/.local/share/applications/soundify.desktop`, `~/.vst3/Soundify.vst3`, `~/.clap/Soundify.clap`.
 
+**Fedora:** download [Soundify-x86_64.rpm](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-x86_64.rpm) and open it with a double-click, or in a terminal:
+
+```bash
+sudo dnf install -y https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-x86_64.rpm
+```
+
 **Other systems:** unpack `Soundify-linux-x86_64.tar.gz` from the [releases](https://github.com/spoerkfabian-oss/Soundify/releases/latest). Start `soundify`; copy `Soundify.vst3` to `~/.vst3` and `Soundify.clap` to `~/.clap`.
 
 ## Use

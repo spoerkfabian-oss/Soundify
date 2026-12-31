@@ -126,6 +126,22 @@ jobs:
           soundify-cli render --seconds 0.1
           sudo apt-get remove -y soundify
           test ! -e /usr/lib/clap/Soundify.clap
+      - name: Package for Fedora
+        run: |
+          sudo apt-get install -y rpm
+          rpmbuild -bb --define "root $PWD" --define "build $SOUNDIFY_BUILD" --define "_rpmdir $PWD/target/rpm" crates/soundify-app/rpm/soundify.spec
+          mv target/rpm/x86_64/soundify-*.rpm target/packages/Soundify-x86_64.rpm
+      - name: Fedora installs the package, plays, and removes it again
+        run: |
+          docker run --rm -v "$PWD/target/packages:/packages:ro" registry.fedoraproject.org/fedora:latest sh -euc '
+            dnf install -y /packages/Soundify-x86_64.rpm
+            for f in /usr/bin/soundify /usr/bin/soundify-cli /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /usr/share/soundify/package; do
+              test -f "$f" || { echo "$f was not installed"; exit 1; }
+            done
+            cd /tmp && soundify-cli render --seconds 0.1
+            dnf remove -y soundify
+            test ! -e /usr/lib/clap/Soundify.clap
+          '
       - name: Archive for other systems
         run: |
           mkdir -p target/packages/Soundify
@@ -148,6 +164,7 @@ jobs:
           name: Soundify-linux
           path: |
             target/packages/Soundify-amd64.deb
+            target/packages/Soundify-x86_64.rpm
             target/packages/Soundify-linux-x86_64.tar.gz
             target/packages/Soundify-plugins-linux-x86_64.zip
           if-no-files-found: error
