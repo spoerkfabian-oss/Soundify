@@ -41,7 +41,8 @@ impl PresetFolder {
         Self(folder.to_owned())
     }
 
-    fn presets(&self) -> PathBuf {
+    /// Where the presets are, one folder for each category. It may not exist yet.
+    pub fn presets(&self) -> PathBuf {
         self.0.join("presets")
     }
 

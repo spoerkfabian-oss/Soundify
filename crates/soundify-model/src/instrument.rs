@@ -78,6 +78,8 @@ impl Instrument {
         interface_open: bool,
     ) {
         soundify_profiling::zone!("Apply input");
+        self.engine.set_voice_limit(self.shared.rules().voices());
+        self.engine.set_wheel_vibrato(self.shared.rules().vibrato());
         self.engine.set_patch(patch(&position));
         let assigned = self.matrix.read();
         self.modulation.routes = assigned.routes(&position);

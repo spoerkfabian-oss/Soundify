@@ -72,6 +72,9 @@ pub struct Engine {
     last_key: Option<u8>,
     /// Only used while one note sounds at a time.
     held: HeldKeys,
+    /// How many of the voices may be used.
+    voice_limit: usize,
+    wheel_vibrato: bool,
 }
 
 impl Engine {
@@ -108,6 +111,8 @@ impl Engine {
             clip_notes: 0,
             last_key: None,
             held: Default::default(),
+            voice_limit: MAX_VOICES,
+            wheel_vibrato: true,
         }
     }
 
@@ -122,6 +127,28 @@ impl Engine {
             self.held.clear();
         }
         self.patch = patch;
+    }
+
+    /// Changes how many notes sound at most, 1 to [`MAX_VOICES`]. If more are held, those fade
+    /// out whose loss is heard least.
+    pub fn set_voice_limit(&mut self, count: usize) {
+        self.voice_limit = count.clamp(1, MAX_VOICES);
+        while self.held_voices() > self.voice_limit {
+            let held = self.voices.iter_mut().filter(|v| v.is_held());
+            match held.min_by_key(|v| v.steal_order()) {
+                Some(voice) => voice.release(),
+                None => return,
+            }
+        }
+    }
+
+    fn held_voices(&self) -> usize {
+        self.voices.iter().filter(|v| v.is_held()).count()
+    }
+
+    /// Whether the mod wheel makes a vibrato, apart from what it is assigned to.
+    pub fn set_wheel_vibrato(&mut self, on: bool) {
+        self.wheel_vibrato = on;
     }
 
     /// Changes the envelopes, LFOs and assignments. Playing notes follow without clicks.
@@ -274,9 +301,12 @@ impl Engine {
             return;
         }
         let glide = self.glide_to(note);
+        let held_only = self.held_voices() >= self.voice_limit;
+        let sounding_only = self.active_voices() >= self.voice_limit;
         let slot = self
             .voices
             .iter_mut()
+            .filter(|v| v.is_held() || !held_only && (v.is_active() || !sounding_only))
             .min_by_key(|v| (!v.plays(note), v.steal_order()));
         self.notes_started += 1;
         if let Some(voice) = slot {
@@ -642,7 +672,7 @@ impl Engine {
             warped,
             pitch_factor: self.pitch.next_block(
                 self.bend * self.patch.bend_range * 100.0,
-                self.wheel,
+                if self.wheel_vibrato { self.wheel } else { 0.0 },
                 len,
                 rate,
                 coefficient,

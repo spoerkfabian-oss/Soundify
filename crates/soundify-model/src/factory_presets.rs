@@ -81,42 +81,42 @@ fn read(text: &'static str) -> Vec<FactoryPreset> {
 impl FactoryPreset {
     /// The sound itself.
     pub fn preset(&self) -> Preset {
-        self.build().0
+        sound_from_text(self.name, self.settings).0
     }
+}
 
-    /// The sound, and the settings that make no sense.
-    fn build(&self) -> (Preset, Vec<String>) {
-        let writer = Writer::default();
-        let start = self.settings.trim().is_empty();
-        let base = if start { "" } else { BASE };
-        let all = base.split(';').chain(self.settings.split([';', '\n']));
-        let all = all.map(str::trim).filter(|s| !s.is_empty());
-        let wrong = all.filter(|s| writer.apply(s).is_none());
-        let mut wrong: Vec<String> = wrong.map(str::to_owned).collect();
-        for (source, target, switch) in EXTRAS {
-            if param(switch).is_some_and(|id| writer.params.get(id) >= 0.5) {
-                wrong.extend(
-                    writer
-                        .assign(source, target)
-                        .is_none()
-                        .then(|| target.into()),
-                );
-            }
+/// A sound written like those in `presets/`, and the settings in it that make no sense.
+pub fn sound_from_text(name: &str, settings: &str) -> (Preset, Vec<String>) {
+    let writer = Writer::default();
+    let start = settings.trim().is_empty();
+    let base = if start { "" } else { BASE };
+    let all = base.split(';').chain(settings.split([';', '\n']));
+    let all = all.map(str::trim).filter(|s| !s.is_empty());
+    let wrong = all.filter(|s| writer.apply(s).is_none());
+    let mut wrong: Vec<String> = wrong.map(str::to_owned).collect();
+    for (source, target, switch) in EXTRAS {
+        if param(switch).is_some_and(|id| writer.params.get(id) >= 0.5) {
+            wrong.extend(
+                writer
+                    .assign(source, target)
+                    .is_none()
+                    .then(|| target.into()),
+            );
         }
-        let mut volumes = LOUDNESS.lines().filter_map(|l| l.split_once('|'));
-        if let Some((_, volume)) = volumes.find(|(name, _)| *name == self.name) {
-            // The volume knob stays where the user expects it if something has to be louder.
-            let softer = volume.starts_with('-');
-            let knob = if softer { "master" } else { "fx_utility_gain" };
-            writer.switch_on(knob);
-            wrong.extend(writer.set(knob, volume).is_none().then(|| volume.into()));
-        }
-        writer.shared.set_preset_name(self.name);
-        (
-            Snapshot::take(&writer.params, &writer.shared).to_preset(),
-            wrong,
-        )
     }
+    let mut volumes = LOUDNESS.lines().filter_map(|l| l.split_once('|'));
+    if let Some((_, volume)) = volumes.find(|(n, _)| *n == name) {
+        // The volume knob stays where the user expects it if something has to be louder.
+        let softer = volume.starts_with('-');
+        let knob = if softer { "master" } else { "fx_utility_gain" };
+        writer.switch_on(knob);
+        wrong.extend(writer.set(knob, volume).is_none().then(|| volume.into()));
+    }
+    writer.shared.set_preset_name(name);
+    (
+        Snapshot::take(&writer.params, &writer.shared).to_preset(),
+        wrong,
+    )
 }
 
 #[derive(Default)]
@@ -314,7 +314,7 @@ mod tests {
     fn every_setting_of_every_sound_makes_sense() {
         let (mut names, mut all_wrong) = (BTreeSet::new(), Vec::new());
         for sound in factory_presets() {
-            let (_, wrong) = sound.build();
+            let (_, wrong) = sound_from_text(sound.name, sound.settings);
             all_wrong.extend(wrong.into_iter().map(|w| (sound.name, w)));
             assert!(names.insert(sound.name), "{} twice", sound.name);
         }

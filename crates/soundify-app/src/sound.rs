@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use soundify_model::{Instrument, ParamAccess, ParamStore, SharedState};
-use soundify_services::audio::{AudioError, AudioOutput, Render};
+use soundify_services::audio::{AudioError, AudioOutput, OutputWish, Render};
 
 /// Pause between attempts to open the sound output again.
 const RETRY_AFTER: Duration = Duration::from_secs(2);
@@ -29,16 +29,18 @@ pub struct Sound {
     shared: Arc<SharedState>,
     output: Result<AudioOutput, AudioError>,
     last_try: Instant,
+    wish: OutputWish,
 }
 
 impl Sound {
-    /// Opens the default output.
-    pub fn new(params: Arc<ParamStore>, shared: Arc<SharedState>) -> Self {
+    /// Opens the wanted output.
+    pub fn new(params: Arc<ParamStore>, shared: Arc<SharedState>, wish: OutputWish) -> Self {
         Self {
-            output: open(&params, &shared),
+            output: open(&wish, &params, &shared),
             params,
             shared,
             last_try: Instant::now(),
+            wish,
         }
     }
 
@@ -54,8 +56,26 @@ impl Sound {
     pub fn reopen(&mut self) {
         // Closes the old one first: some devices can be open only once.
         self.output = Err(AudioError::NoDevice);
-        self.output = open(&self.params, &self.shared);
+        self.output = open(&self.wish, &self.params, &self.shared);
         self.last_try = Instant::now();
+    }
+
+    /// Opens another output, or the same in another way.
+    pub fn set_wish(&mut self, wish: OutputWish) {
+        self.wish = wish;
+        self.reopen();
+    }
+
+    /// False if another output plays than the wanted one.
+    pub fn is_wanted_device(&self) -> bool {
+        self.output
+            .as_ref()
+            .map_or(true, AudioOutput::is_wanted_device)
+    }
+
+    /// Samples per block, if the system tells.
+    pub fn block(&self) -> Option<u32> {
+        self.output.as_ref().ok()?.block()
     }
 
     /// Sample rate, or what is wrong.
@@ -68,8 +88,12 @@ impl Sound {
     }
 }
 
-fn open(params: &Arc<ParamStore>, shared: &Arc<SharedState>) -> Result<AudioOutput, AudioError> {
-    AudioOutput::open(|sample_rate| Player {
+fn open(
+    wish: &OutputWish,
+    params: &Arc<ParamStore>,
+    shared: &Arc<SharedState>,
+) -> Result<AudioOutput, AudioError> {
+    AudioOutput::open(wish, |sample_rate| Player {
         instrument: Instrument::new(sample_rate, shared.clone()),
         params: params.clone(),
     })

@@ -14,6 +14,7 @@ use crate::last_sound::LastSound;
 use crate::midi_button::MidiButton;
 use crate::monitor::Monitor;
 use crate::send_button::SendButton;
+use crate::settings_window::{Parts, SettingsWindow};
 use crate::sound::Sound;
 use crate::update_window::{build_name, Updater};
 use crate::window_bar::{self, rest_of_row};
@@ -38,6 +39,7 @@ fn zoom_for(window: egui::Vec2) -> f32 {
 
 /// Everything the window needs.
 pub struct App {
+    settings: SettingsWindow,
     monitor: Monitor,
     params: Arc<ParamStore>,
     shared: Arc<SharedState>,
@@ -58,7 +60,7 @@ impl App {
         theme::apply(ctx);
         // The window's size decides.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        let monitor = Monitor::start(settings);
+        let monitor = Monitor::start(settings.timesaver);
         let params = Arc::new(ParamStore::default());
         let shared = Arc::new(SharedState::default());
         shared
@@ -66,20 +68,28 @@ impl App {
             .set_loader(soundify_files::load_instrument);
         let last_sound = LastSound::load(&*params, &shared);
         let mut updater = Updater::default();
-        updater.check_at_start(ctx);
+        if settings.updates {
+            updater.check_at_start(ctx);
+        }
+        let mut editor = Editor::new(true, factory_library())
+            .with_downloads(Box::new(InstrumentDownloads::default()));
+        editor.set_flat_waves(settings.flat_waves);
+        let output = settings.output.clone();
+        let (midi, off) = (settings.midi, settings.midi_off.clone());
         Self {
+            // First: the sound starts with these rules.
+            settings: SettingsWindow::new(ctx, settings, &shared),
             monitor,
-            midi: MidiButton::new(shared.clone()),
+            midi: MidiButton::new(shared.clone(), midi, off),
             send: std::env::args()
                 .any(|a| a == "--send-to-musiton")
                 .then(SendButton::default),
-            sound: Sound::new(params.clone(), shared.clone()),
+            sound: Sound::new(params.clone(), shared.clone(), output),
             // After the sound: notes played before it is ready would stay silent.
             remote: start_remote(&params, &shared),
             params,
             shared,
-            editor: Editor::new(true, factory_library())
-                .with_downloads(Box::new(InstrumentDownloads::default())),
+            editor,
             updater,
             last_sound,
         }
@@ -100,7 +110,7 @@ impl App {
             [window.maximized, window.minimized, window.fullscreen].contains(&Some(true))
         });
         if !unusual && size.min_elem() > 100.0 {
-            self.monitor.remember_window(size);
+            self.settings.remember_window(size);
         }
     }
 }
@@ -128,11 +138,9 @@ impl eframe::App for App {
             }
         }
         let status = self.sound.status();
-        let midi = &mut self.midi;
+        let (settings, midi) = (&mut self.settings, &mut self.midi);
         let (send, params) = (&mut self.send, &self.params);
         let updater = &mut self.updater;
-        let monitor = &mut self.monitor;
-        let mut reopen = false;
         let shared = &self.shared;
         let row = egui::TopBottomPanel::top("window row")
             .exact_height(ROW_HEIGHT)
@@ -141,8 +149,10 @@ impl eframe::App for App {
         row.show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.add_space(8.0);
-                reopen = monitor.show(ui);
-                midi.show(ui);
+                settings.button(ui);
+                if midi.show(ui) {
+                    settings.switch_midi(midi);
+                }
                 let mut tempo = shared.tempo();
                 let field = egui::DragValue::new(&mut tempo)
                     .range(20.0..=400.0)
@@ -172,7 +182,7 @@ impl eframe::App for App {
                         .colored_label(theme::WARNING, "No sound")
                         .on_hover_text(problem),
                 };
-                if !monitor.system_frame() {
+                if !settings.system_frame() {
                     let answered = send.as_ref().is_some_and(SendButton::has_answer);
                     rest_of_row(ui, if answered { "" } else { "Soundify" });
                 }
@@ -181,13 +191,20 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ctx, |ui| {
             soundify_profiling::zone!("Editor");
             self.editor.show(ui, &*self.params, &self.shared);
-            if !monitor.system_frame() {
+            if !settings.system_frame() {
                 window_bar::frame(ui);
             }
         });
-        if reopen {
-            self.sound.reopen();
-        }
+        self.settings.show(
+            ctx,
+            Parts {
+                sound: &mut self.sound,
+                midi: &mut self.midi,
+                monitor: &mut self.monitor,
+                editor: &mut self.editor,
+                shared: &self.shared,
+            },
+        );
         self.last_sound.keep(&*self.params, &self.shared);
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.
@@ -196,7 +213,8 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.monitor.close();
+        self.monitor.finish();
+        self.settings.save();
         self.last_sound.finish(&*self.params, &self.shared);
         if let Some(send) = &mut self.send {
             send.finish();

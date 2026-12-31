@@ -103,6 +103,10 @@
 | 2026-12-30 | New parameter PITCH per oscillator (±48 semitones, without steps) | OCT and SEMI can only be modulated in steps; kicks, lasers and risers need a glide |
 | 2026-12-30 | MONO, LEGATO, GLIDE and ALWAYS are switches of their own, as in Serum; a glide takes the same time whatever the distance and moves evenly in semitones | familiar, and in time with the music |
 | 2026-12-30 | Keys pressed together do not glide from each other | a chord would smear into itself |
+| 2026-12-31 | The settings window has no quality of oversampling and no folder for recordings, unlike the first plan | the best quality is always on and affordable, and recordings live inside of the sounds; there would be nothing to choose |
+| 2026-12-31 | Number of notes, MIDI channel, touch and vibrato are rules of the app (`PlayerRules`), not parameters | a DAW project must sound the same on every computer |
+| 2026-12-31 | A missing output is replaced by the one of the system; "Try again" goes back | sound matters more than the right box, and looking for it all the time can disturb the sound |
+| 2026-12-31 | The learning book shows the real knobs instead of pictures, and lives in the interface crate, so the plugin has it too | pictures get old with every change; its language is kept in a small file that app and plugin share |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
@@ -112,9 +116,9 @@
 - The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
 - The app's own window buttons were tried on Linux (X11, openbox) only; on Windows and Wayland, moving, resizing and snapping to screen edges are untested.
-- Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ menu may then switch between "watching" and "not open" (to be solved in Timesaver).
+- Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ window may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
-- The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.
+- The vibrato of the mod wheel can be switched off in the app, not in the plugin.
 - The factory presets were made and balanced by measurement; nobody has listened to them yet. Their loudness is about -17 dB for the notes in `factory_presets.rs`, softer where peaks would clip.
 - An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
 - The window for choosing files has no owner window. If a DAW puts it behind its own window, it has to be brought to the front by hand. Not tested on Windows yet.

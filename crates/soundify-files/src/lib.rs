@@ -9,6 +9,7 @@ mod instrument;
 mod midi_file;
 mod preset_folder;
 mod sfz;
+mod show_folder;
 mod wav;
 
 pub use catalog::{
@@ -22,4 +23,5 @@ pub use folder::settings_folder;
 pub use instrument::{load_instrument, InstrumentError};
 pub use midi_file::{read_midi, MidiError, MidiNote, MidiTrack};
 pub use preset_folder::{read_preset, write_whole, PresetFile, PresetFolder};
+pub use show_folder::show_folder;
 pub use wav::{read, read_recording, write, WavError, WavRecording, WavSound, LONGEST_CYCLE};

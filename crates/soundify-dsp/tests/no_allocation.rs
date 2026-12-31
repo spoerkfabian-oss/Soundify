@@ -183,6 +183,8 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             glide_seconds: (i % 3) as f32 * 0.05,
             glide_always: i / 5 % 2 == 0,
         };
+        engine.set_voice_limit(1 + i / 13 % 20);
+        engine.set_wheel_vibrato(i / 30 % 2 == 0);
         engine.set_patch(patch);
         engine.set_arpeggiator(ArpSettings {
             enabled: i % 40 < 30,

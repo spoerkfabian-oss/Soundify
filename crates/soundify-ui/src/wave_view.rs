@@ -37,6 +37,11 @@ impl WaveView {
         self.stack = None;
     }
 
+    /// Shows only the current waveform, or the landscape.
+    pub fn set_flat(&mut self, flat: bool) {
+        self.flat = flat;
+    }
+
     /// Draws an oscillator as it sounds, warp and movement included. Dragging changes the
     /// position in the table, a click switches between 2D and 3D.
     #[allow(clippy::too_many_arguments)]

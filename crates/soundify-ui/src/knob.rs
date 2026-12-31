@@ -122,6 +122,8 @@ fn wheel_notches(ui: &Ui) -> f32 {
             }
             _ => true,
         });
+        // The page around the knob scrolls by this.
+        i.smooth_scroll_delta = egui::Vec2::ZERO;
         notches
     })
 }
