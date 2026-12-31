@@ -45,8 +45,7 @@ pub struct App {
     shared: Arc<SharedState>,
     sound: Sound,
     midi: MidiButton,
-    /// Only with `--send-to-musiton`, until Musiton takes the files in.
-    send: Option<SendButton>,
+    send: SendButton,
     editor: Editor,
     updater: Updater,
     last_sound: LastSound,
@@ -81,9 +80,7 @@ impl App {
             settings: SettingsWindow::new(ctx, settings, &shared),
             monitor,
             midi: MidiButton::new(shared.clone(), midi, off),
-            send: std::env::args()
-                .any(|a| a == "--send-to-musiton")
-                .then(SendButton::default),
+            send: SendButton::default(),
             sound: Sound::new(params.clone(), shared.clone(), output),
             // After the sound: notes played before it is ready would stay silent.
             remote: start_remote(&params, &shared),
@@ -173,9 +170,7 @@ impl eframe::App for App {
                 {
                     updater.check_now(ctx);
                 }
-                if let Some(send) = send {
-                    send.show(ui, params, shared);
-                }
+                send.show(ui, params, shared);
                 match &status {
                     Ok(rate) => ui.weak(format!("{:.1} kHz", *rate as f32 / 1000.0)),
                     Err(problem) => ui
@@ -183,7 +178,7 @@ impl eframe::App for App {
                         .on_hover_text(problem),
                 };
                 if !settings.system_frame() {
-                    let answered = send.as_ref().is_some_and(SendButton::has_answer);
+                    let answered = send.has_answer();
                     rest_of_row(ui, if answered { "" } else { "Soundify" });
                 }
             });
@@ -216,9 +211,7 @@ impl eframe::App for App {
         self.monitor.finish();
         self.settings.save();
         self.last_sound.finish(&*self.params, &self.shared);
-        if let Some(send) = &mut self.send {
-            send.finish();
-        }
+        self.send.finish();
     }
 }
 

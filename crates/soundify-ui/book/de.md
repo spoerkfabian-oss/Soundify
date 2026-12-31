@@ -127,6 +127,7 @@ Soundify ist auch ein Plugin (VST3 und CLAP) für Programme wie Musiton.
 - Deine Presets sind in der App und im Plugin dieselben.
 - Das Tempo kommt von der DAW: Alles mit **SYNC**, der Arpeggiator und die Muster folgen ihm.
 - Jeder Regler lässt sich automatisieren. Am besten eignen sich die Macros, weil sie mehreres zugleich bewegen.
+- Für einen einzelnen Klang geht es ohne Plugin: **Send to Musiton** oben in der App übergibt die zuletzt gespielte Taste oder eine Runde des Musters als Aufnahme.
 - **🔍** oben ändert die Größe des Fensters.
 
 # Tasten und Maus

@@ -34,6 +34,7 @@ sudo dnf install -y https://github.com/spoerkfabian-oss/Soundify/releases/latest
 
 ## Use
 
+- **Send to Musiton** in the title bar (app) renders the last played key, held for a bar, or one round of the pattern, and hands it to Musiton (build-213 or newer), which shows it as soon as it is open.
 - **?** beside the self-test opens the learning book, in English or German: 13 short chapters from the first sound to troubleshooting, with real knobs and buttons that load a sound to try. **Back to my sound** ends the lesson.
 - **▶ Self-test** plays a phrase with the current sound.
 - Presets: **⏴** and **⏵** beside the name step through them. Click the name for the page with all of them: categories, search, **☆** for favourites; one click loads a sound. To keep your own, type a name (and a category) there and click **Save**. A `*` behind the name means that you changed something. In the presets, macro 1 (and the mod wheel) opens the filter, macro 2 is the reverb, macro 3 the delay, macro 4 the distortion.
