@@ -44,6 +44,7 @@ fn patch(change: impl Fn(&mut OscillatorSettings)) -> Patch {
         outputs: [0; OUTPUTS],
         master_gain: 1.0,
         bend_range: 2.0,
+        voicing: Default::default(),
     }
 }
 
@@ -136,6 +137,36 @@ fn octave_and_semitones_choose_other_recordings() {
     engine.note_on(69, 1.0);
     let sound = render(&mut engine, 0.4);
     assert!(tone(&sound, 1_000.0) > 20.0 * tone(&sound, 880.0));
+}
+
+#[test]
+fn a_glide_keeps_the_recording_of_the_played_key() {
+    let recordings = [300.0, 2_000.0].map(|h| Recording::new(&sine(h, RATE, 1.0), RATE, None, 1.0));
+    let zone = |recording, keys| Zone {
+        recording,
+        keys,
+        tracking: 0.0,
+        ..Zone::default()
+    };
+    let zones = vec![zone(0, 0..=37), zone(1, 38..=127)];
+    let m = Multisample::new(recordings.to_vec(), zones);
+    // Over a note that has ended, and over one that still sounds.
+    for pause in [1.0, 0.0] {
+        let mut p = patch(|_| {});
+        p.voicing.glide_seconds = 0.2;
+        p.voicing.glide_always = true;
+        p.voicing.mono = pause == 0.0;
+        let mut engine = engine(m.clone(), p);
+        engine.note_on(36, 1.0);
+        render(&mut engine, 0.1);
+        engine.note_off(36);
+        render(&mut engine, pause);
+        engine.note_on(38, 1.0);
+        render(&mut engine, 0.25);
+        let sound = render(&mut engine, 0.2);
+        let (right, wrong) = (tone(&sound, 2_000.0), tone(&sound, 300.0));
+        assert!(right > 0.05 && right > 20.0 * wrong, "{right} {wrong}");
+    }
 }
 
 #[test]

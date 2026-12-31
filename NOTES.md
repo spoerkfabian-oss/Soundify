@@ -101,6 +101,8 @@
 | 2026-12-30 | Steps back are taken by comparing the whole sound when the mouse is up, not by recording single changes | nothing can be forgotten, whatever changes the sound; automation by a DAW only moves the start of the next step |
 | 2026-12-30 | Steps back remember an instrument, but not its recordings; A and B keep them | a hundred steps could hold many GB |
 | 2026-12-30 | New parameter PITCH per oscillator (±48 semitones, without steps) | OCT and SEMI can only be modulated in steps; kicks, lasers and risers need a glide |
+| 2026-12-30 | MONO, LEGATO, GLIDE and ALWAYS are switches of their own, as in Serum; a glide takes the same time whatever the distance and moves evenly in semitones | familiar, and in time with the music |
+| 2026-12-30 | Keys pressed together do not glide from each other | a chord would smear into itself |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
@@ -114,7 +116,6 @@
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The mod wheel's vibrato cannot be switched off yet, even if the wheel moves something else.
 - The factory presets were made and balanced by measurement; nobody has listened to them yet. Their loudness is about -17 dB for the notes in `factory_presets.rs`, softer where peaks would clip.
-- There is no glide between notes and no mono mode; basses and leads would gain from them.
 - An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
 - The window for choosing files has no owner window. If a DAW puts it behind its own window, it has to be brought to the front by hand. Not tested on Windows yet.
 - FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.

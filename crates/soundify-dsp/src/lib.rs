@@ -33,6 +33,7 @@ mod smoothing;
 mod spectral;
 mod tables;
 mod voice;
+mod voicing;
 mod warp;
 mod wavetable;
 mod zone_player;
@@ -71,6 +72,7 @@ pub use sequencer::{
     MAX_CLIP_NOTES, MIN_NOTE_BEATS,
 };
 pub use tables::{OwnInstruments, OwnSamples, OwnSounds, OwnWavetables, Tables};
+pub use voicing::VoicingSettings;
 pub use warp::{draw_oscillator, WarpMode, WARP_MODES};
 pub use wavetable::{cycle_of, spectrum_of, Spectrum, Wavetable};
 

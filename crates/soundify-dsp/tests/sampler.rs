@@ -81,6 +81,7 @@ fn engine(sample: &Arc<Sample>, kind: usize, change: impl Fn(&mut Patch)) -> (En
         outputs: [0; OUTPUTS],
         master_gain: 1.0,
         bend_range: 2.0,
+        voicing: Default::default(),
     };
     patch.oscillators[0].enabled = true;
     change(&mut patch);

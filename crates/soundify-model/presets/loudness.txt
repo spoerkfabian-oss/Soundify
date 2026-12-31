@@ -96,7 +96,7 @@ Frozen Chime|9.2 dB
 Gamelan|7.6 dB
 Bell Pad|2.0 dB
 String Ensemble|0.6 dB
-Solo Violin|0.1 dB
+Solo Violin|4.1 dB
 Low Strings|1.9 dB
 Pizzicato|10.7 dB
 Tremolo Strings|1.4 dB
@@ -126,7 +126,7 @@ Swing Bells|10.1 dB
 Goa Runner|8.1 dB
 Slow Harp|8.2 dB
 Minor Riff|14.6 dB
-Acid Pattern|3.3 dB
+Acid Pattern|3.0 dB
 Rolling Bass|11.5 dB
 House Chords|10.8 dB
 Trap Bells|13.4 dB

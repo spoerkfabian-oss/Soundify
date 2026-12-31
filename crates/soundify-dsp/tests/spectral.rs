@@ -47,6 +47,7 @@ fn patch(change: impl Fn(&mut OscillatorSettings)) -> Patch {
         outputs: [0; OUTPUTS],
         master_gain: 1.0,
         bend_range: 2.0,
+        voicing: Default::default(),
     }
 }
 

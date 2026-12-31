@@ -44,6 +44,8 @@ pub struct ZonePlayer {
     /// The key that chose the zones.
     key: u8,
     heads: [Head; MAX_HEADS],
+    /// Semitones that a glide is away from the played key. Recordings are chosen for the key.
+    pub glide: f32,
 }
 
 impl ZonePlayer {
@@ -54,6 +56,7 @@ impl ZonePlayer {
             turn,
             // A key that is pressed again has the same seed.
             random: (seed ^ turn.wrapping_mul(0x9E37_79B9)) | 1,
+            glide: self.glide,
             ..Self::default()
         };
     }
@@ -141,7 +144,13 @@ impl ZonePlayer {
         let key =
             |ratio: f32| 69.0 + 12.0 * (note * ratio * sample_rate / 440.0).max(1.0e-9).log2();
         if std::mem::take(&mut self.fresh) {
-            self.choose(m, block, voices.count, key(voices.middle()), velocity);
+            self.choose(
+                m,
+                block,
+                voices.count,
+                key(voices.middle()) - self.glide,
+                velocity,
+            );
         }
         let base = f32::from(self.key);
         for head in self.heads.iter_mut().filter(|h| h.sounds) {

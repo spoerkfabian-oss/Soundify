@@ -62,6 +62,8 @@ Effect parameters have one table row each in `effect_params.rs`: key, range, tex
 - **Switching tables** fades out and in over two control blocks.
 - **Own wavetables.** Each oscillator can have one (`OwnTable`: up to 64 frames of 2048 samples); the parameter `own_table` chooses between it and the built-in one. Edits happen on a copy that is made playable outside the audio thread. The engine keeps the table before the newest one until every note has faded over.
 
+**Mono and glide** (`voicing.rs`). `HeldKeys` remembers the held keys in their order while only one note may sound; `Engine::play_alone` keeps it in one slot, so nothing clicks. A `Glide` belongs to a voice and is an offset in semitones that runs to 0. Keys, sequencer, arpeggiator and self-test all go through `start_note` and `release`, so it works the same for all of them.
+
 ## Watching with Timesaver
 
 The app starts a live recording (`Monitor`): a background thread looks for Timesaver on `127.0.0.1:47800` once a second, and the measuring points store nothing until it answers. The window thread registers itself; for the sound, a `ThreadToken` with its buffer is made before the output opens and entered in every callback, so the audio thread never allocates. The token belongs to one recording, so switching Timesaver on again opens the sound output anew.

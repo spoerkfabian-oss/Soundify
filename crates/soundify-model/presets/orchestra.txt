@@ -3,7 +3,7 @@
 - String Ensemble
 a_table Strings; a_position 45 %; a_unison 7; a_detune 16 ct; b_table Strings; b_position 30 %; b_octave 1; b_unison 5; b_detune 12 ct; b_level -10 dB; amp_attack 180 ms; amp_sustain -2 dB; amp_release 450 ms; lfo_1_sync Off; lfo_1_rate 5 Hz; lfo_1_delay 400 ms; lfo_1_rise 600 ms; lfo_1 > a_fine 4 %; room Concert Hall; fx_convolver_mix 28 %
 - Solo Violin
-a_table Strings; a_position 60 %; f_type Peak; f_cutoff 1.2 kHz; f_resonance 25 %; amp_attack 90 ms; amp_sustain -2 dB; amp_release 180 ms; lfo_1_sync Off; lfo_1_rate 5.6 Hz; lfo_1_delay 300 ms; lfo_1_rise 500 ms; lfo_1 > a_fine 11 %; rev_mix 25 %
+a_table Strings; a_position 60 %; f_type Peak; f_cutoff 1.2 kHz; f_resonance 25 %; amp_attack 90 ms; amp_sustain -2 dB; amp_release 180 ms; lfo_1_sync Off; lfo_1_rate 5.6 Hz; lfo_1_delay 300 ms; lfo_1_rise 500 ms; lfo_1 > a_fine 11 %; rev_mix 25 %; voice_mono On; voice_legato On; voice_glide 50 ms
 - Low Strings
 a_table Strings; a_position 35 %; a_octave -1; a_unison 5; a_detune 13 ct; b_position 67 %; b_octave -1; b_unison 3; b_detune 10 ct; b_level -10 dB; f_type Low 12; f_cutoff 1.8 kHz; amp_attack 140 ms; amp_sustain -2 dB; amp_release 350 ms; room Chamber; fx_convolver_mix 30 %
 - Pizzicato
