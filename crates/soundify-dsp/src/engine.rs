@@ -7,7 +7,8 @@ use crate::buses::{Buses, Surroundings, CHAINS};
 use crate::controls::{ControlInput, Controls};
 use crate::halfband::Halfband;
 use crate::modulation::{
-    BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation, Part, Transport,
+    BlockTime, FreeLfos, Hands, Modulation, ModulationState, NoteInput, NoteModulation, Part,
+    Transport,
 };
 use crate::oscillator::{StereoBlock, Waves};
 use crate::patch::{Patch, OSCILLATOR_COUNT};
@@ -54,8 +55,8 @@ pub struct Engine {
     pitch: PitchControl,
     /// Pitch bend from -1 to 1.
     bend: f32,
-    /// Mod wheel from 0 to 1.
-    wheel: f32,
+    /// Mod wheel and aftertouch.
+    hands: Hands,
     /// The sustain pedal is down.
     pedal: bool,
     master: Smoother,
@@ -98,7 +99,7 @@ impl Engine {
             halfband: Halfband::new(),
             pitch: Default::default(),
             bend: 0.0,
-            wheel: 0.0,
+            hands: Hands::default(),
             pedal: false,
             master: Smoother::default(),
             last_master: 0.0,
@@ -453,8 +454,17 @@ impl Engine {
     /// Moves the mod wheel, 0 to 1. It makes a vibrato. Nonsense is
     /// its rest position.
     pub fn set_mod_wheel(&mut self, wheel: f32) {
-        self.wheel = if wheel.is_finite() {
+        self.hands.wheel = if wheel.is_finite() {
             wheel.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Sets the aftertouch, 0 to 1. Nonsense is none.
+    pub fn set_pressure(&mut self, pressure: f32) {
+        self.hands.pressure = if pressure.is_finite() {
+            pressure.clamp(0.0, 1.0)
         } else {
             0.0
         };
@@ -467,11 +477,12 @@ impl Engine {
         self.let_everything_go();
     }
 
-    /// Silences everything at once and puts pedal, pitch bend and mod wheel at rest.
+    /// Silences everything at once and puts pedal, pitch bend, mod wheel and
+    /// aftertouch at rest.
     pub fn reset(&mut self) {
         self.pedal = false;
         self.bend = 0.0;
-        self.wheel = 0.0;
+        self.hands = Hands::default();
         self.self_test = None;
         self.sequencer.clear();
         (self.fingers, self.clip_notes) = (0, 0);
@@ -631,7 +642,7 @@ impl Engine {
             block_coefficient(len, self.sample_rate)
         };
         // Every note gets its own settings if it is modulated.
-        let (modulation, free, wheel) = (&self.modulation, &self.free_lfos, self.wheel);
+        let (modulation, free, hands) = (&self.modulation, &self.free_lfos, self.hands);
         let mut patches: [Option<Patch>; MAX_VOICES] = [None; MAX_VOICES];
         let mut lead = (0, self.patch);
         self.modulation_state = None;
@@ -640,11 +651,11 @@ impl Engine {
                 continue;
             }
             let mut patch = self.patch;
-            let state = voice.modulate(modulation, free, wheel, &time, &mut patch);
+            let state = voice.modulate(modulation, free, hands, &time, &mut patch);
             *slot = state.is_some().then_some(patch);
             if voice.age() >= lead.0 {
                 lead = (voice.age(), patch);
-                self.last_note = Some(voice.modulation(wheel));
+                self.last_note = Some(voice.modulation(hands));
                 self.modulation_state = state;
             }
         }
@@ -672,7 +683,11 @@ impl Engine {
             warped,
             pitch_factor: self.pitch.next_block(
                 self.bend * self.patch.bend_range * 100.0,
-                if self.wheel_vibrato { self.wheel } else { 0.0 },
+                if self.wheel_vibrato {
+                    self.hands.wheel
+                } else {
+                    0.0
+                },
                 len,
                 rate,
                 coefficient,
@@ -726,7 +741,7 @@ impl Engine {
         let moves = |part| self.modulation.moves(part);
         if moves(Part::Effects) || moves(Part::Master) {
             input.amp = 0.0;
-            input.wheel = self.wheel;
+            input.hands = self.hands;
             note.advance(&self.modulation, &self.free_lfos, input, time, &mut patch);
         }
         patch

@@ -166,6 +166,9 @@ fn controller(event: &NoteEvent<()>) -> Option<MidiMessage> {
         NoteEvent::MidiPitchBend { value, .. } if value.is_finite() => {
             Some(MidiMessage::PitchBend(value * 2.0 - 1.0))
         }
+        NoteEvent::MidiChannelPressure { pressure, .. } if pressure.is_finite() => {
+            Some(MidiMessage::Pressure(pressure))
+        }
         NoteEvent::MidiCC { cc, value, .. } => MidiMessage::from_controller(cc, value),
         _ => None,
     }

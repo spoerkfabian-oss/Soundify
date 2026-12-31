@@ -17,7 +17,7 @@ pub const LFO_COUNT: usize = 10;
 pub const MACRO_COUNT: usize = 8;
 /// Most points of an LFO shape.
 pub const MAX_LFO_POINTS: usize = 24;
-const SOURCES: usize = 1 + EXTRA_ENVELOPES + LFO_COUNT + 3 + MACRO_COUNT;
+const SOURCES: usize = 1 + EXTRA_ENVELOPES + LFO_COUNT + 5 + MACRO_COUNT;
 
 /// What moves a knob. All give values from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,6 +32,10 @@ pub enum ModSource {
     Note,
     /// The mod wheel.
     Wheel,
+    /// How hard the keys are pressed down after they were struck (aftertouch).
+    Pressure,
+    /// A value by chance that every note keeps.
+    Random,
     /// A macro knob.
     Macro(usize),
 }
@@ -41,7 +45,13 @@ impl ModSource {
     pub fn all() -> impl Iterator<Item = Self> + Clone {
         let envelopes = (0..=EXTRA_ENVELOPES).map(Self::Envelope);
         let lfos = (0..LFO_COUNT).map(Self::Lfo);
-        let others = [Self::Velocity, Self::Note, Self::Wheel];
+        let others = [
+            Self::Velocity,
+            Self::Note,
+            Self::Wheel,
+            Self::Pressure,
+            Self::Random,
+        ];
         let macros = (0..MACRO_COUNT).map(Self::Macro);
         envelopes.chain(lfos).chain(others).chain(macros)
     }
@@ -55,7 +65,9 @@ impl ModSource {
             Self::Velocity => OTHERS,
             Self::Note => OTHERS + 1,
             Self::Wheel => OTHERS + 2,
-            Self::Macro(i) => OTHERS + 3 + i.min(MACRO_COUNT - 1),
+            Self::Pressure => OTHERS + 3,
+            Self::Random => OTHERS + 4,
+            Self::Macro(i) => OTHERS + 5 + i.min(MACRO_COUNT - 1),
         }
     }
 }
@@ -84,6 +96,10 @@ pub enum Part {
 pub struct Route {
     /// What moves the knob.
     pub source: ModSource,
+    /// A second source that decides how much of the way is gone.
+    pub via: Option<ModSource>,
+    /// Bends the way of the source, -1 to 1: above 0 it starts slowly, below 0 fast.
+    pub curve: f32,
     /// Number of the knob for [`Modulation::adjust`].
     pub target: usize,
     /// What the knob belongs to.
@@ -380,11 +396,17 @@ impl Values {
         let source = route.source.index();
         let value = self.values[source];
         let way = if route.bipolar {
-            2.0 * value - 1.0
+            // Both sides alike, so that the middle stays the middle.
+            let way = 2.0 * value - 1.0;
+            bent(way.abs().min(1.0), route.curve).copysign(way)
         } else {
-            value
+            bent(value.clamp(0.0, 1.0), route.curve)
         };
-        route.depth * self.strengths[source] * way
+        let via = route.via.map_or(1.0, |v| {
+            let v = v.index();
+            self.values[v] * self.strengths[v]
+        });
+        route.depth * self.strengths[source] * way * via
     }
 }
 
@@ -418,7 +440,8 @@ impl Modulation {
     }
 
     fn used(&self) -> Used {
-        Used(self.routes().fold(0, |u, r| u | 1 << r.source.index()))
+        let sources = self.routes().flat_map(|r| [Some(r.source), r.via]);
+        Used(sources.flatten().fold(0, |used, s| used | 1 << s.index()))
     }
 
     /// Moves the knobs in `patch`. Returns where they stand.
@@ -518,6 +541,15 @@ impl FreeLfos {
     }
 }
 
+/// What the player moves besides the keys, 0 to 1.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Hands {
+    /// The mod wheel.
+    pub wheel: f32,
+    /// Aftertouch.
+    pub pressure: f32,
+}
+
 /// What does not come from the note's own envelopes and LFOs.
 #[derive(Debug, Clone, Copy)]
 pub struct NoteInput {
@@ -527,8 +559,8 @@ pub struct NoteInput {
     pub velocity: f32,
     /// MIDI note.
     pub note: u8,
-    /// 0 to 1.
-    pub wheel: f32,
+    /// Mod wheel and aftertouch.
+    pub hands: Hands,
 }
 
 /// Where the modulation of a note stands, for the interface.
@@ -584,7 +616,11 @@ impl NoteModulation {
         values.set(ModSource::Envelope(0), input.amp);
         values.set(ModSource::Velocity, input.velocity);
         values.set(ModSource::Note, f32::from(input.note.min(127)) / 127.0);
-        values.set(ModSource::Wheel, input.wheel);
+        values.set(ModSource::Wheel, input.hands.wheel);
+        values.set(ModSource::Pressure, input.hands.pressure);
+        // Like the LFOs, each with a number of its own.
+        let chance = random(self.seed, LFO_COUNT as u32, 0);
+        values.set(ModSource::Random, chance as f32 / u32::MAX as f32);
         for (i, position) in modulation.macros.iter().enumerate() {
             values.set(ModSource::Macro(i), *position);
         }

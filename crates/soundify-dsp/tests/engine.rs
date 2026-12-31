@@ -161,6 +161,8 @@ fn a_note_raised_by_modulation_has_no_audible_aliasing() {
             ..Modulation::default()
         };
         modulation.routes[0] = Some(Route {
+            via: None,
+            curve: 0.0,
             source: ModSource::Velocity,
             target: 0,
             part: Part::Oscillator(0),
