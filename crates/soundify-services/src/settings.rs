@@ -5,13 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-/// Names of the entries in the file.
-const TIMESAVER: &str = "timesaver";
-const SYSTEM_FRAME: &str = "system_frame";
-const WINDOW: &str = "window_size";
+use crate::audio::OutputWish;
 
 /// The settings. Anything missing or damaged in the file gets its default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// Let the profiler Timesaver watch the app while it is open.
     pub timesaver: bool,
@@ -19,6 +16,28 @@ pub struct Settings {
     pub system_frame: bool,
     /// Width and height of the window when it was closed last, in points of the system.
     pub window: Option<(u32, u32)>,
+    /// Where the sound goes.
+    pub output: OutputWish,
+    /// Name of the device in `output`, to show it while it is not there.
+    pub output_name: String,
+    /// Most notes at a time. `None` for as many as there can be.
+    pub voices: Option<usize>,
+    /// Listen to MIDI keyboards.
+    pub midi: bool,
+    /// Names of the MIDI keyboards that are not wanted.
+    pub midi_off: Vec<String>,
+    /// The only MIDI channel to listen to, 1 to 16.
+    pub midi_channel: Option<u8>,
+    /// Name of the touch of MIDI keyboards.
+    pub touch: String,
+    /// The mod wheel makes a vibrato.
+    pub vibrato: bool,
+    /// Show waves flat and not as a landscape when the app starts.
+    pub flat_waves: bool,
+    /// Explain controls when the mouse rests on them.
+    pub hints: bool,
+    /// Look for updates when the app starts.
+    pub updates: bool,
 }
 
 impl Default for Settings {
@@ -27,6 +46,17 @@ impl Default for Settings {
             timesaver: true,
             system_frame: false,
             window: None,
+            output: OutputWish::default(),
+            output_name: String::new(),
+            voices: None,
+            midi: true,
+            midi_off: Vec::new(),
+            midi_channel: None,
+            touch: String::new(),
+            vibrato: true,
+            flat_waves: false,
+            hints: true,
+            updates: true,
         }
     }
 }
@@ -37,13 +67,32 @@ impl Settings {
         let text = std::fs::read(file).unwrap_or_default();
         let value: Value = serde_json::from_slice(&text).unwrap_or_default();
         let default = Self::default();
-        let side = |i: usize| u32::try_from(value[WINDOW][i].as_u64()?).ok();
+        let switch = |name: &str, default| value[name].as_bool().unwrap_or(default);
+        let number = |v: &Value| u32::try_from(v.as_u64()?).ok();
+        let text = |v: &Value| v.as_str().map(str::to_owned);
+        let side = |i: usize| number(&value["window_size"][i]);
+        let names = value["midi_off"].as_array().into_iter().flatten();
         Self {
-            timesaver: value[TIMESAVER].as_bool().unwrap_or(default.timesaver),
-            system_frame: value[SYSTEM_FRAME]
-                .as_bool()
-                .unwrap_or(default.system_frame),
+            timesaver: switch("timesaver", default.timesaver),
+            system_frame: switch("system_frame", default.system_frame),
             window: side(0).zip(side(1)),
+            output: OutputWish {
+                device: text(&value["output"]),
+                sample_rate: number(&value["sample_rate"]).filter(|r| *r > 0),
+                block: number(&value["block"]).filter(|b| *b > 0),
+            },
+            output_name: text(&value["output_name"]).unwrap_or_default(),
+            voices: number(&value["voices"]).map(|v| v as usize),
+            midi: switch("midi", default.midi),
+            midi_off: names.filter_map(text).collect(),
+            midi_channel: number(&value["midi_channel"])
+                .and_then(|c| u8::try_from(c).ok())
+                .filter(|c| (1..=16).contains(c)),
+            touch: text(&value["touch"]).unwrap_or_default(),
+            vibrato: switch("vibrato", default.vibrato),
+            flat_waves: switch("flat_waves", default.flat_waves),
+            hints: switch("hints", default.hints),
+            updates: switch("updates", default.updates),
         }
     }
 
@@ -53,11 +102,24 @@ impl Settings {
             std::fs::create_dir_all(folder)?;
         }
         let entries = json!({
-            TIMESAVER: self.timesaver,
-            SYSTEM_FRAME: self.system_frame,
-            WINDOW: self.window,
+            "timesaver": self.timesaver,
+            "system_frame": self.system_frame,
+            "window_size": self.window,
+            "output": self.output.device,
+            "output_name": self.output_name,
+            "sample_rate": self.output.sample_rate,
+            "block": self.output.block,
+            "voices": self.voices,
+            "midi": self.midi,
+            "midi_off": self.midi_off,
+            "midi_channel": self.midi_channel,
+            "touch": self.touch,
+            "vibrato": self.vibrato,
+            "flat_waves": self.flat_waves,
+            "hints": self.hints,
+            "updates": self.updates,
         });
-        std::fs::write(file, format!("{entries:#}\n"))
+        soundify_files::write_whole(file, &format!("{entries:#}\n"))
     }
 }
 
@@ -79,6 +141,21 @@ mod tests {
             timesaver: false,
             system_frame: true,
             window: Some((1500, 900)),
+            output: OutputWish {
+                device: Some("alsa:hw:0".into()),
+                sample_rate: Some(96_000),
+                block: Some(128),
+            },
+            output_name: "Box".into(),
+            voices: Some(8),
+            midi: false,
+            midi_off: vec!["Keys".into(), "Pads \"2\"".into()],
+            midi_channel: Some(16),
+            touch: "Heavy".into(),
+            vibrato: false,
+            flat_waves: true,
+            hints: false,
+            updates: false,
         };
         off.save(&file).unwrap();
         assert_eq!(Settings::load(&file), off);
@@ -86,7 +163,7 @@ mod tests {
             "",
             "{",
             "[1]",
-            r#"{"timesaver": 3, "window_size": [1, -2]}"#,
+            r#"{"timesaver": 3, "window_size": [1, -2], "midi_channel": 99, "voices": "a", "midi_off": 5, "block": 0}"#,
         ] {
             std::fs::write(&file, damaged).unwrap();
             assert_eq!(Settings::load(&file), Settings::default());

@@ -184,6 +184,11 @@ impl Editor {
         self
     }
 
+    /// Shows all waves as a line, or as a landscape.
+    pub fn set_flat_waves(&mut self, flat: bool) {
+        self.waves.iter_mut().for_each(|w| w.set_flat(flat));
+    }
+
     /// Draws the whole screen and applies all input.
     pub fn show(&mut self, ui: &mut Ui, params: &dyn ParamAccess, shared: &SharedState) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);

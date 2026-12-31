@@ -72,6 +72,9 @@ pub struct Engine {
     last_key: Option<u8>,
     /// Only used while one note sounds at a time.
     held: HeldKeys,
+    /// How many of the voices may be used.
+    voice_limit: usize,
+    wheel_vibrato: bool,
 }
 
 impl Engine {
@@ -108,6 +111,8 @@ impl Engine {
             clip_notes: 0,
             last_key: None,
             held: Default::default(),
+            voice_limit: MAX_VOICES,
+            wheel_vibrato: true,
         }
     }
 
@@ -122,6 +127,20 @@ impl Engine {
             self.held.clear();
         }
         self.patch = patch;
+    }
+
+    /// Changes how many notes sound at most, 1 to [`MAX_VOICES`]. Notes above fade out.
+    pub fn set_voice_limit(&mut self, count: usize) {
+        let count = count.clamp(1, MAX_VOICES);
+        if count < self.voice_limit {
+            self.voices.iter_mut().skip(count).for_each(Voice::release);
+        }
+        self.voice_limit = count;
+    }
+
+    /// Whether the mod wheel makes a vibrato, apart from what it is assigned to.
+    pub fn set_wheel_vibrato(&mut self, on: bool) {
+        self.wheel_vibrato = on;
     }
 
     /// Changes the envelopes, LFOs and assignments. Playing notes follow without clicks.
@@ -277,6 +296,7 @@ impl Engine {
         let slot = self
             .voices
             .iter_mut()
+            .take(self.voice_limit)
             .min_by_key(|v| (!v.plays(note), v.steal_order()));
         self.notes_started += 1;
         if let Some(voice) = slot {
@@ -287,7 +307,7 @@ impl Engine {
     /// Plays the only note, in the slot of the one before if that still sounds.
     fn play_alone(&mut self, note: u8, velocity: f32) {
         let glide = self.glide_to(note);
-        let slots = self.voices.iter().enumerate();
+        let slots = self.voices.iter().take(self.voice_limit).enumerate();
         // Without one that sounds, any does.
         let newest = slots.max_by_key(|(_, v)| (v.is_active(), v.age()));
         let Some(newest) = newest.map(|(i, _)| i) else {
@@ -642,7 +662,7 @@ impl Engine {
             warped,
             pitch_factor: self.pitch.next_block(
                 self.bend * self.patch.bend_range * 100.0,
-                self.wheel,
+                if self.wheel_vibrato { self.wheel } else { 0.0 },
                 len,
                 rate,
                 coefficient,

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use soundify_model::{MidiSource, SharedState};
-use soundify_services::midi::MidiInputs;
+use soundify_services::midi::{MidiDevices, MidiInputs};
 use soundify_ui::theme;
 
 /// The MIDI keyboards and their button.
@@ -12,31 +12,56 @@ pub struct MidiButton {
     shared: Arc<SharedState>,
     /// None while switched off, so that other programs can use the keyboards.
     inputs: Option<MidiInputs>,
+    /// Names of keyboards that are not wanted.
+    off: Vec<String>,
 }
 
 impl MidiButton {
-    /// Starts to listen to all keyboards.
-    pub fn new(shared: Arc<SharedState>) -> Self {
+    /// Starts to listen to all keyboards but those named in `off`.
+    pub fn new(shared: Arc<SharedState>, on: bool, off: Vec<String>) -> Self {
         let mut button = Self {
             shared,
             inputs: None,
+            off,
         };
-        button.switch(true);
+        button.switch(on);
         button
     }
 
-    fn switch(&mut self, on: bool) {
+    /// Whether it listens.
+    pub fn is_on(&self) -> bool {
+        self.inputs.is_some()
+    }
+
+    /// The keyboards of the moment.
+    pub fn devices(&self) -> MidiDevices {
+        self.inputs
+            .as_ref()
+            .map(MidiInputs::devices)
+            .unwrap_or_default()
+    }
+
+    /// Changes which keyboards are not wanted.
+    pub fn set_off(&mut self, off: Vec<String>) {
+        if let Some(inputs) = &self.inputs {
+            inputs.set_off(off.clone());
+        }
+        self.off = off;
+    }
+
+    /// Starts or stops to listen.
+    pub fn switch(&mut self, on: bool) {
         self.inputs = on.then(|| {
             let shared = self.shared.clone();
-            MidiInputs::start(move || {
+            MidiInputs::start(self.off.clone(), move || {
                 let mut keyboard = MidiSource::new(shared.clone());
                 move |bytes: &[u8]| keyboard.receive(bytes)
             })
         });
     }
 
-    /// Draws the button.
-    pub fn show(&mut self, ui: &mut egui::Ui) {
+    /// Draws the button. True if it was clicked.
+    pub fn show(&self, ui: &mut egui::Ui) -> bool {
         let devices = self.inputs.as_ref().map(MidiInputs::devices);
         let mut lines = Vec::new();
         let (text, color) = match devices {
@@ -57,6 +82,8 @@ impl MidiButton {
                 let in_use =
                     |name| format!("{name}: cannot be opened, probably used by another program");
                 lines.extend(devices.refused.into_iter().map(in_use));
+                let off = |name| format!("{name}: switched off in the settings");
+                lines.extend(devices.off.into_iter().map(off));
                 ("MIDI", color)
             }
         };
@@ -66,8 +93,6 @@ impl MidiButton {
                 .to_owned(),
         );
         let button = ui.button(egui::RichText::new(text).color(color));
-        if button.on_hover_text(lines.join("\n")).clicked() {
-            self.switch(self.inputs.is_none());
-        }
+        button.on_hover_text(lines.join("\n")).clicked()
     }
 }

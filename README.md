@@ -32,7 +32,8 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 - Presets: **⏴** and **⏵** beside the name step through them. Click the name for the page with all of them: categories, search, **☆** for favourites; one click loads a sound. To keep your own, type a name (and a category) there and click **Save**. A `*` behind the name means that you changed something. In the presets, macro 1 (and the mod wheel) opens the filter, macro 2 is the reverb, macro 3 the delay, macro 4 the distortion.
 - **⟲** and **⟳** undo and redo up to 100 steps (app: also Ctrl+Z and Ctrl+Y). **A** / **B** keeps two sounds to compare: click to change over, right-click to copy this one to the other side.
 - The app opens with the sound you had last. Your presets are files in `%APPDATA%\Soundify\presets` (Windows) or `~/.config/soundify/presets` (Linux), the same for app and plugin.
-- The app's window: drag its top row to move it, double-click there for full size, drag an edge or corner to resize; everything in it grows with it. If that does not work on your system, click **⚙** and **Title bar of the system**.
+- The app's window: drag its top row to move it, double-click there for full size, drag an edge or corner to resize; everything in it grows with it. If that does not work on your system, click **⚙**, **Look** and **Title bar of the system**.
+- **⚙** opens the settings of the app. **Sound**: which output plays, sample rate, block size (small answers faster, large stutters less) and how many notes sound at a time. **MIDI**: which keyboards, one channel or all, a light or heavy touch, vibrato of the mod wheel. **Look**: 3D or 2D waves, explanations, title bar. **Files and updates**: folders of your presets and downloaded instruments, updates at the start, Timesaver. They belong to the app, not to a sound, and the plugin has none of them.
 - The plugin's window: choose its size with **🔍** beside the self-test, then close and open it.
 - Live view: the waveform and the frequencies of what is playing stand beside the name. Click them for a large window; there the mouse shows frequency, key and loudness.
 - MIDI keyboards (app): connect one and play. The **MIDI** button in the top row shows their names and switches them off, which other programs on Windows may need.
@@ -93,7 +94,7 @@ The app is ready for [Timesaver](https://github.com/spoerkfabian-oss/Timesaver),
 1. Start Soundify and Timesaver, in any order.
 2. Click **Live** in Timesaver. It shows one program at a time, so close others that it could watch.
 
-Soundify looks for Timesaver on the same computer once a second and records only while it is open. Nothing leaves the computer. To switch this off, click **⚙** and **Let Timesaver watch**. The plugin does not contain it.
+Soundify looks for Timesaver on the same computer once a second and records only while it is open. Nothing leaves the computer. To switch this off, click **⚙**, **Files and updates** and **Let Timesaver watch**. The plugin does not contain it.
 
 `soundify --profile my.trace` writes a file instead, which Timesaver opens later.
 

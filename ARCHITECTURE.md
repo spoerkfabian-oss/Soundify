@@ -64,6 +64,8 @@ Effect parameters have one table row each in `effect_params.rs`: key, range, tex
 
 **Mono and glide** (`voicing.rs`). `HeldKeys` remembers the held keys in their order while only one note may sound; `Engine::play_alone` keeps it in one slot, so nothing clicks. A `Glide` belongs to a voice and is an offset in semitones that runs to 0. Keys, sequencer, arpeggiator and self-test all go through `start_note` and `release`, so it works the same for all of them.
 
+**Settings of the app.** `SettingsWindow` owns the `Settings` and writes `settings.json` at every change. What concerns playing goes to `PlayerRules` in `SharedState`, a few atomics that MIDI keyboards and the audio thread read; the plugin leaves them at rest. `AudioOutput::open` takes an `OutputWish` and falls back step by step: the wanted device as wished, the same with its own settings, the one of the system.
+
 ## Watching with Timesaver
 
 The app starts a live recording (`Monitor`): a background thread looks for Timesaver on `127.0.0.1:47800` once a second, and the measuring points store nothing until it answers. The window thread registers itself; for the sound, a `ThreadToken` with its buffer is made before the output opens and entered in every callback, so the audio thread never allocates. The token belongs to one recording, so switching Timesaver on again opens the sound output anew.

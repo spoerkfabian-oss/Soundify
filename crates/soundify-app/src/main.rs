@@ -9,6 +9,7 @@ mod last_sound;
 mod midi_button;
 mod monitor;
 mod send_button;
+mod settings_window;
 mod sound;
 mod update_window;
 mod window_bar;

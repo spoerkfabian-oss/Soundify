@@ -171,12 +171,15 @@ pub struct MidiSource {
     /// It has moved pitch bend or mod wheel away from rest.
     bent: bool,
     wheeled: bool,
+    /// The only channel it listened to at the last message.
+    channel: Option<u8>,
 }
 
 impl MidiSource {
     /// A keyboard without a key down.
     pub fn new(shared: Arc<SharedState>) -> Self {
         Self {
+            channel: shared.rules().channel(),
             shared,
             held: 0,
             pedal: false,
@@ -190,10 +193,22 @@ impl MidiSource {
         let Some(message) = MidiMessage::parse(bytes) else {
             return;
         };
+        let channel = self.shared.rules().channel();
+        if channel != self.channel {
+            // What the channel of before still holds would never end.
+            self.release(Keys::MAX);
+            self.rest();
+            self.channel = channel;
+        }
+        let from = bytes.first().map(|status| (status & 0x0F) + 1);
+        if channel.is_some() && channel != from {
+            return;
+        }
         let state = self.shared.midi();
         match message {
             MidiMessage::NoteOn { note, velocity } => {
                 let key = 1 << note;
+                let velocity = self.shared.rules().touch().apply(velocity);
                 state.press(note, velocity, self.held & key == 0);
                 self.held |= key;
             }
@@ -446,6 +461,24 @@ mod tests {
         drop(k);
         assert_eq!(s.blocks(LONG), 0);
         assert_eq!(s.shared.midi().bend.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn one_channel_can_be_chosen_while_keys_are_down() {
+        let mut s = Setup::new();
+        let mut k = s.keyboard();
+        k.receive(&[0x90, 60, 100]);
+        k.receive(&[0xB0, 64, 127]);
+        s.shared.rules().set_channel(Some(3));
+        // Not for channel 3, but a sign of life: the note of before must end.
+        k.receive(&[0x80, 60, 0]);
+        k.receive(&[0x91, 62, 100]);
+        assert_eq!(s.blocks(LONG), 0);
+        k.receive(&[0x92, 62, 100]);
+        k.receive(&[0x81, 62, 0]);
+        assert_eq!(s.blocks(LONG), 1);
+        k.receive(&[0x82, 62, 0]);
+        assert_eq!(s.blocks(LONG), 0);
     }
 
     #[test]

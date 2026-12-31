@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use assert_no_alloc::assert_no_alloc;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
+use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, SupportedBufferSize};
 
 /// Longest stretch rendered at once.
 const MAX_FRAMES: usize = 1024;
@@ -31,38 +31,159 @@ pub enum AudioError {
     System(#[from] cpal::Error),
 }
 
+/// What the user wants. What the device cannot do is replaced by its own settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutputWish {
+    /// [`OutputDevice::id`], or none for the one that the system uses.
+    pub device: Option<String>,
+    /// Samples per second.
+    pub sample_rate: Option<u32>,
+    /// Samples per block: few answer quickly, many stutter less.
+    pub block: Option<u32>,
+}
+
+/// A device that can play sound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputDevice {
+    /// Stays the same when the program starts again.
+    pub id: String,
+    /// Name for people.
+    pub name: String,
+}
+
+/// All devices that can play sound. Can take a while.
+pub fn output_devices() -> Vec<OutputDevice> {
+    let devices = cpal::default_host().output_devices();
+    let devices = devices.into_iter().flatten().filter_map(|d| {
+        Some(OutputDevice {
+            id: d.id().ok()?.to_string(),
+            name: d.description().ok()?.name().to_owned(),
+        })
+    });
+    // Linux offers one that throws everything away.
+    let devices = devices.filter(|d| d.id != "alsa:null");
+    let mut all: Vec<OutputDevice> = devices.collect();
+    // Two of the same name could not be told apart.
+    let names: Vec<String> = all.iter().map(|d| d.name.clone()).collect();
+    for device in &mut all {
+        if names.iter().filter(|n| **n == device.name).count() > 1 {
+            let place = device.id.split_once(':').map_or(&*device.id, |(_, p)| p);
+            device.name = format!("{} ({place})", device.name);
+        }
+    }
+    all
+}
+
+/// The settings of `device` that come closest to the wish.
+fn choose(
+    device: &cpal::Device,
+    wish: &OutputWish,
+) -> Result<(cpal::StreamConfig, SampleFormat), cpal::Error> {
+    let mut supported = device.default_output_config()?;
+    if let Some(rate) = wish.sample_rate.filter(|r| *r != supported.sample_rate()) {
+        let same = |c: &cpal::SupportedStreamConfigRange| {
+            c.channels() == supported.channels() && c.sample_format() == supported.sample_format()
+        };
+        let ranges = device.supported_output_configs();
+        let mut ranges = ranges.into_iter().flatten().filter(same);
+        if let Some(found) = ranges.find_map(|c| c.try_with_sample_rate(rate)) {
+            supported = found;
+        }
+    }
+    let mut config = supported.config();
+    if let Some(block) = wish.block {
+        let block = match *supported.buffer_size() {
+            SupportedBufferSize::Range { min, max } => block.max(min).min(max),
+            SupportedBufferSize::Unknown => block,
+        };
+        config.buffer_size = BufferSize::Fixed(block);
+    }
+    Ok((config, supported.sample_format()))
+}
+
 /// A running output. Dropping it stops the sound.
 pub struct AudioOutput {
+    /// Playing as long as it exists.
     _stream: cpal::Stream,
     failed: Arc<AtomicBool>,
     sample_rate: u32,
+    block: Option<u32>,
+    is_wanted: bool,
 }
 
 impl AudioOutput {
-    /// Opens the default device with its own settings. `make` creates the sound source for
-    /// the device's sample rate.
-    pub fn open<R: Render>(make: impl FnOnce(f32) -> R) -> Result<Self, AudioError> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or(AudioError::NoDevice)?;
-        let supported = device.default_output_config()?;
-        let config = supported.config();
+    /// Opens a device. `make` creates the sound source for its sample rate; it is called again
+    /// if the device refuses the wish and is opened with its own settings.
+    pub fn open<R: Render>(wish: &OutputWish, make: impl Fn(f32) -> R) -> Result<Self, AudioError> {
+        let host = cpal::default_host();
+        let wanted = wish.device.as_ref().map(|id| {
+            let id = id.parse().ok()?;
+            host.device_by_id(&id)
+        });
+        if let Some(Some(device)) = &wanted {
+            let output = Self::open_device(device, wish, &make);
+            if output.is_ok() {
+                return output;
+            }
+        }
+        // Unplugged, or it does not work: better another one than silence.
+        let device = host.default_output_device().ok_or(AudioError::NoDevice)?;
+        let output = Self::open_device(&device, wish, &make)?;
+        Ok(Self {
+            is_wanted: wanted.is_none(),
+            ..output
+        })
+    }
+
+    fn open_device<R: Render>(
+        device: &cpal::Device,
+        wish: &OutputWish,
+        make: &impl Fn(f32) -> R,
+    ) -> Result<Self, AudioError> {
+        let first = choose(device, wish)
+            .map_err(AudioError::from)
+            .and_then(|(config, format)| Self::start(device, config, format, make));
+        if first.is_ok() || (wish.sample_rate, wish.block) == (None, None) {
+            return first;
+        }
+        let (config, format) = choose(device, &OutputWish::default())?;
+        Self::start(device, config, format, make)
+    }
+
+    fn start<R: Render>(
+        device: &cpal::Device,
+        config: cpal::StreamConfig,
+        format: SampleFormat,
+        make: &impl Fn(f32) -> R,
+    ) -> Result<Self, AudioError> {
         let sample_rate = config.sample_rate;
         let failed = Arc::new(AtomicBool::new(false));
         let source = make(sample_rate as f32);
-        let stream = match supported.sample_format() {
-            SampleFormat::F32 => build::<f32, R>(&device, config, source, &failed),
-            SampleFormat::I32 => build::<i32, R>(&device, config, source, &failed),
-            SampleFormat::I16 => build::<i16, R>(&device, config, source, &failed),
-            SampleFormat::U16 => build::<u16, R>(&device, config, source, &failed),
+        let stream = match format {
+            SampleFormat::F32 => build::<f32, R>(device, config, source, &failed),
+            SampleFormat::I32 => build::<i32, R>(device, config, source, &failed),
+            SampleFormat::I16 => build::<i16, R>(device, config, source, &failed),
+            SampleFormat::U16 => build::<u16, R>(device, config, source, &failed),
             other => return Err(AudioError::Format(other)),
         }?;
         stream.play()?;
         Ok(Self {
+            block: stream.buffer_size().ok(),
             _stream: stream,
             failed,
             sample_rate,
+            is_wanted: true,
         })
+    }
+
+    /// False if another device plays because the wanted one is missing or refuses.
+    pub fn is_wanted_device(&self) -> bool {
+        self.is_wanted
+    }
+
+    /// Samples per block, if the system tells.
+    pub fn block(&self) -> Option<u32> {
+        self.block
     }
 
     /// True once the device has stopped working, for example because it was unplugged.

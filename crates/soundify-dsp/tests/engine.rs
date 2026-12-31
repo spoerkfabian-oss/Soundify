@@ -737,6 +737,31 @@ fn glides_start_at_the_note_that_was_heard_last() {
 }
 
 #[test]
+fn fewer_voices_and_no_vibrato_can_be_asked_for() {
+    let mut e = engine(patch());
+    (40..56).for_each(|n| e.note_on(n, 1.0));
+    render(&mut e, 4_800);
+    assert_eq!(e.active_voices(), MAX_VOICES);
+    e.set_voice_limit(4);
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 4);
+    (60..70).for_each(|n| e.note_on(n, 1.0));
+    render(&mut e, 4_800);
+    assert_eq!(e.active_voices(), 4);
+    let mut p = patch();
+    p.oscillators[0].position = 0.0;
+    let mut e = engine(p);
+    e.set_wheel_vibrato(false);
+    e.set_mod_wheel(1.0);
+    e.note_on(69, 1.0);
+    render(&mut e, 4_800);
+    for _ in 0..20 {
+        let (l, _) = render(&mut e, 2_400);
+        assert!((sine_hz(&l) / 440.0 - 1.0).abs() < 1.0e-3);
+    }
+}
+
+#[test]
 fn the_gliding_pitch_ends_where_the_steps_are() {
     let play = |change: &dyn Fn(&mut Patch)| {
         let mut p = patch();

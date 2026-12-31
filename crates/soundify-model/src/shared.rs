@@ -7,6 +7,7 @@ use crate::midi::MidiState;
 use crate::own_room::RoomStore;
 use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
+use crate::player_rules::PlayerRules;
 use crate::scope::Scope;
 use soundify_dsp::{ModulationState, Transport, LFO_COUNT};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -82,6 +83,7 @@ pub struct SharedState {
     /// The step of the arpeggiator that sounds, counted from 1; 0 for none.
     arp_step: AtomicU32,
     scope: Scope,
+    rules: PlayerRules,
 }
 
 /// Where the modulation of the newest note stands, as `f32` bits. NaN if there is none.
@@ -103,6 +105,11 @@ impl Default for Modulated {
 }
 
 impl SharedState {
+    /// How the app plays, whatever the sound is.
+    pub fn rules(&self) -> &PlayerRules {
+        &self.rules
+    }
+
     /// The own wavetables. Not for the audio thread.
     pub fn own_tables(&self) -> &OwnTables {
         &self.own_tables

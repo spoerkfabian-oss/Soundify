@@ -14,6 +14,7 @@ mod own_sample;
 mod own_store;
 mod own_table;
 mod params;
+mod player_rules;
 mod preset;
 mod scope;
 mod shared;
@@ -38,6 +39,7 @@ pub use params::{
     envelope_settings, patch, ArpParams, ClipParams, FilterParams, LfoParams, OscParam, Oscillator,
     ParamId, ParamSpec,
 };
+pub use player_rules::{PlayerRules, Touch};
 pub use preset::{Fields, History, Preset, Snapshot};
 pub use scope::{Scope, SCOPE_LEN};
 pub use shared::{Keys, SharedState};
