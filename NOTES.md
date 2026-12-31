@@ -110,6 +110,7 @@
 | 2026-12-31 | The `.rpm` is made with `rpmbuild` from a spec file (`soundify-app/rpm`) and tried in a Fedora container by the workflow; plugins go to `/usr/lib` as in the `.deb` | cargo-packager makes no `.rpm`; VST3 and CLAP name that folder for all systems |
 | 2026-12-31 | Waves are read four samples at a time, written so that the compiler uses SIMD on every 64-bit processor | twice as fast without `unsafe` and without a second version for newer processors |
 | 2026-12-31 | Speed is measured as the fastest of eight short parts | other programs on the computer made single measurements useless |
+| 2026-12-31 | The licence list is made by our own `xtask` from `cargo metadata`, not by `cargo-about` | nothing to install, and the check notices a changed library. A library without a text of its own gets the usual text with its authors; where MIT and Apache are offered, the MIT text stands there |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.

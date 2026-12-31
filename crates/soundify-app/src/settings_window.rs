@@ -24,6 +24,8 @@ const BLOCKS: &[u32] = if cfg!(windows) {
 } else {
     &[64, 128, 256, 512, 1_024, 2_048]
 };
+/// Written by `cargo xtask licences`.
+const LICENCES: &str = include_str!("../../../THIRD-PARTY.txt");
 /// A pause that nobody waits for.
 const NEVER: f32 = 1.0e6;
 
@@ -33,14 +35,16 @@ enum Page {
     Midi,
     Look,
     Files,
+    Licences,
 }
 
 impl Page {
-    const ALL: [(Self, &'static str); 4] = [
+    const ALL: [(Self, &'static str); 5] = [
         (Self::Sound, "Sound"),
         (Self::Midi, "MIDI"),
         (Self::Look, "Look"),
         (Self::Files, "Files and updates"),
+        (Self::Licences, "Licences"),
     ];
 }
 
@@ -170,6 +174,7 @@ impl SettingsWindow {
                             Page::Midi => self.midi(ui, &mut parts),
                             Page::Look => self.look(ui, &mut parts),
                             Page::Files => self.files(ui, &mut parts),
+                            Page::Licences => licences(ui),
                         }
                     });
                 });
@@ -443,6 +448,24 @@ impl SettingsWindow {
             },
         );
     }
+}
+
+/// Soundify's licence and those of everything inside it.
+fn licences(ui: &mut Ui) {
+    let font = egui::FontId::monospace(10.0);
+    let height = ui.fonts(|f| f.row_height(&font));
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let lines: Vec<_> = LICENCES.lines().collect();
+    // Some lines are longer than the window is wide.
+    egui::ScrollArea::both()
+        .auto_shrink(false)
+        .max_height(SIZE.y)
+        .show_rows(ui, height, lines.len(), |ui, rows| {
+            for line in lines.get(rows).unwrap_or_default() {
+                let text = RichText::new(*line).font(font.clone());
+                ui.add(egui::Label::new(text).extend());
+            }
+        });
 }
 
 fn show_hints(ctx: &egui::Context, on: bool) {

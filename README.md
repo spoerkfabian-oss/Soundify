@@ -91,6 +91,7 @@ cargo run --release -p soundify-app
 
 ```bash
 cargo xtask bundle soundify-plugin --release
+cargo xtask licences   # after changing a library; the check asks for it
 ```
 
 All steps, tests and the Linux packages needed: [CLAUDE.md](CLAUDE.md). How it works: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -108,6 +109,6 @@ Soundify looks for Timesaver on the same computer once a second and records only
 
 ## Licence
 
-[GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE). The libraries and fonts inside have their own licences: [THIRD-PARTY.txt](THIRD-PARTY.txt), in the app under **⚙**, **Licences**.
 
 The built-in and downloadable instruments come from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), which is in the public domain (CC0).

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 nih_plug_xtask.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
