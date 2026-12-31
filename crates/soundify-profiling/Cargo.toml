@@ -13,7 +13,7 @@ publish.workspace = true
 on = ["dep:trace-client"]
 
 [dependencies]
-trace-client = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "dda23d2e8819e92fb97a9c59f67a395a7c04d35c", optional = true }
+trace-client = { git = "https://github.com/spoerkfabian-oss/Timesaver", rev = "32942f2ebcee03b3792306993b147fe18a5088d1", optional = true }
 
 [dev-dependencies]
 assert_no_alloc.workspace = true

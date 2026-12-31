@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use soundify_model::{Instrument, SharedState};
-use soundify_profiling::{frame_mark, prepare_thread, zone, Recording, ThreadToken};
+use soundify_profiling::{frame_mark, prepare_thread, set_program, zone, Recording, ThreadToken};
 
 /// Ends the program at an allocation inside `assert_no_alloc`.
 #[global_allocator]
@@ -40,6 +40,7 @@ fn play(mut token: ThreadToken) -> ThreadToken {
 fn the_engine_is_recorded_without_allocations() {
     let _one = ONE.lock().unwrap();
     let file = std::env::temp_dir().join(format!("soundify-{}.trace", std::process::id()));
+    set_program("Soundify", "build-7");
     let recording = Recording::file(&file).unwrap();
     assert!(recording.is_connected());
     let token = play(prepare_thread("Audio"));
@@ -49,6 +50,10 @@ fn the_engine_is_recorded_without_allocations() {
     play(prepare_thread("Audio"));
     let trace = std::fs::read(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
+    // Timesaver shows whose numbers these are.
+    for text in [&b"Soundify"[..], b"build-7"] {
+        assert!(trace.windows(text.len()).any(|t| t == text));
+    }
     // 100 blocks with 8 control blocks each, and at least two events for every one.
     assert!(trace.len() > 2_000, "{} bytes", trace.len());
 }

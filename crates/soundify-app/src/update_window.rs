@@ -8,7 +8,7 @@ use eframe::egui;
 use soundify_services::update::{self, Progress, Release, UpdateError, RELEASES_PAGE};
 
 /// Number of this build; none if it was not built by the release workflow.
-const BUILD: Option<&str> = option_env!("SOUNDIFY_BUILD");
+pub const BUILD: Option<&str> = option_env!("SOUNDIFY_BUILD");
 
 /// This build's number.
 fn current_build() -> Option<u64> {
