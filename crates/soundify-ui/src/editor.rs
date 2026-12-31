@@ -13,6 +13,7 @@ use soundify_model::{
 };
 
 use crate::arp_panel::arp_panel;
+use crate::book::Book;
 use crate::choice_menu::choice_menu;
 use crate::clip_panel::ClipPanel;
 use crate::effects_panel::EffectsPanel;
@@ -144,6 +145,7 @@ pub struct Editor {
     clips: ClipPanel,
     scope: ScopeView,
     presets: Presets,
+    book: Book,
 }
 
 impl Editor {
@@ -170,6 +172,7 @@ impl Editor {
             clips: ClipPanel::default(),
             scope: ScopeView::default(),
             presets: Presets::new(computer_keys),
+            book: Book::default(),
             hint: if computer_keys {
                 "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
             } else {
@@ -215,6 +218,7 @@ impl Editor {
         for editor in &mut self.table_editors {
             editor.show(ui.ctx(), params, shared, self.tables.library());
         }
+        self.book.show(ui.ctx(), sound, &mut self.presets);
         match self.tab {
             Tab::Oscillators => self.oscillators(ui, sound),
             Tab::Mixer => mixer(ui, sound, TAB_HEIGHT),
@@ -315,6 +319,9 @@ impl Editor {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
                     self_test(ui, shared);
+                    // Beside the place for the program around the screen.
+                    ui.add_space(26.0);
+                    self.book.button(ui);
                 });
                 ui.horizontal(|ui| self.tabs(ui));
             });

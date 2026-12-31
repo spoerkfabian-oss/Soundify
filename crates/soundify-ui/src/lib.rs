@@ -4,6 +4,7 @@
 pub use egui;
 
 mod arp_panel;
+mod book;
 mod choice_menu;
 mod clip_ideas;
 mod clip_panel;

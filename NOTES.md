@@ -106,6 +106,7 @@
 | 2026-12-31 | The settings window has no quality of oversampling and no folder for recordings, unlike the first plan | the best quality is always on and affordable, and recordings live inside of the sounds; there would be nothing to choose |
 | 2026-12-31 | Number of notes, MIDI channel, touch and vibrato are rules of the app (`PlayerRules`), not parameters | a DAW project must sound the same on every computer |
 | 2026-12-31 | A missing output is replaced by the one of the system; "Try again" goes back | sound matters more than the right box, and looking for it all the time can disturb the sound |
+| 2026-12-31 | The learning book shows the real knobs instead of pictures, and lives in the interface crate, so the plugin has it too | pictures get old with every change; its language is kept in a small file that app and plugin share |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.

@@ -265,6 +265,25 @@ impl Presets {
         }
     }
 
+    /// The sound of the moment, to come back to it later.
+    pub fn now(&self, sound: &Sound) -> Snapshot {
+        self.history.current(sound.params, sound.shared)
+    }
+
+    /// Plays a sound that is not in the list. Undo brings the one before back.
+    pub fn put_on(&mut self, sound: &Sound, preset: &Preset) {
+        let change = |params: &dyn ParamAccess| preset.apply(params, sound.shared);
+        self.history.exchange(sound.params, sound.shared, change);
+        (self.fresh, self.current) = (true, None);
+    }
+
+    /// Goes back to a sound from [`Self::now`].
+    pub fn bring_back(&mut self, sound: &Sound, before: &Snapshot) {
+        let change = |params: &dyn ParamAccess| before.apply(params, sound.shared);
+        self.history.exchange(sound.params, sound.shared, change);
+        (self.fresh, self.current) = (true, None);
+    }
+
     fn load(&mut self, params: &dyn ParamAccess, shared: &SharedState, entry: &Entry) {
         self.asked = None;
         let preset = match &entry.source {

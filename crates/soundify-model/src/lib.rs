@@ -23,7 +23,7 @@ mod value;
 
 pub use choices::{shared_warps, Choice};
 pub use clip_store::ClipStore;
-pub use factory_presets::{factory_presets, FactoryPreset};
+pub use factory_presets::{factory_presets, sound_from_text, FactoryPreset};
 pub use instrument::Instrument;
 pub use instrument_store::{
     InstrumentChoice, InstrumentLoader, InstrumentSource, InstrumentStatus, InstrumentStore,

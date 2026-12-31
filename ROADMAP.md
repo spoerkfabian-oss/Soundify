@@ -68,7 +68,7 @@ Built by this session now (owner, 2026-12-27), after phase 5b.
 
 ## Phase 7 — Polish
 - [x] Settings window with pages (**⚙**): Sound, MIDI, Look, Files and updates
-- [ ] Learning book inside the app (same wish), in German and English; the names of the controls stay English: chapters at the left, one page each at the right, with pictures of the real controls and "Try it" buttons that set a sound. Chapters: first sound, oscillators and wavetables, warps, recordings and grains, filters, envelopes and LFOs, modulation, effects, arpeggiator, use in a DAW, keys and mouse, when something does not work
+- [x] Learning book in app and plugin (**?**), in English and German, with real knobs and sounds to try
 - [x] Package with self-update for Ubuntu, Zorin and Debian (.deb)
 - [ ] The same for Fedora (.rpm)
 - [ ] Performance: SIMD, skipping of silent parts
