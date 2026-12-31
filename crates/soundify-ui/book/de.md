@@ -1,14 +1,14 @@
 # Der erste Klang
 Soundify macht Klang aus kleinen Wellen, die sich sehr schnell wiederholen. Du suchst die Wellen aus, formst sie und bringst sie in Bewegung.
 - Klick auf den Knopf hier unten. Er lädt einen Klang.
-- Spiel ihn mit den Tasten **A S D F G H J** deines Computers, mit einem MIDI-Keyboard, oder klick unten auf das Klavier.
+- Klick unten auf das Klavier oder spiel auf einem MIDI-Keyboard. In der App spielen auch die Tasten **A S D F G H J** deines Computers.
 - Dreh am Regler: linke Maustaste darauf gedrückt halten und die Maus hoch oder runter bewegen.
 > Eine einfache, helle Welle | a_position 67 %; f_cutoff 20 kHz; f_type Low 24; amp_release 200 ms
 = filter_cutoff
 **CUTOFF** nimmt dem Klang das Helle weg. Das ist der wichtigste Regler überhaupt.
 ## Fertige Klänge
 Klick oben in der Mitte auf den Namen. Dort gibt es etwa 150 Klänge in Gruppen und eine Suche. Ein Klick lädt einen davon.
-- **MACRO 1** öffnet bei den meisten den Filter, **MACRO 2** bringt Hall dazu, **MACRO 3** Echo, **MACRO 4** Verzerrung.
+- **MACRO 1** öffnet bei den meisten den Filter. **MACRO 2**, **3** und **4** ändern Hall, Echo und Verzerrung, wo ein Klang sie hat.
 - Einen eigenen Klang behältst du so: auf dieser Seite einen Namen eintippen und auf **Save** klicken.
 - Der Pfeil **⟲** oben macht alles rückgängig, auch das, was dieses Buch lädt.
 
@@ -40,13 +40,14 @@ Ein Warp, der still steht, ist nur der halbe Spaß. Zieh einen LFO auf seinen Re
 # Aufnahmen und Körner
 Klick auf den Namen eines Oszillators, zum Beispiel **OSC A**. Dort wählst du, was er spielt:
 - **Wavetable**: Wellen, wie in den Kapiteln davor.
-- **Sample**: eine eigene Aufnahme. Klick auf den Import-Knopf oder zieh eine Datei hinein (WAV, MP3, FLAC, OGG, AIFF).
-- **Granular**: spielt viele winzige Stücke der Aufnahme zugleich. Gut für Wolken und Flächen.
+- **Sample**: eine eigene Aufnahme. Klick auf das Bild und wähle eine Datei (WAV, MP3, FLAC, OGG, AIFF).
+- **Grains**: spielt viele winzige Stücke der Aufnahme zugleich. Gut für Wolken und Flächen.
 - **Spectral**: zerlegt die Aufnahme in ihre Töne, damit du sie einfrieren und dehnen kannst.
-- **Instrument**: viele Aufnahmen für die verschiedenen Tasten. Drei sind eingebaut, weitere lädst du mit einem Klick herunter, und eigene SFZ-Dateien gehen auch.
+- **Instrument**: viele Aufnahmen für die verschiedenen Tasten. Drei sind eingebaut, weitere lädst du in der App mit einem Klick herunter, und eigene SFZ-Dateien gehen auch.
 > Ein Xylophon | a_instrument Xylophone; rev_mix 20 %
-> Eine Trommel auf jeder Taste | a_instrument Darbuka
-Aufnahmen werden in deinem Klang und in deinem DAW-Projekt mitgespeichert. Nur SFZ-Instrumente bleiben Dateien auf deinem Computer.
+> Fünf Schläge auf einer Trommel | a_instrument Darbuka
+Die Trommel liegt auf fünf Tasten, auf dem Klavier von **C4** bis **E4**. Mit den Computertasten drückst du einmal den **Pfeil nach rechts**: Dann spielen **A W S E D** die Trommel, und beim Xylophon klingen alle Tasten.
+Aufnahmen werden in deinem Klang und in deinem DAW-Projekt mitgespeichert. Instrumente nicht: Ein anderer Computer braucht denselben Download oder dieselbe SFZ-Datei.
 
 # Filter
 Ein Filter nimmt einen Teil des Klangs weg. **Low** lässt das Tiefe durch, **High** das Helle, **Band** die Mitte.
@@ -57,6 +58,7 @@ Ein Filter nimmt einen Teil des Klangs weg. **Low** lässt das Tiefe durch, **Hi
 > Dunkel und rund | a_position 67 %; f_type Low 24; f_cutoff 400 Hz; f_resonance 20 %
 > Dünn und luftig | a_position 67 %; f_type High 24; f_cutoff 1.5 kHz
 > Ein Filter, der spricht | a_position 67 %; f_type Vowel; f_cutoff 600 Hz; f_resonance 60 %
+Lade einen davon, dann dreh:
 = filter_cutoff filter_resonance filter_drive
 Die bunten Knöpfe **A B C SUB NOISE** wählen, was durch den Filter geht. Mit **2** kommst du zum zweiten Filter.
 
@@ -92,8 +94,9 @@ Effekte verändern am Ende den ganzen Klang. Klick oben links auf **FX**. Ein Kl
 - **Chorus**, **Phaser** und **Flanger** lassen ihn schwimmen.
 - **Distortion** macht ihn rau, **Compressor** dicht und laut.
 - **EQ** macht tiefe, mittlere oder hohe Teile lauter oder leiser.
-> Trocken | a_position 67 %; amp_decay 300 ms; amp_sustain -inf dB; amp_release 200 ms
+> Trocken | a_position 67 %; amp_decay 300 ms; amp_sustain -inf dB; amp_release 200 ms; rev_type Hall; rev_mix 0 %; del_mix 0 %
 > Dasselbe in einem Saal, mit Echo | a_position 67 %; amp_decay 300 ms; amp_sustain -inf dB; amp_release 200 ms; rev_type Hall; rev_mix 35 %; del_mix 30 %
+Lade einen davon, dann dreh: Der linke Regler ist der Hall, der rechte das Echo.
 = fx_reverb_mix fx_delay_mix
 Bei einem Bass nimm wenig Hall: Tiefe Töne in einem großen Raum werden matschig.
 
@@ -128,18 +131,18 @@ Soundify ist auch ein Plugin (VST3 und CLAP) für Programme wie Musiton.
 
 # Tasten und Maus
 - **A S D F G H J K L**: weiße Tasten. **W E T Z U O P**: schwarze Tasten (auf englischen Tastaturen Y statt Z). Nur in der App.
-- Pfeil **links** und **rechts**: eine Oktave tiefer oder höher.
+- Pfeil **links** und **rechts**: eine Oktave tiefer oder höher. Nur in der App.
 - **Strg+Z** und **Strg+Y**: rückgängig und wiederholen. Nur in der App.
 - Regler: hoch oder runter ziehen. Mit **Umschalt** geht es in kleinen Schritten. Das Mausrad geht auch.
 - Doppelklick auf einen Regler: zurück zum Anfangswert.
 - Rechtsklick auf einen Regler: seine Modulation.
 - Klick auf eine Welle: 2D oder 3D. Hoch oder runter ziehen: **WT POS**.
-- **A** und **B** neben dem Namen behalten zwei Klänge, damit du sie vergleichen kannst.
+- **A** neben dem Namen: Ein Klick wechselt zu einem zweiten Klang, **B**, und wieder zurück, damit du sie vergleichen kannst.
 
 # Wenn etwas nicht geht
 ## Ich höre nichts
-- Siehst du Zahlen bei **Voices**, wenn du spielst? Dann schau auf **MASTER** und auf die Lautstärke deines Computers.
-- Keine Zahlen? Klick einmal ins Fenster, damit es deine Tasten bekommt. Wenn du in ein Feld getippt hast, drück **Esc**.
+- Steigt die Zahl bei **Voices**, wenn du spielst? Dann schau auf **MASTER** und auf die Lautstärke deines Computers.
+- Bleibt sie bei 0? App: Klick einmal ins Fenster, damit es deine Tasten bekommt. Wenn du in ein Feld getippt hast, drück **Esc**.
 - App: Klick auf **⚙** und **Sound**. Dort siehst du, welcher Ausgang spielt, und kannst einen anderen wählen.
 - Ist ein Oszillator an? Im kleinen Kästchen neben seinem Namen muss ein Häkchen sein.
 ## Es knackt

@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use egui::text::LayoutJob;
 use egui::{vec2, RichText, TextFormat, Ui};
-use soundify_model::{sound_from_text, ParamId, Snapshot};
+use soundify_model::{sound_from_text, ParamId};
 
 use crate::knob::knob;
 use crate::preset_panel::Presets;
@@ -127,8 +127,6 @@ pub struct Book {
     chapter: usize,
     /// Known once the book was opened.
     language: Option<Language>,
-    /// The sound from before the first one of the book.
-    before: Option<Snapshot>,
 }
 
 impl Book {
@@ -147,7 +145,6 @@ impl Book {
     /// Draws the window if it is open.
     pub fn show(&mut self, ctx: &egui::Context, sound: &Sound, presets: &mut Presets) {
         if !self.open {
-            self.before = None;
             return;
         }
         let language = *self.language.get_or_insert_with(Language::usual);
@@ -241,10 +238,7 @@ impl Book {
                         "Loads this sound. Then play some keys."
                     };
                     if ui.add(button).on_hover_text(hint).clicked() {
-                        if self.before.is_none() {
-                            self.before = Some(presets.now(sound));
-                        }
-                        presets.put_on(sound, &sound_from_text(name, settings).0);
+                        presets.start_lesson(sound, &sound_from_text(name, settings).0);
                     }
                 }
             }
@@ -262,10 +256,8 @@ impl Book {
             } else {
                 "Back to my sound"
             };
-            if self.before.is_some() && ui.button(back).clicked() {
-                if let Some(before) = self.before.take() {
-                    presets.bring_back(sound, &before);
-                }
+            if presets.in_lesson(sound.shared) && ui.button(back).clicked() {
+                presets.end_lesson(sound);
             }
         });
     }

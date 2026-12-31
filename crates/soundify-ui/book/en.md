@@ -1,14 +1,14 @@
 # First sound
 Soundify makes sound out of small waves that repeat very fast. You choose the waves, shape them, and let them move.
 - Press the button below. It loads a sound.
-- Play it with the keys **A S D F G H J** of your computer, with a MIDI keyboard, or click the piano at the bottom.
+- Click the piano at the bottom, or play a MIDI keyboard. In the app the keys **A S D F G H J** of your computer play too.
 - Turn the knob: hold the left mouse button on it and move the mouse up or down.
 > A plain, bright wave | a_position 67 %; f_cutoff 20 kHz; f_type Low 24; amp_release 200 ms
 = filter_cutoff
 **CUTOFF** takes the bright part of the sound away. That is the most important knob of all.
 ## Ready-made sounds
 Click the name at the top, in the middle. There are about 150 sounds in groups, with a search. One click loads one.
-- **MACRO 1** opens the filter in most of them, **MACRO 2** adds reverb, **MACRO 3** echo, **MACRO 4** distortion.
+- **MACRO 1** opens the filter in most of them. **MACRO 2**, **3** and **4** change reverb, echo and distortion where a sound has them.
 - To keep a sound of your own, type a name on that page and click **Save**.
 - The arrow **⟲** at the top undoes everything, also what this book loads.
 
@@ -40,13 +40,14 @@ A warp that never moves is only half the fun. Drag an LFO onto its knob, as in t
 # Recordings and grains
 Click the name of an oscillator, for example **OSC A**. There you choose what it plays:
 - **Wavetable**: waves, as in the chapters before.
-- **Sample**: a recording of your own. Click the import button or drop a file (WAV, MP3, FLAC, OGG, AIFF).
-- **Granular**: plays many tiny pieces of the recording at once. Good for clouds and pads.
+- **Sample**: a recording of your own. Click the picture and choose a file (WAV, MP3, FLAC, OGG, AIFF).
+- **Grains**: plays many tiny pieces of the recording at once. Good for clouds and pads.
 - **Spectral**: takes the recording apart into its tones, so that you can freeze and stretch it.
-- **Instrument**: many recordings for the different keys. Three are built in, more can be downloaded with one click, and your own SFZ files work too.
+- **Instrument**: many recordings for the different keys. Three are built in, more can be downloaded in the app with one click, and your own SFZ files work too.
 > A xylophone | a_instrument Xylophone; rev_mix 20 %
-> A drum on every key | a_instrument Darbuka
-Recordings are saved inside your sound and your DAW project. Only SFZ instruments stay files on your computer.
+> Five strokes of a drum | a_instrument Darbuka
+The drum sits on five keys, from **C4** to **E4** on the piano. With the computer keys, press the **right arrow** once: then **A W S E D** play it, and all keys play the xylophone.
+Recordings are saved inside your sound and your DAW project. Instruments are not: another computer needs the same download or SFZ file.
 
 # Filters
 A filter takes a part of the sound away. **Low** lets the deep part through, **High** the bright one, **Band** the middle.
@@ -57,6 +58,7 @@ A filter takes a part of the sound away. **Low** lets the deep part through, **H
 > Dark and round | a_position 67 %; f_type Low 24; f_cutoff 400 Hz; f_resonance 20 %
 > Thin and airy | a_position 67 %; f_type High 24; f_cutoff 1.5 kHz
 > A filter that speaks | a_position 67 %; f_type Vowel; f_cutoff 600 Hz; f_resonance 60 %
+Load one of them, then turn:
 = filter_cutoff filter_resonance filter_drive
 The coloured buttons **A B C SUB NOISE** choose what goes through the filter. With **2** you reach the second filter.
 
@@ -92,8 +94,9 @@ Effects change the whole sound at the end. Click **FX** at the top left. A click
 - **Chorus**, **Phaser** and **Flanger** make it swim.
 - **Distortion** makes it rough, **Compressor** dense and loud.
 - **EQ** makes deep, middle or high parts louder or softer.
-> Dry | a_position 67 %; amp_decay 300 ms; amp_sustain -inf dB; amp_release 200 ms
+> Dry | a_position 67 %; amp_decay 300 ms; amp_sustain -inf dB; amp_release 200 ms; rev_type Hall; rev_mix 0 %; del_mix 0 %
 > The same in a hall, with echo | a_position 67 %; amp_decay 300 ms; amp_sustain -inf dB; amp_release 200 ms; rev_type Hall; rev_mix 35 %; del_mix 30 %
+Load one of them, then turn: the left knob is the reverb, the right one the echo.
 = fx_reverb_mix fx_delay_mix
 With a bass, use little reverb: deep tones in a big room become mud.
 
@@ -128,18 +131,18 @@ Soundify is also a plugin (VST3 and CLAP) for programs like Musiton.
 
 # Keys and mouse
 - **A S D F G H J K L**: white keys. **W E T Y U O P**: black keys (on German keyboards Z instead of Y). Only in the app.
-- **Left** and **right** arrow: an octave down or up.
+- **Left** and **right** arrow: an octave down or up. Only in the app.
 - **Ctrl+Z** and **Ctrl+Y**: undo and redo. Only in the app.
 - Knob: drag up or down. Hold **Shift** for small steps. The mouse wheel works too.
 - Double click on a knob: back to where it was at the start.
 - Right click on a knob: its modulation.
 - Click a wave: 2D or 3D. Drag it up or down: **WT POS**.
-- **A** and **B** beside the name keep two sounds, so that you can compare them.
+- **A** beside the name: a click changes to a second sound, **B**, and back, so that you can compare them.
 
 # When something does not work
 ## I hear nothing
-- Do you see numbers at **Voices** when you play? Then look at **MASTER** and at the volume of your computer.
-- No numbers? Click into the window once, so that it gets your keys. If you have typed into a field, press **Esc**.
+- Does the number at **Voices** go up when you play? Then look at **MASTER** and at the volume of your computer.
+- Does it stay at 0? App: click into the window once, so that it gets your keys. If you have typed into a field, press **Esc**.
 - App: click **⚙** and **Sound**. There you see which output plays, and can choose another one.
 - Is an oscillator switched on? The little box beside its name must have a tick.
 ## It crackles

@@ -67,6 +67,8 @@ pub struct Presets {
     /// It was loaded, but the DAW may still be moving knobs.
     fresh: bool,
     current: Option<Source>,
+    /// While a sound of the learning book plays, and until the next one after that.
+    lesson: Option<Lesson>,
     folder: Option<PresetFolder>,
     entries: Vec<Entry>,
     favourites: BTreeSet<String>,
@@ -79,6 +81,22 @@ pub struct Presets {
     asked: Option<(Question, PathBuf)>,
     /// Ctrl+Z only where no DAW wants it.
     keys: bool,
+}
+
+/// A sound of the learning book, and what it stands in for.
+#[derive(Debug)]
+struct Lesson {
+    name: String,
+    own: Own,
+}
+
+/// The user's sound with its place among the presets.
+#[derive(Debug)]
+struct Own {
+    sound: Snapshot,
+    changed: bool,
+    loaded: Option<Snapshot>,
+    current: Option<Source>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +116,7 @@ impl Presets {
             loaded: None,
             fresh: true,
             current: None,
+            lesson: None,
             folder: PresetFolder::usual(),
             entries: Vec::new(),
             favourites: BTreeSet::new(),
@@ -180,8 +199,7 @@ impl Presets {
             }
             let rest = 4.0 * 27.0 + 6.0;
             let name = shared.preset_name();
-            let changed = self.loaded.as_ref();
-            let changed = !self.fresh && changed.is_some_and(|l| !l.is_current(params, shared));
+            let changed = self.is_changed(params, shared);
             let name = match (name.is_empty(), changed) {
                 (true, _) => "Presets".to_owned(),
                 (_, true) => format!("{name} *"),
@@ -265,23 +283,49 @@ impl Presets {
         }
     }
 
-    /// The sound of the moment, to come back to it later.
-    pub fn now(&self, sound: &Sound) -> Snapshot {
-        self.history.current(sound.params, sound.shared)
+    /// Whether a sound of the learning book plays. A preset, a project or undo replaces it.
+    pub fn in_lesson(&self, shared: &SharedState) -> bool {
+        let lesson = self.lesson.as_ref();
+        lesson.is_some_and(|l| l.name == shared.preset_name())
     }
 
-    /// Plays a sound that is not in the list. Undo brings the one before back.
-    pub fn put_on(&mut self, sound: &Sound, preset: &Preset) {
-        let change = |params: &dyn ParamAccess| preset.apply(params, sound.shared);
-        self.history.exchange(sound.params, sound.shared, change);
+    /// Plays a sound of the learning book and keeps the user's own one.
+    pub fn start_lesson(&mut self, sound: &Sound, preset: &Preset) {
+        let (params, shared) = (sound.params, sound.shared);
+        let own = match self.lesson.take() {
+            Some(lesson) if lesson.name == shared.preset_name() => lesson.own,
+            _ => Own {
+                sound: self.history.current(params, shared),
+                changed: self.is_changed(params, shared),
+                loaded: self.loaded.clone(),
+                current: self.current.clone(),
+            },
+        };
+        let change = |params: &dyn ParamAccess| preset.apply(params, shared);
+        self.history.exchange(params, shared, change);
         (self.fresh, self.current) = (true, None);
+        let name = preset.name().to_owned();
+        self.lesson = Some(Lesson { name, own });
     }
 
-    /// Goes back to a sound from [`Self::now`].
-    pub fn bring_back(&mut self, sound: &Sound, before: &Snapshot) {
-        let change = |params: &dyn ParamAccess| before.apply(params, sound.shared);
+    /// Goes back to the sound from before the learning book.
+    pub fn end_lesson(&mut self, sound: &Sound) {
+        let Some(Lesson { own, .. }) = self.lesson.take() else {
+            return;
+        };
+        let change = |params: &dyn ParamAccess| own.sound.apply(params, sound.shared);
         self.history.exchange(sound.params, sound.shared, change);
-        (self.fresh, self.current) = (true, None);
+        self.current = own.current;
+        self.fresh = !own.changed;
+        if own.changed {
+            self.loaded = own.loaded;
+        }
+    }
+
+    /// Whether the sound differs from the preset as it was loaded.
+    fn is_changed(&self, params: &dyn ParamAccess, shared: &SharedState) -> bool {
+        let loaded = self.loaded.as_ref();
+        !self.fresh && loaded.is_some_and(|l| !l.is_current(params, shared))
     }
 
     fn load(&mut self, params: &dyn ParamAccess, shared: &SharedState, entry: &Entry) {
@@ -634,5 +678,43 @@ mod tests {
         assert_eq!(params.get(ParamId::MASTER), 0.2);
         presets.change_side(&params, &shared);
         assert_eq!(params.get(ParamId::MASTER), 0.7);
+    }
+
+    #[test]
+    fn the_own_sound_comes_back_after_the_book() {
+        let (mut presets, params, shared, root) = setup();
+        let sound = Sound {
+            params: &params,
+            shared: &shared,
+            assignments: &[],
+        };
+        let lesson = |name| soundify_model::sound_from_text(name, "master -20 dB").0;
+        for (name, level) in [("One", 0.2), ("Two", 0.3)] {
+            params.change(ParamId::MASTER, level);
+            let place = presets.folder.as_ref().unwrap().place("Test", name);
+            presets.save(&params, &shared, place);
+        }
+        let entries = presets.entries.clone();
+        let entry = |name| entries.iter().find(|e| e.name == name).unwrap().clone();
+        // Another own sound between two lessons is the one that counts, with its changes.
+        presets.load(&params, &shared, &entry("One"));
+        presets.start_lesson(&sound, &lesson("Lesson 1"));
+        presets.start_lesson(&sound, &lesson("Lesson 2"));
+        assert!(presets.in_lesson(&shared));
+        presets.load(&params, &shared, &entry("Two"));
+        assert!(!presets.in_lesson(&shared));
+        // As the next picture does.
+        presets.history.watch(&params, &shared, false);
+        presets.fresh = false;
+        presets.loaded = Some(Snapshot::take(&params, &shared));
+        params.change(ParamId::MASTER, 0.4);
+        presets.start_lesson(&sound, &lesson("Lesson 1"));
+        presets.end_lesson(&sound);
+        assert_eq!(shared.preset_name(), "Two");
+        assert_eq!(params.get(ParamId::MASTER), 0.4);
+        assert_eq!(presets.current, Some(entry("Two").source));
+        assert!(presets.is_changed(&params, &shared));
+        assert!(!presets.in_lesson(&shared));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
