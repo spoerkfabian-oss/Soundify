@@ -108,6 +108,7 @@ struct State {
     audio: Option<Input<Playable>>,
     /// Every one that the audio thread may still hold.
     kept: Vec<Arc<Room>>,
+    revision: u64,
 }
 
 impl State {
@@ -141,6 +142,11 @@ impl RoomStore {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Counts the changes, so that others notice them.
+    pub(crate) fn revision(&self) -> u64 {
+        self.state().revision
+    }
+
     /// The room in use.
     pub fn get(&self) -> Arc<OwnRoom> {
         self.state().room.clone().unwrap_or_default()
@@ -153,12 +159,23 @@ impl RoomStore {
         if state.room == room && state.playable.is_some() {
             return;
         }
+        state.revision += 1;
         state.room = room;
         // Without an engine, `connect` will do it.
         if state.rate.is_some() {
             let playable = state.build();
             state.publish(playable);
         }
+    }
+
+    /// Takes over the room of another store.
+    pub(crate) fn copy_from(&self, other: &Self) {
+        let (room, unreadable) = {
+            let other = other.state();
+            (other.room.clone(), other.unreadable.clone())
+        };
+        self.set(room);
+        self.state().unreadable = unreadable;
     }
 
     /// The room as text for a DAW project; nothing for the one of a new sound.

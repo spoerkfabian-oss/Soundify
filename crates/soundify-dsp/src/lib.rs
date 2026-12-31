@@ -18,6 +18,7 @@ mod halfband;
 mod lfo;
 mod modulation;
 mod more_tables;
+mod multisample;
 mod noise;
 mod oscillator;
 mod partials;
@@ -34,6 +35,7 @@ mod tables;
 mod voice;
 mod warp;
 mod wavetable;
+mod zone_player;
 
 pub use arpeggiator::{ArpSettings, ARP_MODES, ARP_STEPS};
 pub use buses::{SideChain, SplitSettings, CHAINS, CHAIN_NAMES, SIDE_CHAINS, SPLIT_MODES};
@@ -53,6 +55,7 @@ pub use modulation::{
     ModulationState, Part, Route, Transport, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS, LFO_SHAPES,
     MACRO_COUNT, MAX_LFO_POINTS, MAX_ROUTES,
 };
+pub use multisample::{Multisample, Recording, Zone, MAX_ZONES};
 pub use noise::NOISE_KINDS;
 pub use oscillator::MAX_UNISON;
 pub use patch::{
@@ -67,7 +70,7 @@ pub use sequencer::{
     Clip, ClipNote, ClipSettings, CLIP_COUNT, CLIP_SPEEDS, CLIP_STARTS, MAX_CLIP_BEATS,
     MAX_CLIP_NOTES, MIN_NOTE_BEATS,
 };
-pub use tables::{OwnSamples, OwnWavetables, Tables};
+pub use tables::{OwnInstruments, OwnSamples, OwnSounds, OwnWavetables, Tables};
 pub use warp::{draw_oscillator, WarpMode, WARP_MODES};
 pub use wavetable::{cycle_of, spectrum_of, Spectrum, Wavetable};
 

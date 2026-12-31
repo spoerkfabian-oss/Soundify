@@ -7,7 +7,6 @@ use std::sync::Arc;
 use nih_plug::prelude::*;
 use nih_plug::wrapper::state::ParamValue;
 use nih_plug_egui::EguiState;
-use soundify_dsp::OSCILLATOR_COUNT;
 use soundify_model::{Curve, ParamAccess, ParamId, ParamSpec, SharedState};
 use soundify_ui::EDITOR_SIZE;
 
@@ -78,25 +77,6 @@ pub struct SynthParams {
     dragged: AtomicUsize,
 }
 
-/// Names of the own wavetables of the oscillators in DAW projects. Never change them.
-const OWN_TABLES: [&str; OSCILLATOR_COUNT] = [
-    "osc_a_own_table_data",
-    "osc_b_own_table_data",
-    "osc_c_own_table_data",
-];
-
-/// The same for the recordings.
-const SAMPLES: [&str; OSCILLATOR_COUNT] = [
-    "osc_a_sample_data",
-    "osc_b_sample_data",
-    "osc_c_sample_data",
-];
-
-/// Name of the modulation matrix in DAW projects. Never change it.
-const MATRIX: &str = "modulation_data";
-const ROOM: &str = "room_data";
-const CLIPS: &str = "clip_data";
-
 const NONE: usize = usize::MAX;
 
 impl SynthParams {
@@ -137,49 +117,12 @@ unsafe impl Params for SynthParams {
     }
 
     fn serialize_fields(&self) -> BTreeMap<String, String> {
-        let own = self.shared.own_tables();
-        let samples = self.shared.own_samples();
-        let matrix = self.shared.matrix().save();
-        let room = self.shared.room().save();
-        let clips = self.shared.clips().save();
-        let recordings = (0..OSCILLATOR_COUNT)
-            .zip(SAMPLES)
-            .filter_map(|(which, key)| Some((key.to_owned(), samples.save(which)?)));
-        (0..OSCILLATOR_COUNT)
-            .zip(OWN_TABLES)
-            .filter_map(|(which, key)| Some((key.to_owned(), own.save(which)?)))
-            .chain(recordings)
-            .chain(matrix.map(|text| (MATRIX.to_owned(), text)))
-            .chain(room.map(|text| (ROOM.to_owned(), text)))
-            .chain(clips.map(|text| (CLIPS.to_owned(), text)))
-            .collect()
+        self.shared.save_fields()
     }
 
     fn deserialize_fields(&self, saved: &BTreeMap<String, String>) {
-        for (which, key) in OWN_TABLES.into_iter().enumerate() {
-            // Also without one: the table of the sound before must not stay.
-            let text = saved.get(key).map(String::as_str);
-            if let Err(e) = self.shared.own_tables().load(which, text) {
-                nih_error!("{key}: {e}");
-            }
-        }
-        for (which, key) in SAMPLES.into_iter().enumerate() {
-            let text = saved.get(key).map(String::as_str);
-            if let Err(e) = self.shared.own_samples().load(which, text) {
-                nih_error!("{key}: {e}");
-            }
-        }
-        let text = saved.get(MATRIX).map(String::as_str);
-        if let Err(e) = self.shared.matrix().load(text) {
-            nih_error!("{MATRIX}: {e}");
-        }
-        let text = saved.get(ROOM).map(String::as_str);
-        if let Err(e) = self.shared.room().load(text) {
-            nih_error!("{ROOM}: {e}");
-        }
-        let text = saved.get(CLIPS).map(String::as_str);
-        if let Err(e) = self.shared.clips().load(text) {
-            nih_error!("{CLIPS}: {e}");
+        for (key, problem) in self.shared.load_fields(saved) {
+            nih_error!("{key}: {problem}");
         }
     }
 }
@@ -237,7 +180,7 @@ impl ParamAccess for HostParams<'_> {
 mod tests {
     use super::*;
     use soundify_dsp::{Clip, ModSource};
-    use soundify_model::{patch, OwnRoom, OwnSample, OwnTable};
+    use soundify_model::{patch, InstrumentChoice, InstrumentSource, OwnRoom, OwnSample, OwnTable};
 
     #[test]
     fn the_daw_starts_with_the_same_sound_as_the_app() {
@@ -287,22 +230,31 @@ mod tests {
         shared.clips().set(3, Arc::new(Clip::new(Vec::new(), 8)));
         let project = saved.serialize_fields();
         assert_eq!(project.len(), 5);
+        let kalimba = InstrumentChoice {
+            name: "Kalimba".into(),
+            source: InstrumentSource::Catalog("kalimba".into()),
+        };
+        shared.instruments().set(1, Some(kalimba.clone()));
+        let project = saved.serialize_fields();
+        assert_eq!(project.len(), 6);
 
         let (loaded, shared) = new();
         loaded.deserialize_fields(&project);
         assert_eq!(shared.own_tables().get(1).unwrap().name(), "Mine");
         assert_eq!(shared.own_samples().get(2).unwrap().name(), "Voice");
+        assert_eq!(shared.instruments().choice(1), Some(kalimba));
         assert_eq!(shared.matrix().assignments().len(), 1);
         assert_eq!(shared.room().get().name(), "Cathedral");
         assert_eq!(shared.clips().get(3).beats(), 8);
         assert_eq!(loaded.serialize_fields(), project);
         // A project without own tables, and a damaged one.
-        let damaged = [(OWN_TABLES[1].to_owned(), "?".to_owned())].into();
+        let damaged = [("osc_b_own_table_data".to_owned(), "?".to_owned())].into();
         for other in [BTreeMap::new(), damaged] {
             loaded.deserialize_fields(&project);
             loaded.deserialize_fields(&other);
             assert!(shared.own_tables().get(1).is_none());
             assert!(shared.own_samples().get(2).is_none());
+            assert!(shared.instruments().choice(1).is_none());
             assert!(shared.matrix().assignments().is_empty());
             assert_eq!(*shared.room().get(), OwnRoom::default());
             assert_eq!(shared.clips().save(), None);

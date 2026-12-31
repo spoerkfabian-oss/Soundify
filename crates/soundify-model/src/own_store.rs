@@ -92,6 +92,7 @@ struct State<T: OwnSound> {
     audio: Option<Input<Playable<T>>>,
     /// Every one that the audio thread may still hold.
     kept: Vec<Arc<T::Playable>>,
+    revision: u64,
 }
 
 impl<T: OwnSound> Default for OwnStore<T> {
@@ -102,6 +103,7 @@ impl<T: OwnSound> Default for OwnStore<T> {
             unreadable: Default::default(),
             audio: None,
             kept: Vec::new(),
+            revision: 0,
         }))
     }
 }
@@ -116,6 +118,11 @@ impl<T: OwnSound> OwnStore<T> {
     fn state(&self) -> MutexGuard<'_, State<T>> {
         // Every change is complete in itself, so a panic elsewhere leaves nothing half done.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts the changes, so that others notice them.
+    pub(crate) fn revision(&self) -> u64 {
+        self.state().revision
     }
 
     /// The own sound of oscillator `which`.
@@ -141,7 +148,13 @@ impl<T: OwnSound> OwnStore<T> {
         }
         let (sound, playable) = ready.map(|r| (r.sound, r.playable)).unzip();
         let mut state = self.state();
-        state.kept.extend(playable.clone());
+        state.revision += 1;
+        // Every one only once, or they would keep each other.
+        let new = playable
+            .iter()
+            .filter(|p| !state.kept.iter().any(|k| Arc::ptr_eq(k, p)));
+        let new: Vec<_> = new.cloned().collect();
+        state.kept.extend(new);
         state.sounds[which] = sound;
         state.unreadable[which] = None;
         state.playable[which] = playable;
@@ -155,9 +168,13 @@ impl<T: OwnSound> OwnStore<T> {
 
     /// Takes over the sounds of another store without computing them again.
     pub fn copy_from(&self, other: &Self) {
-        let (sounds, playable) = {
+        let (sounds, playable, unreadable) = {
             let other = other.state();
-            (other.sounds.clone(), other.playable.clone())
+            (
+                other.sounds.clone(),
+                other.playable.clone(),
+                other.unreadable.clone(),
+            )
         };
         for (which, both) in sounds.into_iter().zip(playable).enumerate() {
             let ready = both.0.zip(both.1);
@@ -166,6 +183,7 @@ impl<T: OwnSound> OwnStore<T> {
                 ready.map(|(sound, playable)| Ready { sound, playable }),
             );
         }
+        self.state().unreadable = unreadable;
     }
 
     /// The sound of oscillator `which` as text for a DAW project.

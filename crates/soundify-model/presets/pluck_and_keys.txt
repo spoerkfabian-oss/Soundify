@@ -1,0 +1,64 @@
+
+# Pluck
+- Trance Pluck
+a_position 67 %; a_unison 7; a_detune 18 ct; f_type Low 24; f_cutoff 500 Hz; e_attack 0 ms; e_decay 260 ms; env_2 > f_cutoff 45 %; amp_decay 500 ms; amp_sustain -inf dB; amp_release 250 ms; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mode Ping-Pong; del_mix 28 %; rev_mix 25 %
+- Tropical
+a_position 33 %; a_octave 1; b_position 0 %; b_level -6 dB; c_table FM Bell; c_position 15 %; c_octave 1; c_level -16 dB; amp_decay 380 ms; amp_sustain -inf dB; amp_release 200 ms; rev_mix 28 %; del_sync_left 1/8; del_sync_right 1/8 D; del_mix 15 %
+- Muted String
+a_table Phase Resonance; a_position 40 %; f_type Low 24; f_cutoff 400 Hz; e_attack 0 ms; e_decay 120 ms; env_2 > f_cutoff 35 %; velocity > f_cutoff 10 %; amp_decay 260 ms; amp_sustain -inf dB; amp_release 120 ms; rev_mix 15 %
+- Comb String
+a_enabled Off; noise_kind White; noise_level 0 dB; f_type Comb; f_cutoff 262 Hz; f_resonance 95 %; f_key_tracking 100 %; amp_attack 0 ms; amp_decay 900 ms; amp_curve 40 %; amp_sustain -inf dB; amp_release 500 ms; rev_mix 20 %
+- Digital Drop
+a_table Digital FM; a_position 10 %; a_octave 1; e_attack 0 ms; e_decay 120 ms; env_2 > a_position 45 %; amp_decay 420 ms; amp_sustain -inf dB; amp_release 350 ms; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/4; del_feedback 50 %; del_mix 32 %; rev_mix 25 %
+- Kalimba Dream
+a_table FM Octave; a_position 8 %; b_position 0 %; b_octave 2; b_semitones 4; b_level -20 dB; e_attack 0 ms; e_decay 60 ms; env_2 > a_position 25 %; amp_decay 900 ms; amp_curve 30 %; amp_sustain -inf dB; amp_release 500 ms; rev_mix 22 %
+- Harp Light
+a_table Triangle Fold; a_position 15 %; a_unison 2; a_detune 5 ct; e_attack 0 ms; e_decay 150 ms; env_2 > a_position 25 %; velocity > a_position 10 %; amp_decay 1.6 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 900 ms; rev_type Hall; rev_mix 30 %
+- Bubble
+a_position 0 %; a_octave 1; e_attack 0 ms; e_decay 50 ms; env_2 > a_pitch -10 %; amp_decay 180 ms; amp_sustain -inf dB; amp_release 120 ms; del_sync_left 1/16; del_sync_right 1/8; del_feedback 45 %; del_mix 25 %; rev_mix 20 %
+- Snappy Square
+a_position 100 %; f_type Low 24; f_cutoff 700 Hz; f_resonance 20 %; e_attack 0 ms; e_decay 110 ms; env_2 > f_cutoff 35 %; amp_decay 240 ms; amp_sustain -inf dB; amp_release 80 ms; cho_mix 25 %; rev_mix 12 %
+- Formant Pluck
+a_table Two Formants; a_position 25 %; a_unison 3; a_detune 10 ct; e_attack 0 ms; e_decay 220 ms; env_2 > a_position 50 %; amp_decay 420 ms; amp_sustain -inf dB; amp_release 200 ms; del_mix 22 %; rev_mix 22 %
+- House Stab
+a_position 67 %; a_unison 3; a_detune 12 ct; b_position 67 %; b_semitones 3; b_level -4 dB; c_position 67 %; c_semitones 7; c_level -4 dB; f_type Low 24; f_cutoff 700 Hz; f_resonance 20 %; e_attack 0 ms; e_decay 220 ms; env_2 > f_cutoff 32 %; amp_decay 350 ms; amp_sustain -inf dB; amp_release 200 ms; rev_type Plate; rev_mix 25 %; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 18 %
+- Dub Chord
+a_position 67 %; b_position 67 %; b_semitones 3; b_level -4 dB; c_position 67 %; c_semitones 10; c_level -4 dB; f_type Band 12; f_cutoff 800 Hz; f_resonance 25 %; e_attack 0 ms; e_decay 160 ms; env_2 > f_cutoff 12 %; amp_decay 220 ms; amp_sustain -inf dB; amp_release 150 ms; del_sync_left 1/8 D; del_sync_right 1/4; del_feedback 65 %; del_mix 45 %; rev_mix 25 %; rev_decay 3.5 s
+
+# Keys
+- Electric Piano
+a_table Electric Piano; a_position 25 %; e_attack 0 ms; e_decay 700 ms; env_2 > a_position 25 %; velocity > a_position 20 %; amp_attack 1 ms; amp_decay 3 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 250 ms; cho_mix 30 %; rev_mix 15 %
+- Suitcase Tremolo
+a_table Electric Piano; a_position 35 %; velocity > a_position 20 %; amp_attack 1 ms; amp_decay 3.5 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 250 ms; lfo_1_sync Off; lfo_1_rate 4.5 Hz; lfo_1_mode Free; lfo_1 > a_pan 30 %; dist_type Tube; dist_drive 18 %; rev_mix 15 %
+- FM Tines
+a_table FM Bell; a_position 5 %; e_attack 0 ms; e_decay 400 ms; env_2 > a_position 22 %; velocity > a_position 10 %; b_position 0 %; b_level -8 dB; amp_attack 1 ms; amp_decay 2.5 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 300 ms; cho_mix 35 %; rev_mix 18 %
+- House Organ
+a_table Drawbars; a_position 45 %; e_attack 0 ms; e_decay 50 ms; env_2 > a_position 25 %; amp_attack 1 ms; amp_decay 500 ms; amp_sustain -6 dB; amp_release 60 ms; cho_mix 20 %; rev_mix 12 %
+- Church Organ
+a_table Drawbars; a_position 80 %; a_unison 2; a_detune 4 ct; b_table Odd Stack; b_position 40 %; b_octave 1; b_level -10 dB; c_table Drawbars; c_position 50 %; c_octave -1; c_level -8 dB; amp_attack 40 ms; amp_sustain -1 dB; amp_release 250 ms; room Cathedral; fx_convolver_mix 35 %
+- Rotary Organ
+a_table Drawbars; a_position 60 %; amp_attack 2 ms; amp_sustain -1 dB; amp_release 60 ms; dist_type Tube; dist_drive 30 %; cho_rate 6 Hz; cho_depth 18 %; cho_mix 50 %; rev_mix 15 %
+- Clav Funk
+a_table Pulse Width; a_position 60 %; a_level 0 dB; f_type Low 12; f_cutoff 1.2 kHz; f_resonance 40 %; e_attack 0 ms; e_decay 140 ms; env_2 > f_cutoff 20 %; velocity > f_cutoff 15 %; amp_attack 0 ms; amp_decay 700 ms; amp_sustain -inf dB; amp_release 50 ms; pha_rate 0.6 Hz; pha_mix 35 %
+- Synth Piano
+a_table Soft Clip; a_position 20 %; b_position 67 %; b_level -12 dB; b_unison 3; b_detune 8 ct; f_type Low 24; f_cutoff 1 kHz; e_attack 0 ms; e_decay 500 ms; env_2 > f_cutoff 25 %; velocity > f_cutoff 15 %; amp_attack 1 ms; amp_decay 1.8 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 200 ms; rev_mix 18 %
+- Toy Piano
+a_table Prime Bell; a_position 25 %; a_octave 1; b_position 33 %; b_octave 1; b_level -8 dB; amp_attack 0 ms; amp_decay 700 ms; amp_sustain -inf dB; amp_release 250 ms; rev_type Vintage; rev_mix 18 %
+- Lo-Fi Keys
+a_table Electric Piano; a_position 15 %; a_unison 2; a_detune 9 ct; f_type Low 24; f_cutoff 1.6 kHz; lfo_1_sync Off; lfo_1_rate 0.8 Hz; lfo_1_kind Smooth Random; lfo_1 > a_fine 10 %; noise_kind Pink; noise_level -38 dB; amp_decay 2 s; amp_sustain -inf dB; amp_release 250 ms; dist_type Downsample; dist_drive 15 %; dist_mix 40 %; rev_mix 15 %
+- Harpsichord
+a_table Pulse Width; a_position 85 %; b_position 67 %; b_octave 1; b_level -8 dB; f_type High 12; f_cutoff 300 Hz; amp_attack 0 ms; amp_decay 1.4 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 80 ms; rev_mix 18 %
+
+# Bells
+- Crystal Bell
+a_table Prime Bell; a_position 40 %; a_octave 1; e_attack 0 ms; e_decay 1.5 s; env_2 > a_position 35 %; amp_attack 0 ms; amp_decay 3 s; amp_curve 35 %; amp_sustain -inf dB; amp_release 1.5 s; rev_mix 30 %; rev_decay 4 s
+- Tubular
+a_table FM Bell; a_position 45 %; b_table FM Metal; b_position 15 %; b_level -12 dB; e_attack 0 ms; e_decay 2 s; env_2 > a_position 30 %; amp_attack 0 ms; amp_decay 4 s; amp_curve 35 %; amp_sustain -inf dB; amp_release 2 s; rev_mix 30 %; rev_decay 4 s
+- Music Box
+a_position 0 %; a_octave 2; b_table FM Bell; b_position 20 %; b_octave 1; b_level -12 dB; amp_attack 0 ms; amp_decay 1.2 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 800 ms; rev_type Vintage; rev_mix 25 %
+- Frozen Chime
+a_table Glass; a_position 60 %; a_octave 1; a_unison 3; a_detune 7 ct; amp_attack 1 ms; amp_decay 2.5 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 2 s; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 25 %; rev_type Shimmer; rev_mix 35 %; rev_decay 5 s
+- Gamelan
+a_table Random Partials; a_position 35 %; e_attack 0 ms; e_decay 800 ms; env_2 > a_position 20 %; b_position 0 %; b_level -8 dB; b_fine 20 ct; amp_attack 0 ms; amp_decay 1.8 s; amp_curve 30 %; amp_sustain -inf dB; amp_release 1 s; rev_mix 25 %
+- Bell Pad
+a_table Prime Bell; a_position 30 %; a_unison 3; a_detune 8 ct; b_table Choir; b_position 30 %; b_unison 5; b_detune 12 ct; b_level -8 dB; e_decay 1.2 s; env_2 > a_level -20 %; amp_attack 5 ms; amp_sustain -4 dB; amp_release 2 s; rev_mix 35 %; rev_decay 5 s

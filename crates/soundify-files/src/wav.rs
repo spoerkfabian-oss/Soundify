@@ -60,6 +60,8 @@ pub struct WavRecording {
     pub frames: Vec<[f32; 2]>,
     /// The key it was recorded at, if the file says so.
     pub root: Option<u8>,
+    /// First and last (not included) sample of a loop, if the file notes one.
+    pub looped: Option<[usize; 2]>,
 }
 
 /// Reads the first channel of a sound file.
@@ -136,7 +138,11 @@ fn parse(name: &str, bytes: &[u8]) -> Result<WavSound, WavError> {
     })
 }
 
-fn parse_recording(name: &str, bytes: &[u8], seconds: f32) -> Result<WavRecording, WavError> {
+pub(crate) fn parse_recording(
+    name: &str,
+    bytes: &[u8],
+    seconds: f32,
+) -> Result<WavRecording, WavError> {
     let longest = |rate: u32| (seconds * rate as f32) as usize;
     if !is_wav(bytes) {
         let (rate, frames) = decode(bytes, longest)?;
@@ -145,6 +151,7 @@ fn parse_recording(name: &str, bytes: &[u8], seconds: f32) -> Result<WavRecordin
             rate,
             frames,
             root: None,
+            looped: None,
         });
     }
     let reader = Reader::new(Cursor::new(essential(bytes)))?;
@@ -159,6 +166,7 @@ fn parse_recording(name: &str, bytes: &[u8], seconds: f32) -> Result<WavRecordin
         rate,
         frames,
         root: noted_key(bytes),
+        looped: noted_loop(bytes),
     })
 }
 
@@ -168,6 +176,15 @@ fn noted_key(bytes: &[u8]) -> Option<u8> {
     let key = u32::from_le_bytes(*content.get(12..)?.first_chunk()?);
     // Many programs write 0 when they do not know it.
     u8::try_from(key).ok().filter(|k| (1..=127).contains(k))
+}
+
+/// The first loop in the chunk named "smpl".
+fn noted_loop(bytes: &[u8]) -> Option<[usize; 2]> {
+    let (_, content) = chunks(bytes).find(|(id, _)| *id == b"smpl")?;
+    let number = |at: usize| Some(u32::from_le_bytes(*content.get(at..)?.first_chunk()?) as usize);
+    // Count of loops; then number, kind, first and last sample of the first one.
+    let (count, start, end) = (number(28)?, number(44)?, number(48)?);
+    (count > 0 && end > start).then_some([start, end + 1])
 }
 
 fn guess_cycle_len(samples: usize) -> usize {
@@ -210,6 +227,12 @@ fn essential(bytes: &[u8]) -> Vec<u8> {
         .get(12..14)
         .map_or(1, |b| usize::from(u16::from_le_bytes([b[0], b[1]])).max(1));
     let sound = &sound[..sound.len() - sound.len() % block];
+    // Plain numbers need no more than 16 bytes. Some programs add empty ones, which `hound`
+    // refuses.
+    let format = match format {
+        [1 | 3, 0, ..] => &format[..format.len().min(16)],
+        _ => format,
+    };
     let mut out = bytes[..12].to_vec();
     for (id, content) in [(b"fmt ", format), (b"data", sound)] {
         out.extend(id);
@@ -304,6 +327,28 @@ mod tests {
             parse("a", &file(float, &[1, -1])).unwrap().samples,
             [1.0, -1.0]
         );
+    }
+
+    #[test]
+    fn a_format_with_empty_bytes_is_read() {
+        let mut wav = file(spec(1, 16), &[16_384, -16_384]);
+        assert_eq!(&wav[12..16], b"fmt ");
+        let len = u32::from_le_bytes(*wav[16..].first_chunk().unwrap()) as usize;
+        wav.splice(20 + 16..20 + len, [0; 4]);
+        wav[16..20].copy_from_slice(&20_u32.to_le_bytes());
+        assert_eq!(parse("a", &wav).unwrap().samples, [0.5, -0.5]);
+    }
+
+    #[test]
+    fn a_loop_that_the_file_notes_is_found() {
+        let mut smpl = vec![0; 60];
+        for (at, number) in [(12, 60_u32), (28, 1), (44, 5), (48, 9)] {
+            smpl[at..at + 4].copy_from_slice(&number.to_le_bytes());
+        }
+        let wav = file(spec(1, 16), &[1; 20]);
+        let read = |smpl: &[u8]| parse_recording("a", &with_chunk(wav.clone(), b"smpl", smpl), 9.0);
+        assert_eq!(read(&smpl).unwrap().looped, Some([5, 10]));
+        assert_eq!(read(&smpl[..46]).unwrap().looped, None);
     }
 
     #[test]

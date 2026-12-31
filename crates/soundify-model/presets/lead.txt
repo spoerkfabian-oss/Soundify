@@ -1,0 +1,44 @@
+
+# Lead
+- Super Saw
+a_position 67 %; a_unison 9; a_detune 22 ct; a_blend 80 %; b_position 67 %; b_octave 1; b_unison 7; b_detune 18 ct; b_level -9 dB; f_type High 12; f_cutoff 180 Hz; rev_mix 22 %; del_sync_left 1/8 D; del_sync_right 1/4; del_mix 15 %
+- Festival Stack
+a_position 67 %; a_unison 9; a_detune 26 ct; b_position 67 %; b_semitones 7; b_unison 7; b_detune 22 ct; b_level -7 dB; c_position 100 %; c_octave -1; c_level -8 dB; dist_type Soft Clip; dist_drive 25 %; comp_multiband On; comp_mix 40 %; rev_mix 25 %
+- Solo Saw
+a_position 67 %; b_position 67 %; b_fine 7 ct; b_level -5 dB; f_type Ladder 24; f_cutoff 2.5 kHz; f_resonance 15 %; e_decay 400 ms; env_2 > f_cutoff 18 %; lfo_1_sync Off; lfo_1_rate 5.2 Hz; lfo_1_delay 350 ms; lfo_1_rise 400 ms; lfo_1 > a_fine 8 %; lfo_1 > b_fine 8 %; del_mix 20 %; rev_mix 15 %
+- Square Solo
+a_position 100 %; f_type Low 24; f_cutoff 3 kHz; lfo_1_sync Off; lfo_1_rate 5.5 Hz; lfo_1_delay 300 ms; lfo_1_rise 300 ms; lfo_1 > a_fine 9 %; del_sync_left 1/8; del_sync_right 1/8 D; del_mix 22 %
+- Hard Sync
+a_table Sync Saw; a_position 20 %; e_attack 5 ms; e_decay 700 ms; e_sustain 20 %; env_2 > a_position 65 %; dist_type Tube; dist_drive 25 %; del_mix 18 %; rev_mix 12 %
+- Sync Sweep
+a_table Sync Sine; a_position 10 %; a_unison 3; a_detune 10 ct; lfo_1_sync_rate 1 bar; lfo_1_shape Triangle; lfo_1 > a_position 70 % one way; cho_mix 30 %; del_mix 20 %
+- Glass Whistle
+a_position 0 %; a_octave 1; noise_kind Pink; noise_level -30 dB; lfo_1_sync Off; lfo_1_rate 5 Hz; lfo_1_delay 250 ms; lfo_1_rise 500 ms; lfo_1 > a_fine 14 %; amp_attack 40 ms; rev_type Hall; rev_mix 35 %; del_mix 20 %
+- Chip Hero
+a_table Pulse Width; a_position 75 %; a_octave 1; lfo_1_sync Off; lfo_1_rate 6 Hz; lfo_1_delay 200 ms; lfo_1 > a_fine 10 %; amp_attack 0 ms; amp_release 40 ms; fx_utility_width 0 %
+- Chip Trill
+a_table Pulse Width; a_position 50 %; a_octave 1; lfo_1_sync Off; lfo_1_rate 14 Hz; lfo_1_shape Square; lfo_1 > a_semitones 50 % one way; amp_attack 0 ms; amp_release 40 ms; del_sync_left 1/8; del_sync_right 1/8; del_mix 18 %
+- Screamer
+a_position 67 %; a_unison 3; a_detune 12 ct; b_table Sync Saw; b_position 45 %; b_level -4 dB; f_type Band 12; f_cutoff 1.8 kHz; f_resonance 35 %; f_drive 50 %; dist_type Fuzz; dist_drive 35 %; dist_tone 7 kHz; del_mix 18 %; rev_mix 15 %
+- Trance Gate
+a_position 67 %; a_unison 9; a_detune 24 ct; b_position 67 %; b_octave 1; b_unison 5; b_detune 15 ct; b_level -8 dB; lfo_1_sync_rate 1/2; lfo_1_steps 100 0 100 100 0 100 0 100; lfo_1_smooth 6 %; lfo_1 > a_level -80 % one way; lfo_1 > b_level -70 % one way; rev_mix 25 %; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 20 %
+- Talking Lead
+a_table Formant Sweep; a_position 20 %; a_unison 3; a_detune 10 ct; lfo_1_sync_rate 1/4; lfo_1 > a_position 45 % one way; f_type Vowel; f_cutoff 900 Hz; f_resonance 40 %; lfo_1 > f_cutoff 15 %; dist_type Tube; dist_drive 25 %; del_mix 15 %
+- Funk Worm
+a_position 0 %; a_octave 1; b_position 67 %; b_octave 1; b_level -14 dB; f_type Low 24; f_cutoff 2.2 kHz; lfo_1_sync Off; lfo_1_rate 5.5 Hz; lfo_1_delay 200 ms; lfo_1 > a_fine 12 %; lfo_1 > b_fine 12 %; e_attack 0 ms; e_decay 50 ms; env_2 > a_pitch -3.75 %; env_2 > b_pitch -3.75 %; rev_mix 10 %
+- Detuned Fifth
+a_position 67 %; a_unison 4; a_detune 14 ct; b_position 100 %; b_semitones 7; b_level -5 dB; b_unison 3; b_detune 12 ct; f_type Low 12; f_cutoff 5 kHz; dist_type Tube; dist_drive 20 %; rev_mix 20 %
+- Bright Pluck Lead
+a_table Harmonic Sweep; a_position 70 %; a_unison 5; a_detune 15 ct; f_type Low 24; f_cutoff 1.5 kHz; e_decay 350 ms; e_sustain 25 %; env_2 > f_cutoff 35 %; amp_decay 600 ms; amp_sustain -8 dB; del_sync_left 1/8 D; del_sync_right 1/8; del_mix 25 %; rev_mix 20 %
+- Digital Razor
+a_table Bit Steps; a_position 50 %; a_unison 5; a_detune 18 ct; a_warp PWM; a_warp_amount 25 %; lfo_1_sync_rate 1/2; lfo_1 > a_warp_amount 25 %; dist_type Downsample; dist_drive 18 %; dist_mix 40 %; f_type High 12; f_cutoff 200 Hz; rev_mix 15 %
+- Phaser Lead
+a_table Phase Bend; a_position 55 %; a_unison 5; a_detune 16 ct; pha_rate 0.3 Hz; pha_depth 70 %; pha_mix 50 %; del_mix 20 %; rev_mix 20 %
+- Ring Lead
+a_position 67 %; a_warp Ring; a_warp_amount 45 %; b_position 0 %; b_semitones 7; b_level -14 dB; f_type Low 12; f_cutoff 6 kHz; del_mix 20 %; rev_mix 20 %
+- Psy Lead
+a_table Saw to Square; a_position 30 %; a_octave 1; f_type Ladder 24; f_cutoff 700 Hz; f_resonance 65 %; f_drive 30 %; lfo_1_sync_rate 1/16; lfo_1_kind Random; lfo_1 > f_cutoff 28 %; e_decay 200 ms; env_2 > f_cutoff 20 %; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 28 %; rev_mix 12 %
+- Soft Flute Lead
+a_table Triangle Fold; a_position 10 %; noise_kind White; noise_level -34 dB; amp_attack 50 ms; amp_release 200 ms; lfo_1_sync Off; lfo_1_rate 4.8 Hz; lfo_1_delay 400 ms; lfo_1_rise 600 ms; lfo_1 > a_fine 8 %; lfo_1 > a_level 6 %; rev_mix 28 %
+- Future Chords
+a_position 67 %; a_unison 7; a_detune 20 ct; b_position 100 %; b_octave -1; b_unison 3; b_detune 10 ct; b_level -6 dB; f_type Low 12; f_cutoff 1.5 kHz; lfo_1_sync_rate 1/8 T; lfo_1 > f_cutoff 20 %; lfo_1 > a_level -30 % one way; comp_multiband On; comp_mix 45 %; rev_mix 22 %

@@ -132,6 +132,7 @@ struct State {
     /// changes something.
     unreadable: Option<String>,
     audio: Option<Input<Assigned>>,
+    revision: u64,
 }
 
 impl State {
@@ -150,6 +151,7 @@ impl State {
     }
 
     fn publish(&mut self) {
+        self.revision += 1;
         let assigned = self.assigned();
         if let Some(audio) = &mut self.audio {
             audio.write(assigned);
@@ -167,6 +169,11 @@ impl ModMatrix {
     fn state(&self) -> MutexGuard<'_, State> {
         // Every change is complete in itself, so a panic elsewhere leaves nothing half done.
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts the changes, so that others notice them.
+    pub(crate) fn revision(&self) -> u64 {
+        self.state().revision
     }
 
     /// All assignments in the order they were made.
@@ -256,7 +263,7 @@ impl ModMatrix {
     pub fn load(&self, text: Option<&str>) -> Result<(), LoadError> {
         let loaded = text.map_or_else(|| Ok(State::default()), read);
         let mut state = self.state();
-        let audio = state.audio.take();
+        let (audio, revision) = (state.audio.take(), state.revision);
         let (new, result) = match loaded {
             Ok(new) => (new, Ok(())),
             Err(problem) => {
@@ -268,7 +275,11 @@ impl ModMatrix {
                 (new, Err(problem))
             }
         };
-        *state = State { audio, ..new };
+        *state = State {
+            audio,
+            revision,
+            ..new
+        };
         state.publish();
         result
     }

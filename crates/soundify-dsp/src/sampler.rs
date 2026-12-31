@@ -124,6 +124,15 @@ pub struct Voices<'a> {
     pub count: usize,
 }
 
+impl Voices<'_> {
+    /// Pitch factor without the detuning.
+    pub fn middle(&self) -> f32 {
+        let last = self.count.clamp(1, MAX_UNISON) - 1;
+        // The outermost ones lie as far above as below.
+        (self.ratios[0] * self.ratios[last]).sqrt()
+    }
+}
+
 /// One voice on its way through the recording.
 #[derive(Debug, Clone, Copy, Default)]
 struct Head {

@@ -100,10 +100,13 @@ impl Control {
         let samples = self.shared.own_samples();
         let recordings =
             Oscillator::ALL.map(|o| samples.get(o as usize).map(|s| s.name().to_owned()));
+        let instruments = self.shared.instruments();
+        let instruments = Oscillator::ALL.map(|o| instruments.choice(o as usize).map(|i| i.name));
         let mut answer = json!({
             "params": params,
             "table_names": names,
             "sample_names": recordings,
+            "instrument_names": instruments,
             "room": self.shared.room().get().name(),
             "voices": self.shared.voices(),
             "matrix": self.shared.matrix().save(),

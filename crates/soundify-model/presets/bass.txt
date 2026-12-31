@@ -1,0 +1,57 @@
+
+# Start
+- Init
+
+# Bass
+- Solid Sub
+a_position 0 %; a_octave -1; sub_level -6 dB; sub_shape Sine; amp_release 80 ms; dist_type Tube; dist_drive 15 %
+- Warm Round
+a_position 33 %; a_octave -1; f_type Low 24; f_cutoff 300 Hz; f_resonance 15 %; f_drive 20 %; e_decay 300 ms; env_2 > f_cutoff 20 %; amp_release 90 ms
+- Deep House
+a_table Pulse Width; a_position 30 %; a_octave -1; sub_level -8 dB; f_type Low 24; f_cutoff 350 Hz; f_resonance 25 %; e_decay 180 ms; env_2 > f_cutoff 28 %; amp_decay 350 ms; amp_sustain -8 dB; amp_release 60 ms
+- Acid Line
+a_position 67 %; a_octave -1; f_type Ladder 24; f_cutoff 220 Hz; f_resonance 78 %; f_drive 45 %; e_decay 240 ms; env_2 > f_cutoff 45 %; velocity > f_cutoff 12 %; amp_decay 500 ms; amp_release 40 ms; dist_type Diode; dist_drive 35 %
+- Acid Square
+a_position 100 %; a_octave -1; f_type Ladder 24; f_cutoff 260 Hz; f_resonance 70 %; f_drive 35 %; e_decay 160 ms; env_2 > f_cutoff 40 %; amp_decay 300 ms; amp_sustain -10 dB; amp_release 40 ms; del_sync_left 1/8; del_sync_right 1/8 D; del_mix 15 %
+- Reese
+a_position 67 %; a_octave -1; a_unison 3; a_detune 24 ct; b_position 67 %; b_octave -1; b_fine 17 ct; b_level -3 dB; f_type Low 24; f_cutoff 700 Hz; f_resonance 10 %; f_drive 30 %; lfo_1_sync Off; lfo_1_rate 0.2 Hz; lfo_1_mode Free; lfo_1 > f_cutoff 10 %; dist_type Tube; dist_drive 30 %; fx_utility_bass_mono 140 Hz
+- Neuro Reese
+a_table Broken Saw; a_position 40 %; a_octave -1; a_unison 4; a_detune 20 ct; b_position 67 %; b_octave -1; b_fine -14 ct; f_type Notch 24; f_cutoff 500 Hz; f_resonance 30 %; lfo_1_sync_rate 1/2; lfo_1 > f_cutoff 25 %; lfo_1 > a_position 20 %; dist_type Sine Fold; dist_drive 28 %; comp_multiband On; comp_mix 50 %; fx_utility_bass_mono 150 Hz
+- Wobble Half
+a_table Saw to Square; a_position 40 %; a_octave -1; b_position 100 %; b_octave -2; b_level -6 dB; f_type Low 24; f_cutoff 250 Hz; f_resonance 35 %; f_drive 40 %; lfo_1_sync_rate 1/8; lfo_1 > f_cutoff 38 % one way; dist_type Soft Clip; dist_drive 35 %
+- Wobble Triplet
+a_table FM Growl; a_position 30 %; a_octave -1; sub_level -5 dB; sub_octave -1; f_type Ladder 24; f_cutoff 220 Hz; f_resonance 40 %; f_drive 40 %; lfo_1_sync_rate 1/8 T; lfo_1_shape Saw Down; lfo_1 > f_cutoff 42 % one way; lfo_1 > a_position 30 % one way; dist_type Tube; dist_drive 40 %
+- Growl Talk
+a_table Two Formants; a_position 20 %; a_octave -1; a_warp Sync; a_warp_amount 15 %; f_type Vowel; f_cutoff 700 Hz; f_resonance 55 %; lfo_1_sync_rate 1/4; lfo_1 > a_position 40 % one way; lfo_1 > f_cutoff 30 %; dist_type Hard Clip; dist_drive 35 %; comp_multiband On; comp_mix 60 %; sub_level -6 dB
+- Yoi Machine
+a_table FM Growl; a_position 10 %; a_octave -1; a_warp Bend +; a_warp_amount 30 %; e_attack 60 ms; e_decay 500 ms; e_sustain 20 %; env_2 > a_position 70 %; env_2 > a_warp_amount 40 %; f_type Vowel; f_cutoff 500 Hz; f_resonance 50 %; env_2 > f_cutoff 35 %; dist_type Tube; dist_drive 45 %; comp_multiband On; comp_mix 70 %; sub_level -5 dB
+- Metal Teeth
+a_table FM Metal; a_position 45 %; a_octave -1; a_warp Crush; a_warp_amount 25 %; f_type Low 24; f_cutoff 1.2 kHz; f_resonance 30 %; lfo_1_sync_rate 1/8; lfo_1_shape Saw Down; lfo_1 > f_cutoff 30 % one way; lfo_1 > a_warp_amount 40 %; dist_type Fuzz; dist_drive 30 %; comp_multiband On; comp_mix 50 %; sub_level -4 dB
+- Hoover
+a_position 67 %; a_octave -1; a_unison 5; a_detune 35 ct; b_table Pulse Width; b_position 50 %; b_octave -1; b_unison 3; b_detune 28 ct; lfo_1_sync Off; lfo_1_rate 3 Hz; lfo_1 > b_position 30 %; e_decay 180 ms; env_2 > a_pitch 5 %; f_type Low 12; f_cutoff 3 kHz; cho_mix 45 %; dist_type Soft Clip; dist_drive 25 %
+- Long 808
+a_position 0 %; a_octave -1; e_attack 0 ms; e_decay 70 ms; env_2 > a_pitch 25 %; amp_attack 1 ms; amp_decay 2.5 s; amp_sustain -inf dB; amp_release 400 ms; dist_type Tube; dist_drive 30 %; dist_tone 3 kHz
+- Dirty 808
+a_position 0 %; a_octave -1; e_attack 0 ms; e_decay 60 ms; env_2 > a_pitch 25 %; amp_attack 1 ms; amp_decay 1.8 s; amp_sustain -inf dB; amp_release 300 ms; dist_type Fuzz; dist_drive 40 %; dist_tone 2.5 kHz; dist_mix 70 %; comp_mix 60 %
+- Picked Bass
+a_table Phase Resonance; a_position 25 %; a_octave -1; b_position 33 %; b_octave -1; b_level -6 dB; f_type Low 24; f_cutoff 500 Hz; e_decay 220 ms; env_2 > f_cutoff 32 %; velocity > f_cutoff 12 %; amp_decay 1.2 s; amp_sustain -inf dB; amp_release 70 ms
+- Slap FM
+a_table Digital FM; a_position 20 %; a_octave -1; e_attack 0 ms; e_decay 90 ms; env_2 > a_position 55 %; velocity > a_position 20 %; amp_decay 900 ms; amp_sustain -inf dB; amp_release 60 ms; comp_ratio 3; comp_mix 80 %
+- Rubber
+a_table Resonant Saw; a_position 15 %; a_octave -1; e_attack 15 ms; e_decay 200 ms; env_2 > a_position 45 %; sub_level -7 dB; amp_decay 500 ms; amp_sustain -12 dB; amp_release 60 ms
+- Donk
+a_table FM Bell; a_position 25 %; a_octave -1; e_attack 0 ms; e_decay 60 ms; env_2 > a_position 60 %; b_position 0 %; b_octave -1; amp_decay 350 ms; amp_sustain -inf dB; amp_release 80 ms; dist_type Soft Clip; dist_drive 30 %
+- Synthwave Bass
+a_position 67 %; a_octave -1; b_position 100 %; b_octave -2; b_level -6 dB; b_fine 6 ct; f_type Ladder 24; f_cutoff 500 Hz; f_resonance 20 %; e_decay 250 ms; e_sustain 15 %; env_2 > f_cutoff 30 %; amp_decay 400 ms; amp_sustain -6 dB; amp_release 80 ms; cho_mix 25 %
+- Techno Rumble
+a_position 0 %; a_octave -2; noise_kind Pink; noise_level -18 dB; f_type Low 24; f_cutoff 180 Hz; f_drive 40 %; lfo_1_sync_rate 1/4; lfo_1_shape Saw Up; lfo_1 > a_level 45 % one way; a_level -14 dB; rev_type Plate; rev_size 30 %; rev_decay 1.2 s; rev_high_cut 700 Hz; rev_low_cut 40 Hz; rev_mix 40 %; dist_type Tube; dist_drive 45 %; fx_utility_bass_mono 200 Hz
+- Drive Pulse
+a_table Pulse Width; a_position 60 %; a_octave -1; lfo_1_sync Off; lfo_1_rate 0.7 Hz; lfo_1 > a_position 20 %; f_type Ladder 24; f_cutoff 900 Hz; f_drive 60 %; f_resonance 20 %; dist_type Diode; dist_drive 30 %; sub_level -8 dB; amp_release 70 ms
+- Organ Bass
+a_table Drawbars; a_position 20 %; a_octave -1; amp_decay 400 ms; amp_sustain -6 dB; amp_release 50 ms; dist_type Tube; dist_drive 20 %; e_attack 0 ms; e_decay 60 ms; env_2 > a_position 30 %
+- Future Bounce
+a_table Soft Clip; a_position 45 %; a_octave -1; a_warp Mirror; a_warp_amount 30 %; b_position 67 %; b_octave 0; b_unison 5; b_detune 18 ct; b_level -9 dB; f_type Low 24; f_cutoff 900 Hz; e_decay 200 ms; env_2 > f_cutoff 32 %; amp_decay 400 ms; amp_sustain -8 dB; amp_release 60 ms; dist_type Soft Clip; dist_drive 30 %
+- Fold Bass
+a_table Sine Fold; a_position 20 %; a_octave -1; lfo_1_sync_rate 1/2; lfo_1 > a_position 25 % one way; f_type Low 12; f_cutoff 1.5 kHz; f_drive 20 %; sub_level -8 dB
+- Vowel Bass
+a_position 67 %; a_octave -1; f_type Vowel; f_cutoff 400 Hz; f_resonance 60 %; e_attack 40 ms; e_decay 400 ms; e_sustain 30 %; env_2 > f_cutoff 35 %; sub_level -7 dB; dist_type Tube; dist_drive 25 %

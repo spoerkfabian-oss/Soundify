@@ -37,6 +37,8 @@ pub struct OscillatorSettings {
     pub semitones: i32,
     /// Fine tuning in cents.
     pub fine_cents: f32,
+    /// Transposition in semitones that glides, for modulation.
+    pub pitch: f32,
     /// Number of unison voices, 1 to [`MAX_UNISON`](crate::MAX_UNISON).
     pub unison: usize,
     /// How far the outermost unison voices are detuned, in cents.
@@ -56,7 +58,7 @@ pub struct OscillatorSettings {
 }
 
 /// What an oscillator can be. The order is part of saved sounds: never reorder.
-pub const OSCILLATOR_KINDS: [&str; 4] = ["Wavetable", "Sample", "Grains", "Spectral"];
+pub const OSCILLATOR_KINDS: [&str; 5] = ["Wavetable", "Sample", "Grains", "Spectral", "Instrument"];
 
 impl OscillatorSettings {
     /// A single plain voice in the centre at full level.
@@ -73,6 +75,7 @@ impl OscillatorSettings {
             octave: 0,
             semitones: 0,
             fine_cents: 0.0,
+            pitch: 0.0,
             unison: 1,
             detune_cents: 0.0,
             blend: 0.0,

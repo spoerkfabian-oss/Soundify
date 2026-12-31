@@ -7,6 +7,7 @@ use soundify_dsp::{
     LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS, LFO_SHAPES,
     LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
 };
+use soundify_files::Downloads;
 use soundify_model::{
     envelope_settings, patch, Choice, OscParam, Oscillator, ParamAccess, ParamId, SharedState,
 };
@@ -17,6 +18,7 @@ use crate::clip_panel::ClipPanel;
 use crate::effects_panel::EffectsPanel;
 use crate::envelope_view::envelope_view;
 use crate::filter_panel::FilterPanel;
+use crate::instrument_panel::{first_choice, InstrumentPanel};
 use crate::keyboard::Keyboard;
 use crate::knob::{knob, KNOB_WIDTH};
 use crate::lfo_view::LfoView;
@@ -25,6 +27,7 @@ use crate::matrix_panel::MatrixPanel;
 use crate::meter::Meter;
 use crate::mixer::mixer;
 use crate::number::number;
+use crate::preset_panel::Presets;
 use crate::sample_panel::SamplePanel;
 use crate::scope_view::ScopeView;
 use crate::sources::{source_chip, Sound};
@@ -52,14 +55,15 @@ const METER: Vec2 = vec2(84.0, 10.0);
 const HINT_HEIGHT: f32 = 26.0;
 const KEYBOARD_HEIGHT: f32 = 72.0;
 /// Settings as numbers: the pitch, and below it unison.
-const NUMBERS: [[OscParam; 4]; 2] = [
-    [
+const NUMBERS: [&[OscParam]; 2] = [
+    &[
         OscParam::Octave,
         OscParam::Semitones,
         OscParam::Fine,
+        OscParam::Pitch,
         OscParam::Pan,
     ],
-    [
+    &[
         OscParam::Unison,
         OscParam::Detune,
         OscParam::Blend,
@@ -90,6 +94,7 @@ const SPECTRAL_KNOBS: [OscParam; 4] = [
     OscParam::Smear,
     OscParam::Level,
 ];
+const INSTRUMENT_KNOBS: [OscParam; 2] = [OscParam::Start, OscParam::Level];
 const SUB: [ParamId; 3] = [ParamId::SUB_SHAPE, ParamId::SUB_OCTAVE, ParamId::SUB_LEVEL];
 const NOISE: [ParamId; 2] = [ParamId::NOISE_KIND, ParamId::NOISE_LEVEL];
 
@@ -103,6 +108,16 @@ enum Tab {
     Arpeggiator,
     Sequencer,
     Matrix,
+    Presets,
+}
+
+/// For the instruments of the list.
+struct Downloader(Box<dyn Downloads>);
+
+impl std::fmt::Debug for Downloader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Downloader")
+    }
 }
 
 /// What the screen remembers that is not part of the sound.
@@ -112,6 +127,9 @@ pub struct Editor {
     waves: [WaveView; OSCILLATOR_COUNT],
     table_editors: [TableEditor; OSCILLATOR_COUNT],
     samples: [SamplePanel; OSCILLATOR_COUNT],
+    instruments: [InstrumentPanel; OSCILLATOR_COUNT],
+    /// Only the app can download.
+    downloads: Option<Downloader>,
     filters: FilterPanel,
     keyboard: Keyboard,
     meter: Meter,
@@ -125,6 +143,7 @@ pub struct Editor {
     effects: EffectsPanel,
     clips: ClipPanel,
     scope: ScopeView,
+    presets: Presets,
 }
 
 impl Editor {
@@ -136,6 +155,8 @@ impl Editor {
             tables: Tables::new(library),
             table_editors: Oscillator::ALL.map(TableEditor::new),
             samples: Oscillator::ALL.map(SamplePanel::new),
+            instruments: Oscillator::ALL.map(InstrumentPanel::new),
+            downloads: None,
             filters: FilterPanel::default(),
             waves: Default::default(),
             keyboard: Keyboard::new(computer_keys),
@@ -148,6 +169,7 @@ impl Editor {
             effects: EffectsPanel::default(),
             clips: ClipPanel::default(),
             scope: ScopeView::default(),
+            presets: Presets::new(computer_keys),
             hint: if computer_keys {
                 "Play: A S D F … (white keys), W E T … (black keys), left and right arrow (octave), or the mouse"
             } else {
@@ -156,9 +178,16 @@ impl Editor {
         }
     }
 
+    /// Lets the user download instruments.
+    pub fn with_downloads(mut self, downloads: Box<dyn Downloads>) -> Self {
+        self.downloads = Some(Downloader(downloads));
+        self
+    }
+
     /// Draws the whole screen and applies all input.
     pub fn show(&mut self, ui: &mut Ui, params: &dyn ParamAccess, shared: &SharedState) {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        self.presets.watch(ui, params, shared);
         let assignments = shared.matrix().assignments();
         let sound = &Sound {
             params,
@@ -169,6 +198,10 @@ impl Editor {
         // The DAW can change them too, when it loads a project.
         if self.tables.set_own(&shared.own_tables().playable()) {
             self.waves.iter_mut().for_each(WaveView::refresh);
+        }
+        let downloads = self.downloads.as_ref().map(|d| &*d.0);
+        for instrument in &mut self.instruments {
+            instrument.take_file(ui, shared, downloads);
         }
         for sample in &mut self.samples {
             sample.take_file(ui, params, shared);
@@ -184,6 +217,7 @@ impl Editor {
             Tab::Arpeggiator => arp_panel(ui, sound, TAB_HEIGHT),
             Tab::Sequencer => self.clips.show(ui, sound, TAB_HEIGHT),
             Tab::Matrix => self.matrix.show(ui, sound, TAB_HEIGHT),
+            Tab::Presets => self.presets.show(ui, sound, TAB_HEIGHT),
         }
         ui.horizontal_top(|ui| {
             small_source(
@@ -254,10 +288,13 @@ impl Editor {
             let gap = ui.spacing().item_spacing.x;
             let width = (ui.available_width() - FILTER_WIDTH) / OSCILLATOR_COUNT as f32 - gap;
             let top_down = egui::Layout::top_down(egui::Align::Min);
-            let editors = self.table_editors.iter_mut().zip(&mut self.samples);
-            for (wave, (editor, sample)) in self.waves.iter_mut().zip(editors) {
+            let recordings = self.samples.iter_mut().zip(&mut self.instruments);
+            let editors = self.table_editors.iter_mut().zip(recordings);
+            let downloads = self.downloads.as_ref().map(|d| &*d.0);
+            for (wave, (editor, (sample, instrument))) in self.waves.iter_mut().zip(editors) {
                 ui.allocate_ui_with_layout(vec2(width, 0.0), top_down, |ui| {
-                    oscillator(ui, wave, editor, sample, sound, &self.tables);
+                    let panels = (editor, sample, instrument);
+                    oscillator(ui, wave, panels, sound, &self.tables, downloads);
                 });
             }
             ui.allocate_ui_with_layout(vec2(FILTER_WIDTH, 0.0), top_down, |ui| {
@@ -315,7 +352,20 @@ impl Editor {
                     }
                 });
                 let size = vec2(ui.available_width().max(20.0), 74.0);
-                self.scope.show(ui, size, shared);
+                ui.allocate_ui_with_layout(size, layout, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    let open = self.tab == Tab::Presets;
+                    if self.presets.bar(ui, sound, open) {
+                        self.tab = if open {
+                            Tab::Oscillators
+                        } else {
+                            self.presets.open();
+                            Tab::Presets
+                        };
+                    }
+                    let size = vec2(size.x, ui.available_height().max(20.0));
+                    self.scope.show(ui, size, shared);
+                });
             });
         });
     }
@@ -498,10 +548,10 @@ pub(crate) fn title(ui: &mut Ui, text: &str, color: Color32) {
 fn oscillator(
     ui: &mut Ui,
     wave: &mut WaveView,
-    editor: &mut TableEditor,
-    sample: &mut SamplePanel,
+    (editor, sample, instrument): (&mut TableEditor, &mut SamplePanel, &mut InstrumentPanel),
     sound: &Sound,
     tables: &Tables,
+    downloads: Option<&dyn Downloads>,
 ) {
     let (params, shared) = (sound.params, sound.shared);
     let which = editor.oscillator();
@@ -518,19 +568,14 @@ fn oscillator(
     section(ui, |ui| {
         ui.horizontal(|ui| {
             switch(ui, params, id(OscParam::Enabled));
-            kind_menu(
-                ui,
-                params,
-                [OscParam::Kind, OscParam::Scan].map(id),
-                kind,
-                name,
-                accent,
-            );
+            kind_menu(ui, sound, which, kind, name, accent);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 ui.spacing_mut().button_padding.x = 3.0;
                 if kind == 0 {
                     editor.choose_table(ui, params, shared, tables.library());
+                } else if kind == 4 {
+                    instrument.choose(ui, shared, downloads);
                 } else {
                     sample.choose(ui, shared);
                 }
@@ -539,16 +584,23 @@ fn oscillator(
         let size = vec2(ui.available_width(), WAVE_HEIGHT);
         if kind == 0 {
             wave.show(ui, size, sound, tables, &oscillators, which, accent);
+        } else if kind == 4 {
+            instrument.picture(ui, size, shared, downloads, accent);
         } else {
             sample.picture(ui, size, params, shared, kind == 2, accent);
         }
         for row in NUMBERS {
-            numbers(ui, sound, &row.map(id), accent);
+            let row: Vec<ParamId> = row.iter().map(|p| id(*p)).collect();
+            numbers(ui, sound, &row, accent);
         }
         ui.horizontal(|ui| {
             ui.set_height(MENU_HEIGHT);
             let gap = ui.spacing().item_spacing.x;
             let width = ((ui.available_width() - gap) / 2.0).max(20.0);
+            if kind == 4 {
+                // The instrument knows its keys and loops.
+                return;
+            }
             if kind != 0 {
                 let count = [1.0, 2.0, 3.0, 4.0][kind.min(3)];
                 let width = (2.0 * width + gap * (2.0 - count)) / count;
@@ -572,15 +624,16 @@ fn oscillator(
                 choice_menu(ui, params, &Choice::warp(which, i), width, hint);
             }
         });
-        let knobs = match kind {
-            0 => KNOBS,
-            1 => SAMPLE_KNOBS,
-            2 => GRAIN_KNOBS,
-            _ => SPECTRAL_KNOBS,
+        let knobs: &[OscParam] = match kind {
+            0 => &KNOBS,
+            1 => &SAMPLE_KNOBS,
+            2 => &GRAIN_KNOBS,
+            3 => &SPECTRAL_KNOBS,
+            _ => &INSTRUMENT_KNOBS,
         };
         ui.horizontal(|ui| {
             for param in knobs {
-                knob(ui, sound, id(param), accent);
+                knob(ui, sound, id(*param), accent);
             }
         });
     });
@@ -589,12 +642,14 @@ fn oscillator(
 /// The name of an oscillator; a click chooses what it plays.
 fn kind_menu(
     ui: &mut Ui,
-    params: &dyn ParamAccess,
-    [id, scan]: [ParamId; 2],
+    sound: &Sound,
+    which: Oscillator,
     chosen: usize,
     name: &str,
     accent: Color32,
 ) {
+    let params = sound.params;
+    let [id, scan] = [OscParam::Kind, OscParam::Scan].map(|p| ParamId::osc(which, p));
     let text = RichText::new(format!("{name} ⏷")).font(theme::title_font());
     ui.menu_button(text.color(accent), |ui| {
         for (i, kind) in OSCILLATOR_KINDS.iter().enumerate() {
@@ -604,12 +659,16 @@ fn kind_menu(
                 if i == 3 && chosen != 3 && params.get(scan) == scan.spec().default {
                     params.change(scan, scan.spec().curve.position(1.0));
                 }
+                let instruments = sound.shared.instruments();
+                if i == 4 && instruments.save(which as usize).is_none() {
+                    instruments.set(which as usize, Some(first_choice()));
+                }
                 ui.close_menu();
             }
         }
     })
     .response
-    .on_hover_text("Wavetable, a recording, a recording cut into grains, or its tones");
+    .on_hover_text("Wavetable, a recording, its grains or tones, or an instrument");
 }
 
 /// A menu for a choice that one parameter holds.

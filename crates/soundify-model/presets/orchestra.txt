@@ -1,0 +1,48 @@
+
+# Strings
+- String Ensemble
+a_table Strings; a_position 45 %; a_unison 7; a_detune 16 ct; b_table Strings; b_position 30 %; b_octave 1; b_unison 5; b_detune 12 ct; b_level -10 dB; amp_attack 180 ms; amp_sustain -2 dB; amp_release 450 ms; lfo_1_sync Off; lfo_1_rate 5 Hz; lfo_1_delay 400 ms; lfo_1_rise 600 ms; lfo_1 > a_fine 4 %; room Concert Hall; fx_convolver_mix 28 %
+- Solo Violin
+a_table Strings; a_position 60 %; f_type Peak; f_cutoff 1.2 kHz; f_resonance 25 %; amp_attack 90 ms; amp_sustain -2 dB; amp_release 180 ms; lfo_1_sync Off; lfo_1_rate 5.6 Hz; lfo_1_delay 300 ms; lfo_1_rise 500 ms; lfo_1 > a_fine 11 %; rev_mix 25 %
+- Low Strings
+a_table Strings; a_position 35 %; a_octave -1; a_unison 5; a_detune 13 ct; b_position 67 %; b_octave -1; b_unison 3; b_detune 10 ct; b_level -10 dB; f_type Low 12; f_cutoff 1.8 kHz; amp_attack 140 ms; amp_sustain -2 dB; amp_release 350 ms; room Chamber; fx_convolver_mix 30 %
+- Pizzicato
+a_table Strings; a_position 30 %; a_unison 3; a_detune 9 ct; f_type Low 24; f_cutoff 700 Hz; e_attack 0 ms; e_decay 90 ms; env_2 > f_cutoff 30 %; amp_attack 1 ms; amp_decay 280 ms; amp_sustain -inf dB; amp_release 180 ms; room Concert Hall; fx_convolver_mix 25 %
+- Tremolo Strings
+a_table Strings; a_position 55 %; a_unison 7; a_detune 18 ct; lfo_1_sync Off; lfo_1_rate 9 Hz; lfo_1 > a_level 25 %; lfo_2_sync Off; lfo_2_rate 11 Hz; lfo_2_kind Smooth Random; lfo_2 > a_fine 4 %; amp_attack 120 ms; amp_sustain -2 dB; amp_release 350 ms; room Concert Hall; fx_convolver_mix 30 %
+- Synth Strings 80
+a_position 67 %; a_unison 5; a_detune 15 ct; b_table Pulse Width; b_position 45 %; b_octave 1; b_level -12 dB; f_type Low 12; f_cutoff 3.5 kHz; amp_attack 200 ms; amp_sustain -2 dB; amp_release 600 ms; cho_depth 45 %; cho_mix 50 %; rev_mix 20 %
+
+# Brass
+- Brass Section
+a_table Brass; a_position 25 %; a_unison 5; a_detune 12 ct; e_attack 60 ms; e_decay 500 ms; e_sustain 50 %; env_2 > a_position 45 %; velocity > a_position 15 %; amp_attack 25 ms; amp_sustain -3 dB; amp_release 150 ms; rev_type Hall; rev_mix 20 %
+- Synth Brass 84
+a_position 67 %; a_unison 3; a_detune 12 ct; b_position 67 %; b_fine 9 ct; b_level -4 dB; f_type Low 24; f_cutoff 600 Hz; e_attack 50 ms; e_decay 600 ms; e_sustain 50 %; env_2 > f_cutoff 32 %; amp_attack 15 ms; amp_sustain -3 dB; amp_release 250 ms; cho_mix 35 %; rev_mix 22 %
+- Soft Horn
+a_table Brass; a_position 10 %; f_type Low 24; f_cutoff 900 Hz; e_attack 90 ms; e_sustain 70 %; env_2 > f_cutoff 12 %; amp_attack 70 ms; amp_sustain -2 dB; amp_release 200 ms; rev_mix 28 %
+- Cinema Low Brass
+a_table Brass; a_position 55 %; a_octave -1; a_unison 5; a_detune 14 ct; b_position 67 %; b_octave -2; b_level -7 dB; e_attack 200 ms; e_decay 1 s; e_sustain 70 %; env_2 > a_position 35 %; f_type Low 12; f_cutoff 2 kHz; env_2 > f_cutoff 15 %; amp_attack 60 ms; amp_sustain -1 dB; amp_release 500 ms; dist_type Tube; dist_drive 30 %; room Concert Hall; fx_convolver_mix 32 %
+- Brass Stab
+a_table Brass; a_position 70 %; a_unison 5; a_detune 15 ct; b_position 67 %; b_octave 1; b_level -10 dB; e_attack 5 ms; e_decay 200 ms; env_2 > a_position 25 %; amp_attack 4 ms; amp_decay 260 ms; amp_sustain -inf dB; amp_release 150 ms; dist_type Soft Clip; dist_drive 20 %; rev_type Plate; rev_mix 22 %
+
+# Voice
+- Ahh
+a_table Choir; a_position 20 %; a_unison 5; a_detune 13 ct; amp_attack 120 ms; amp_sustain -2 dB; amp_release 350 ms; lfo_1_sync Off; lfo_1_rate 5 Hz; lfo_1_delay 400 ms; lfo_1_rise 500 ms; lfo_1 > a_fine 6 %; rev_mix 28 %
+- Vocal Chop
+a_table Formant Sweep; a_position 15 %; a_unison 3; a_detune 9 ct; e_attack 30 ms; e_decay 160 ms; env_2 > a_position 55 %; amp_attack 4 ms; amp_decay 300 ms; amp_sustain -inf dB; amp_release 100 ms; f_type High 12; f_cutoff 250 Hz; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/8 D; del_mix 28 %; rev_mix 25 %
+- Android
+a_table Robot Voice; a_position 40 %; lfo_1_sync_rate 1/8; lfo_1_kind Random; lfo_1_smooth 15 %; lfo_1 > a_position 60 %; dist_type Bit Crush; dist_drive 20 %; dist_mix 40 %; del_mix 15 %
+- Monks
+a_table Two Formants; a_position 30 %; a_octave -1; a_unison 5; a_detune 15 ct; lfo_1_sync Off; lfo_1_rate 0.15 Hz; lfo_1_mode Free; lfo_1 > a_position 20 %; f_type Low 12; f_cutoff 1.5 kHz; amp_attack 250 ms; amp_sustain -2 dB; amp_release 800 ms; room Cathedral; fx_convolver_mix 40 %
+
+# Acoustic
+- Xylophone
+a_instrument Xylophone; rev_mix 15 %
+- Balafon
+a_instrument Balafon; rev_type Vintage; rev_mix 15 %
+- Darbuka
+a_instrument Darbuka; rev_mix 10 %
+- Xylophone Echoes
+a_instrument Xylophone; del_mode Ping-Pong; del_sync_left 1/8 D; del_sync_right 1/8 D; del_feedback 55 %; del_mix 35 %; rev_type Shimmer; rev_mix 25 %; rev_decay 4 s
+- Balafon Sub
+a_instrument Balafon; b_position 0 %; b_octave -1; b_level -8 dB; amp_decay 900 ms; amp_sustain -inf dB; amp_release 300 ms; rev_mix 15 %

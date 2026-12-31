@@ -43,6 +43,7 @@ fn engine(sample: &Arc<Sample>, kind: usize, change: impl Fn(&mut Patch)) -> (En
         octave: 0,
         semitones: 0,
         fine_cents: 0.0,
+        pitch: 0.0,
         unison: 1,
         detune_cents: 20.0,
         blend: 1.0,

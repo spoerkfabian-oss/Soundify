@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::multisample::Multisample;
 use crate::patch::{OscillatorSettings, OSCILLATOR_COUNT};
 use crate::sample::Sample;
 use crate::wavetable::Wavetable;
@@ -13,7 +14,21 @@ pub type OwnWavetables = [Option<Arc<Wavetable>>; OSCILLATOR_COUNT];
 /// The recording of every oscillator, if it has one.
 pub type OwnSamples = [Option<Arc<Sample>>; OSCILLATOR_COUNT];
 
-/// Names a recording in [`Tables`]; the revision as in [`TableRef`].
+/// The instrument of every oscillator, if it has one.
+pub type OwnInstruments = [Option<Arc<Multisample>>; OSCILLATOR_COUNT];
+
+/// What the user gave the oscillators, as far as it is known.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OwnSounds<'a> {
+    /// Own wavetables.
+    pub tables: Option<&'a OwnWavetables>,
+    /// Recordings.
+    pub samples: Option<&'a OwnSamples>,
+    /// Instruments.
+    pub instruments: Option<&'a OwnInstruments>,
+}
+
+/// Names a recording or an instrument in [`Tables`]; the revision as in [`TableRef`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SampleRef {
     which: usize,
@@ -36,6 +51,7 @@ pub struct Tables {
     library: Arc<[Wavetable]>,
     own: [Exchangeable<Wavetable>; OSCILLATOR_COUNT],
     samples: [Exchangeable<Sample>; OSCILLATOR_COUNT],
+    instruments: [Exchangeable<Multisample>; OSCILLATOR_COUNT],
 }
 
 /// The own table of one oscillator and the one before it, taking turns.
@@ -87,6 +103,7 @@ impl Tables {
             library,
             own: Default::default(),
             samples: Default::default(),
+            instruments: Default::default(),
         }
     }
 
@@ -105,6 +122,21 @@ impl Tables {
     /// The same for the recordings.
     pub fn set_samples(&mut self, samples: &OwnSamples) -> bool {
         exchange(&mut self.samples, samples)
+    }
+
+    /// The same for the instruments.
+    pub fn set_instruments(&mut self, instruments: &OwnInstruments) -> bool {
+        exchange(&mut self.instruments, instruments)
+    }
+
+    /// The instrument that oscillator `which` has now.
+    pub(crate) fn newest_instrument(&self, which: usize) -> SampleRef {
+        let revision = self.instruments.get(which).map_or(0, |s| s.revision);
+        SampleRef { which, revision }
+    }
+
+    pub(crate) fn instrument(&self, s: SampleRef) -> Option<&Multisample> {
+        self.instruments.get(s.which)?.at(s.revision).map(|i| &**i)
     }
 
     /// The recording that oscillator `which` has now.

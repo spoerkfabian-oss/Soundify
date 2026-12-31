@@ -87,6 +87,8 @@ pub enum OscParam {
     Shift,
     Clean,
     Smear,
+    /// Transposition that glides.
+    Pitch,
 }
 
 const OSC_PARAMS: [OscParam; 15] = [
@@ -137,6 +139,9 @@ const SPECTRAL_PARAMS: [OscParam; 4] = [
     OscParam::Clean,
     OscParam::Smear,
 ];
+
+/// And after that this one.
+const GLIDING_PARAMS: [OscParam; 1] = [OscParam::Pitch];
 
 /// Oscillators A and B. C came later and stands further down.
 const AFTER_OSCILLATORS: usize = 2 * OSC_PARAMS.len();
@@ -192,6 +197,7 @@ const AFTER_OUTPUTS: usize = AFTER_SPLIT + OUTPUTS;
 /// Parameters of the sequencer.
 const CLIP_PARAMS: usize = 8;
 const AFTER_CLIPS: usize = AFTER_OUTPUTS + CLIP_PARAMS;
+const AFTER_SPECTRAL: usize = AFTER_CLIPS + OSCILLATOR_COUNT * SPECTRAL_PARAMS.len();
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
 /// The button that sends oscillator C through the first filter, the second filter and the
 /// button that puts the filters in series.
@@ -423,6 +429,9 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
     specs.extend(clip_specs());
     for oscillator in Oscillator::ALL {
         specs.extend(SPECTRAL_PARAMS.map(|p| oscillator_spec(oscillator, p)));
+    }
+    for oscillator in Oscillator::ALL {
+        specs.extend(GLIDING_PARAMS.map(|p| oscillator_spec(oscillator, p)));
     }
     specs
 });
@@ -939,6 +948,14 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
         OscParam::Shift => ("shift", "Shift", "SHIFT", linear(-4.0, 4.0), percent, 0.0),
         OscParam::Clean => ("clean", "Clean", "CLEAN", amount, percent, 0.0),
         OscParam::Smear => ("smear", "Smear", "SMEAR", amount, percent, 0.0),
+        OscParam::Pitch => (
+            "pitch",
+            "Pitch",
+            "PITCH",
+            linear(-48.0, 48.0),
+            Format::Pitch,
+            0.0,
+        ),
         OscParam::Level => ("level", "Level", "LEVEL", LEVEL, Format::Decibels, 0.75),
     };
     let (key_prefix, name_prefix, group) = match oscillator {
@@ -959,7 +976,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_CLIPS + OSCILLATOR_COUNT * SPECTRAL_PARAMS.len();
+    pub const COUNT: usize = AFTER_SPECTRAL + OSCILLATOR_COUNT * GLIDING_PARAMS.len();
     /// Sub oscillator on or off.
     pub const SUB_ENABLED: Self = Self(AFTER_OSCILLATORS);
     /// Waveform of the sub oscillator.
@@ -1075,6 +1092,12 @@ impl ParamId {
             let place = self.0.checked_sub(AFTER_CLIPS)?;
             let which = place / SPECTRAL_PARAMS.len();
             let param = SPECTRAL_PARAMS[place % SPECTRAL_PARAMS.len()];
+            if which < OSCILLATOR_COUNT {
+                return Some((which, param));
+            }
+            let place = self.0.checked_sub(AFTER_SPECTRAL)?;
+            let which = place / GLIDING_PARAMS.len();
+            let param = GLIDING_PARAMS[place % GLIDING_PARAMS.len()];
             return (which < OSCILLATOR_COUNT).then_some((which, param));
         }
         let place = match self.0 {
@@ -1090,6 +1113,11 @@ impl ParamId {
         let (place, count) = (param as usize, OSC_PARAMS.len());
         let later = count + LATER_OSC_PARAMS.len();
         let last = later + SAMPLE_PARAMS.len();
+        let gliding = last + SPECTRAL_PARAMS.len();
+        if place >= gliding {
+            let first = AFTER_SPECTRAL + oscillator as usize * GLIDING_PARAMS.len();
+            return Self(first + place - gliding);
+        }
         if place >= last {
             let first = AFTER_CLIPS + oscillator as usize * SPECTRAL_PARAMS.len();
             return Self(first + place - last);
@@ -1563,6 +1591,7 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
                 OscParam::Octave => osc.octave = value as i32,
                 OscParam::Semitones => osc.semitones = value as i32,
                 OscParam::Fine => osc.fine_cents = value,
+                OscParam::Pitch => osc.pitch = value,
                 OscParam::Detune => osc.detune_cents = value,
                 OscParam::Blend => osc.blend = value,
                 OscParam::Width => osc.width = value,
@@ -1615,6 +1644,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
             octave: value(OscParam::Octave) as i32,
             semitones: value(OscParam::Semitones) as i32,
             fine_cents: value(OscParam::Fine),
+            pitch: value(OscParam::Pitch),
             unison: value(OscParam::Unison) as usize,
             detune_cents: value(OscParam::Detune),
             blend: value(OscParam::Blend),
@@ -1771,6 +1801,7 @@ mod tests {
                 (OscParam::Scatter, "scatter"),
                 (OscParam::Stretch, "stretch"),
                 (OscParam::Smear, "smear"),
+                (OscParam::Pitch, "pitch"),
             ] {
                 assert_eq!(key(ParamId::osc(o, param)), format!("osc_{letter}_{name}"));
             }

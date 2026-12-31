@@ -2,7 +2,7 @@
 
 A wavetable synthesizer for Windows 10/11 and Linux: a desktop app that updates itself, and a VST3/CLAP plugin.
 
-Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import sound files, draw, set harmonics), recordings (WAV, MP3, FLAC, OGG, AIFF) played over the keys, in loops, as grains or as a bundle of tones (stretch, freeze, bend), two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, four envelopes, ten LFOs with shapes you draw, random values or chaos, eight macros, a live view of waveform and frequencies, an arpeggiator, a clip sequencer (twelve patterns with piano roll, chance per note and MIDI import, started by keys or running with the song), on-screen piano, twelve effects in any order (Hyper/Dimension, twelve distortions, flanger, phaser, chorus, delay, compressor with multiband, reverb as hall, plate, vintage or shimmer, EQ, frequency shifter, utility, convolver with ten rooms or your own), three effect chains and a splitter. Coming: presets — see [ROADMAP.md](ROADMAP.md).
+Now: three wavetable oscillators with up to 16 unison voices and two warps each from 19 (Bend, Sync, FM, Ring, Fold, Formant, ...), sub oscillator, noise, 16 notes, 40 built-in wavetables with a 3D landscape to drag in, own wavetables (import sound files, draw, set harmonics), recordings (WAV, MP3, FLAC, OGG, AIFF) played over the keys, in loops, as grains or as a bundle of tones (stretch, freeze, bend), instruments of many recordings (SFZ files, built in or to download), two filters (low, high, band, notch, peak, ladder, comb, vowel, phaser) with drive, side by side or in series, four envelopes, ten LFOs with shapes you draw, random values or chaos, eight macros, a live view of waveform and frequencies, an arpeggiator, a clip sequencer (twelve patterns with piano roll, chance per note and MIDI import, started by keys or running with the song), on-screen piano, twelve effects in any order (Hyper/Dimension, twelve distortions, flanger, phaser, chorus, delay, compressor with multiband, reverb as hall, plate, vintage or shimmer, EQ, frequency shifter, utility, convolver with ten rooms or your own), three effect chains and a splitter. 158 presets for all kinds of music with a browser, favourites and your own sounds, undo, and A/B to compare. What comes next: [ROADMAP.md](ROADMAP.md).
 
 ## Install on Windows
 
@@ -29,6 +29,9 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 ## Use
 
 - **▶ Self-test** plays a phrase with the current sound.
+- Presets: **⏴** and **⏵** beside the name step through them. Click the name for the page with all of them: categories, search, **☆** for favourites; one click loads a sound. To keep your own, type a name (and a category) there and click **Save**. A `*` behind the name means that you changed something. In the presets, macro 1 (and the mod wheel) opens the filter, macro 2 is the reverb, macro 3 the delay, macro 4 the distortion.
+- **⟲** and **⟳** undo and redo up to 100 steps (app: also Ctrl+Z and Ctrl+Y). **A** / **B** keeps two sounds to compare: click to change over, right-click to copy this one to the other side.
+- The app opens with the sound you had last. Your presets are files in `%APPDATA%\Soundify\presets` (Windows) or `~/.config/soundify/presets` (Linux), the same for app and plugin.
 - The app's window: drag its top row to move it, double-click there for full size, drag an edge or corner to resize; everything in it grows with it. If that does not work on your system, click **⚙** and **Title bar of the system**.
 - The plugin's window: choose its size with **🔍** beside the self-test, then close and open it.
 - Live view: the waveform and the frequencies of what is playing stand beside the name. Click them for a large window; there the mouse shows frequency, key and loudness.
@@ -42,9 +45,10 @@ This installs the app with its menu entry and the plugins (`/usr/lib/vst3`, `/us
 - Click a waveform to switch between 2D and 3D.
 - **ARP** plays held keys one after the other: switch it on, hold a chord, paint the bars (loudness of every step, at the bottom a rest); the numbers below are semitones. **HOLD** goes on after you let go.
 - **MIX** shows loudness, place and filters of all sources. In the filter section, **1** and **2** choose the filter; **1 ➡ 2** puts them in series.
-- Small number fields (OCT, SEMI, FINE, UNISON) work like knobs: drag up/down.
+- Small number fields (OCT, SEMI, FINE, PITCH, UNISON) work like knobs: drag up/down. OCT and SEMI move in steps; PITCH glides, for example with an envelope for a kick drum.
 - Effect chains: **Main**, **FX 1** and **FX 2** stand above the list of effects, each with all twelve effects, so an effect can be used up to three times. On the page **MIX**, the menu below a source or filter sends it to a chain. FX 1 and FX 2 end past the effects of Main, or with **INTO MAIN** go through them.
 - Spectral: click the name of an oscillator, for example **OSC A**, choose **Spectral** and import a recording. SCAN is its speed; at 0 it stands still, and START (the line in the picture) chooses where. STRETCH and SHIFT bend the tones, from bells to metal; SMEAR lets them hang on; CLEAN keeps only the loud ones.
+- Instruments: click the name of an oscillator and choose **Instrument**. The menu beside it holds three that are built in, 24 to download (⬇ with their size; one click, then they are there for app and plugin), and **Open SFZ file…** for your own. SFZ files need their recordings beside them, and a DAW project only remembers where they are.
 - Splitter: **SPLIT** in the chain Main shares the sound: low and high, low, middle and high, or middle and sides. The first part stays in Main, the others go to FX 1 and FX 2, so that for example only the high tones are distorted.
 - Rooms: switch **Convolver** on in **FX** and choose a room in its menu. **Import room…** takes an impulse response (WAV, AIFF, FLAC, MP3, OGG), of which the first 6 seconds count. It is saved with the DAW project.
 - Effects: click **FX** below the name (**OSC** goes back). Click an effect to switch it on, drag it up or down to change the order. ENV, LFO and macros can be dragged onto its knobs too.
@@ -95,3 +99,5 @@ Soundify looks for Timesaver on the same computer once a second and records only
 ## Licence
 
 [GPL-3.0](LICENSE).
+
+The built-in and downloadable instruments come from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), which is in the public domain (CC0).

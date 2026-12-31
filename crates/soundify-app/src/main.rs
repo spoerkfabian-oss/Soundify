@@ -5,6 +5,7 @@
 
 mod app;
 mod bounce;
+mod last_sound;
 mod midi_button;
 mod monitor;
 mod send_button;

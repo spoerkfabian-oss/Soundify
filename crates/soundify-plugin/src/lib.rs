@@ -26,6 +26,9 @@ pub struct Soundify {
 impl Default for Soundify {
     fn default() -> Self {
         let shared = Arc::new(SharedState::default());
+        shared
+            .instruments()
+            .set_loader(soundify_files::load_instrument);
         Self {
             params: Arc::new(SynthParams::new(shared.clone())),
             shared,
@@ -94,6 +97,10 @@ impl Plugin for Soundify {
         buffer: &BufferConfig,
         _context: &mut impl InitContext<Self>,
     ) -> bool {
+        if buffer.process_mode == ProcessMode::Offline {
+            // A song must not be exported before its instruments are there.
+            self.shared.instruments().wait();
+        }
         self.instrument = Some(Instrument::new(buffer.sample_rate, self.shared.clone()));
         true
     }

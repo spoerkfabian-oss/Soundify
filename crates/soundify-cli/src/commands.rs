@@ -465,7 +465,7 @@ fn has_right_unit(format: Format, text: &str) -> bool {
         Format::Pan => &["", "l", "r", "c"],
         Format::Decibels => &["", "db", "inf", "inf db"],
         Format::Cents => &["", "ct"],
-        Format::Semitones => &["", "st"],
+        Format::Semitones | Format::Pitch => &["", "st"],
         Format::Octaves => &["", "oct"],
         Format::Seconds => &["ms", "s"],
         Format::Hertz => &["", "hz", "khz"],
