@@ -129,13 +129,21 @@ impl Engine {
         self.patch = patch;
     }
 
-    /// Changes how many notes sound at most, 1 to [`MAX_VOICES`]. Notes above fade out.
+    /// Changes how many notes sound at most, 1 to [`MAX_VOICES`]. If more are held, those fade
+    /// out whose loss is heard least.
     pub fn set_voice_limit(&mut self, count: usize) {
-        let count = count.clamp(1, MAX_VOICES);
-        if count < self.voice_limit {
-            self.voices.iter_mut().skip(count).for_each(Voice::release);
+        self.voice_limit = count.clamp(1, MAX_VOICES);
+        while self.held_voices() > self.voice_limit {
+            let held = self.voices.iter_mut().filter(|v| v.is_held());
+            match held.min_by_key(|v| v.steal_order()) {
+                Some(voice) => voice.release(),
+                None => return,
+            }
         }
-        self.voice_limit = count;
+    }
+
+    fn held_voices(&self) -> usize {
+        self.voices.iter().filter(|v| v.is_held()).count()
     }
 
     /// Whether the mod wheel makes a vibrato, apart from what it is assigned to.
@@ -293,10 +301,12 @@ impl Engine {
             return;
         }
         let glide = self.glide_to(note);
+        let held_only = self.held_voices() >= self.voice_limit;
+        let sounding_only = self.active_voices() >= self.voice_limit;
         let slot = self
             .voices
             .iter_mut()
-            .take(self.voice_limit)
+            .filter(|v| v.is_held() || !held_only && (v.is_active() || !sounding_only))
             .min_by_key(|v| (!v.plays(note), v.steal_order()));
         self.notes_started += 1;
         if let Some(voice) = slot {
@@ -307,7 +317,7 @@ impl Engine {
     /// Plays the only note, in the slot of the one before if that still sounds.
     fn play_alone(&mut self, note: u8, velocity: f32) {
         let glide = self.glide_to(note);
-        let slots = self.voices.iter().take(self.voice_limit).enumerate();
+        let slots = self.voices.iter().enumerate();
         // Without one that sounds, any does.
         let newest = slots.max_by_key(|(_, v)| (v.is_active(), v.age()));
         let Some(newest) = newest.map(|(i, _)| i) else {

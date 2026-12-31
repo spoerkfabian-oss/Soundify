@@ -34,8 +34,8 @@ pub enum AudioError {
 /// What the user wants. What the device cannot do is replaced by its own settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OutputWish {
-    /// [`OutputDevice::id`], or none for the one that the system uses.
-    pub device: Option<String>,
+    /// None for the one that the system uses.
+    pub device: Option<OutputDevice>,
     /// Samples per second.
     pub sample_rate: Option<u32>,
     /// Samples per block: few answer quickly, many stutter less.
@@ -45,7 +45,7 @@ pub struct OutputWish {
 /// A device that can play sound.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDevice {
-    /// Stays the same when the program starts again.
+    /// Finds it quickly. Linux may give it to another device after a restart.
     pub id: String,
     /// Name for people.
     pub name: String,
@@ -74,6 +74,24 @@ pub fn output_devices() -> Vec<OutputDevice> {
     all
 }
 
+/// The device with this name: the one with the same id, or any other.
+fn find(host: &cpal::Host, wanted: &OutputDevice) -> Option<cpal::Device> {
+    let same = |d: &cpal::Device| {
+        d.description()
+            .is_ok_and(|d| is_named(&wanted.name, d.name()))
+    };
+    let quick = wanted.id.parse().ok().and_then(|id| host.device_by_id(&id));
+    quick
+        .filter(same)
+        .or_else(|| host.output_devices().ok()?.find(same))
+}
+
+/// Whether `shown` is `name`, perhaps with a place as in [`output_devices`].
+fn is_named(shown: &str, name: &str) -> bool {
+    let rest = shown.strip_prefix(name);
+    rest.is_some_and(|r| r.is_empty() || r.starts_with(" (") && r.ends_with(')'))
+}
+
 /// The settings of `device` that come closest to the wish.
 fn choose(
     device: &cpal::Device,
@@ -93,8 +111,9 @@ fn choose(
     let mut config = supported.config();
     if let Some(block) = wish.block {
         let block = match *supported.buffer_size() {
-            SupportedBufferSize::Range { min, max } => block.max(min).min(max),
-            SupportedBufferSize::Unknown => block,
+            // Windows tells only the size of its own steps, and takes any larger store.
+            SupportedBufferSize::Range { min, max } if min < max => block.clamp(min, max),
+            _ => block,
         };
         config.buffer_size = BufferSize::Fixed(block);
     }
@@ -116,10 +135,7 @@ impl AudioOutput {
     /// if the device refuses the wish and is opened with its own settings.
     pub fn open<R: Render>(wish: &OutputWish, make: impl Fn(f32) -> R) -> Result<Self, AudioError> {
         let host = cpal::default_host();
-        let wanted = wish.device.as_ref().map(|id| {
-            let id = id.parse().ok()?;
-            host.device_by_id(&id)
-        });
+        let wanted = wish.device.as_ref().map(|wanted| find(&host, wanted));
         if let Some(Some(device)) = &wanted {
             let output = Self::open_device(device, wish, &make);
             if output.is_ok() {
@@ -168,7 +184,11 @@ impl AudioOutput {
         }?;
         stream.play()?;
         Ok(Self {
-            block: stream.buffer_size().ok(),
+            block: match (stream.buffer_size().ok(), config.buffer_size) {
+                // There it is only the size of the steps in which the store is filled.
+                (Some(step), BufferSize::Fixed(store)) if cfg!(windows) => Some(step.max(store)),
+                (block, _) => block,
+            },
             _stream: stream,
             failed,
             sample_rate,
@@ -281,6 +301,14 @@ mod tests {
         let (mut l, mut r) = ([0.0; 3], [0.0; 3]);
         fill(&mut data, channels, &mut Counter(0.0), &mut l, &mut r);
         data
+    }
+
+    #[test]
+    fn devices_are_known_by_their_name() {
+        assert!(is_named("Box", "Box"));
+        assert!(is_named("Box (hw:CARD=1,DEV=0)", "Box"));
+        assert!(!is_named("Box 2", "Box"));
+        assert!(!is_named("Box", "Box (2)"));
     }
 
     #[test]

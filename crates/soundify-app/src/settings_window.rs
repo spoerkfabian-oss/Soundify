@@ -18,7 +18,12 @@ const SIZE: egui::Vec2 = vec2(660.0, 350.0);
 /// Width of the names in front of the settings.
 const NAMES: f32 = 130.0;
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
-const BLOCKS: [u32; 6] = [64, 128, 256, 512, 1_024, 2_048];
+/// Windows fills the store every 10 ms, so that a small one would change nothing.
+const BLOCKS: &[u32] = if cfg!(windows) {
+    &[1_024, 2_048, 4_096]
+} else {
+    &[64, 128, 256, 512, 1_024, 2_048]
+};
 /// A pause that nobody waits for.
 const NEVER: f32 = 1.0e6;
 
@@ -111,14 +116,13 @@ impl SettingsWindow {
     pub fn button(&mut self, ui: &mut Ui) {
         if ui.button("⚙").on_hover_text("Settings").clicked() {
             self.open = !self.open;
-            self.look_for_devices();
+            if self.open {
+                self.look_for_devices();
+            }
         }
     }
 
     fn look_for_devices(&mut self) {
-        if self.looking.is_some() {
-            return;
-        }
         let (sender, receiver) = channel();
         self.looking = Some(receiver);
         // Some systems take a second.
@@ -182,7 +186,7 @@ impl SettingsWindow {
         row(ui, "Output", |ui| {
             let chosen = match &output.device {
                 None => "The one of the system",
-                Some(_) => &self.settings.output_name,
+                Some(device) => &device.name,
             };
             let mut choice = None;
             egui::ComboBox::from_id_salt("output")
@@ -198,7 +202,7 @@ impl SettingsWindow {
                         choice = Some(None);
                     }
                     for device in &self.devices {
-                        let chosen = output.device.as_ref() == Some(&device.id);
+                        let chosen = output.device.as_ref() == Some(device);
                         if ui.selectable_label(chosen, &device.name).clicked() {
                             choice = Some(Some(device.clone()));
                         }
@@ -208,8 +212,7 @@ impl SettingsWindow {
                     }
                 });
             if let Some(device) = choice {
-                output.device = device.as_ref().map(|d| d.id.clone());
-                self.settings.output_name = device.map(|d| d.name).unwrap_or_default();
+                output.device = device;
             }
         });
         row(ui, "Sample rate", |ui| {
@@ -218,8 +221,15 @@ impl SettingsWindow {
         });
         row(ui, "Block size", |ui| {
             let name = |block: u32| format!("{block} samples");
-            choice(ui, "block", &mut output.block, &BLOCKS, name);
-            hint(ui, "Small answers faster, large stutters less");
+            choice(ui, "block", &mut output.block, BLOCKS, name);
+            hint(
+                ui,
+                if cfg!(windows) {
+                    "Large helps against crackling, but answers later"
+                } else {
+                    "Small answers faster, large stutters less"
+                },
+            );
         });
         if *output != before {
             parts.sound.set_wish(output.clone());
@@ -239,8 +249,6 @@ impl SettingsWindow {
                 }
             }
             if ui.button("Try again").clicked() {
-                self.looking = None;
-                self.devices.clear();
                 parts.sound.reopen();
                 self.look_for_devices();
             }

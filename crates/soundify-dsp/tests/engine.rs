@@ -748,6 +748,17 @@ fn fewer_voices_and_no_vibrato_can_be_asked_for() {
     (60..70).for_each(|n| e.note_on(n, 1.0));
     render(&mut e, 4_800);
     assert_eq!(e.active_voices(), 4);
+    // The only key that is still held stays, wherever it sits.
+    let mut e = engine(patch());
+    (40..49).for_each(|n| e.note_on(n, 1.0));
+    render(&mut e, 4_800);
+    (40..48).for_each(|n| e.note_off(n));
+    e.set_voice_limit(1);
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 1);
+    e.note_off(48);
+    render(&mut e, 24_000);
+    assert_eq!(e.active_voices(), 0);
     let mut p = patch();
     p.oscillators[0].position = 0.0;
     let mut e = engine(p);

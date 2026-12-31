@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::audio::OutputWish;
+use crate::audio::{OutputDevice, OutputWish};
 
 /// The settings. Anything missing or damaged in the file gets its default.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,8 +18,6 @@ pub struct Settings {
     pub window: Option<(u32, u32)>,
     /// Where the sound goes.
     pub output: OutputWish,
-    /// Name of the device in `output`, to show it while it is not there.
-    pub output_name: String,
     /// Most notes at a time. `None` for as many as there can be.
     pub voices: Option<usize>,
     /// Listen to MIDI keyboards.
@@ -47,7 +45,6 @@ impl Default for Settings {
             system_frame: false,
             window: None,
             output: OutputWish::default(),
-            output_name: String::new(),
             voices: None,
             midi: true,
             midi_off: Vec::new(),
@@ -77,11 +74,12 @@ impl Settings {
             system_frame: switch("system_frame", default.system_frame),
             window: side(0).zip(side(1)),
             output: OutputWish {
-                device: text(&value["output"]),
+                device: text(&value["output"])
+                    .zip(text(&value["output_name"]))
+                    .map(|(id, name)| OutputDevice { id, name }),
                 sample_rate: number(&value["sample_rate"]).filter(|r| *r > 0),
                 block: number(&value["block"]).filter(|b| *b > 0),
             },
-            output_name: text(&value["output_name"]).unwrap_or_default(),
             voices: number(&value["voices"]).map(|v| v as usize),
             midi: switch("midi", default.midi),
             midi_off: names.filter_map(text).collect(),
@@ -105,8 +103,8 @@ impl Settings {
             "timesaver": self.timesaver,
             "system_frame": self.system_frame,
             "window_size": self.window,
-            "output": self.output.device,
-            "output_name": self.output_name,
+            "output": self.output.device.as_ref().map(|d| &d.id),
+            "output_name": self.output.device.as_ref().map(|d| &d.name),
             "sample_rate": self.output.sample_rate,
             "block": self.output.block,
             "voices": self.voices,
@@ -142,11 +140,13 @@ mod tests {
             system_frame: true,
             window: Some((1500, 900)),
             output: OutputWish {
-                device: Some("alsa:hw:0".into()),
+                device: Some(OutputDevice {
+                    id: "alsa:hw:0".into(),
+                    name: "Box".into(),
+                }),
                 sample_rate: Some(96_000),
                 block: Some(128),
             },
-            output_name: "Box".into(),
             voices: Some(8),
             midi: false,
             midi_off: vec!["Keys".into(), "Pads \"2\"".into()],
