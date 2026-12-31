@@ -7,7 +7,7 @@
 use std::f32::consts::{FRAC_1_SQRT_2, PI};
 
 use crate::buses::CHAINS;
-use crate::filter_kinds::{Cells, Family};
+use crate::filter_kinds::{Cells, Family, Setting};
 use crate::halfband::{Decimator, Halfband, Interpolator, DOUBLE_BLOCK};
 use crate::oscillator::StereoBlock;
 use crate::patch::{FilterSettings, FILTER_COUNT, FILTER_SOURCES};
@@ -19,7 +19,7 @@ const INPUTS: usize = FILTER_SOURCES + 1;
 
 /// Names of the filter types; the number is the slope in dB per octave. The order is part of
 /// saved sounds: never reorder.
-pub const FILTER_TYPES: [&str; 15] = [
+pub const FILTER_TYPES: [&str; 27] = [
     "Low 12",
     "Low 24",
     "High 12",
@@ -35,23 +35,51 @@ pub const FILTER_TYPES: [&str; 15] = [
     "Odd Comb",
     "Vowel",
     "Phaser",
+    "Morph Band 12",
+    "Morph Band 24",
+    "Morph Notch 12",
+    "Morph Notch 24",
+    "Wide Band",
+    "Low + Peak",
+    "Two Peaks",
+    "Two Notches",
+    "Dirty 12",
+    "Dirty 24",
+    "Formant",
+    "Ring Mod",
 ];
-/// Place of the peak among them. What comes after is no stage.
+/// Place of the peak among them.
 const PEAK: usize = 8;
+/// First and last of the types that move between others or have two cutoffs.
+const COMBINED: (usize, usize) = (15, 22);
 /// Loudest the peak gets, in dB, and its quality.
 const PEAK_DB: f32 = 21.0;
 const PEAK_QUALITY: f32 = 2.0;
+/// Loudest each of two peaks gets: they may stand at the same place.
+const TWO_PEAKS_DB: f32 = 12.0;
+/// Largest distance between two cutoffs, in octaves.
+const DISTANCE: f32 = 5.0;
 
 fn family(kind: usize) -> Family {
     match kind {
-        0..=PEAK => Family::Stages,
+        0..=PEAK | 15..=22 => Family::Stages,
         9 => Family::Ladder12,
         10 => Family::Ladder24,
         11 => Family::Comb,
         12 => Family::OddComb,
         13 => Family::Vowel,
-        _ => Family::Phaser,
+        14 => Family::Phaser,
+        23 => Family::Dirty12,
+        24 => Family::Dirty24,
+        25 => Family::Formant,
+        _ => Family::RingMod,
     }
+}
+
+/// Whether [`FilterSettings::morph`] changes this type: the way from low over band or notch
+/// to high, the distance of a second cutoff, the vowel, or the share of the plain sound.
+pub fn filter_morphs(kind: usize) -> bool {
+    (COMBINED.0..=COMBINED.1).contains(&kind) || kind >= 25
 }
 
 const STAGES: usize = 2;
@@ -77,6 +105,8 @@ struct Stage {
     /// In units of the damping.
     band: f32,
     low: f32,
+    /// Its cutoff against the one of the filter.
+    tune: f32,
 }
 
 impl Stage {
@@ -89,6 +119,14 @@ impl Stage {
             input,
             band,
             low,
+            tune: 1.0,
+        }
+    }
+
+    fn tuned(self, octaves: f32) -> Self {
+        Self {
+            tune: octaves.exp2(),
+            ..self
         }
     }
 
@@ -98,15 +136,64 @@ impl Stage {
             input: f(self.input, other.input),
             band: f(self.band, other.band),
             low: f(self.low, other.low),
+            tune: f(self.tune, other.tune),
         }
     }
 }
 
-/// The stages for a type and a resonance from 0 to 1.
-fn stages(kind: usize, resonance: f32) -> [Stage; STAGES] {
+fn quality(flat: f32, sharpest: f32, resonance: f32) -> f32 {
+    flat * (sharpest / flat).powf(resonance)
+}
+
+/// The stages of the types between [`COMBINED`].
+fn combined(kind: usize, resonance: f32, morph: f32) -> [Stage; STAGES] {
+    let peak = |db: f32| {
+        let more = 10.0_f32.powf(resonance * db / 20.0) - 1.0;
+        Stage::new([1.0, more, 0.0], PEAK_QUALITY)
+    };
+    let single = |mix| {
+        let quality = quality(FRAC_1_SQRT_2, SHARPEST[2], resonance);
+        Stage::new(mix, quality)
+    };
+    let (low_mix, high_mix, notch_mix) = ([0.0, 0.0, 1.0], [1.0, -1.0, -1.0], [1.0, -1.0, 0.0]);
+    let distance = DISTANCE * morph;
+    let place = kind - COMBINED.0;
+    match place {
+        0..=3 => {
+            // Low on the left, high on the right; between them both or neither.
+            let (low, band, high) = if place < 2 {
+                let away = 2.0 * morph - 1.0;
+                (-away.min(0.0), 1.0 - away.abs(), away.max(0.0))
+            } else {
+                ((2.0 - 2.0 * morph).min(1.0), 0.0, (2.0 * morph).min(1.0))
+            };
+            let mix = [high, band - high, low - high];
+            if place.is_multiple_of(2) {
+                let quality = quality(FRAC_1_SQRT_2, SHARPEST[0], resonance);
+                [Stage::new(mix, quality), Stage::OPEN]
+            } else {
+                let sharp = quality(FLAT_24[1], SHARPEST[1], resonance);
+                [Stage::new(mix, FLAT_24[0]), Stage::new(mix, sharp)]
+            }
+        }
+        4 => [single(high_mix), single(low_mix).tuned(1.0 + distance)],
+        5 => [
+            Stage::new(low_mix, FRAC_1_SQRT_2),
+            peak(PEAK_DB).tuned(-distance),
+        ],
+        6 => [peak(TWO_PEAKS_DB), peak(TWO_PEAKS_DB).tuned(distance)],
+        _ => [single(notch_mix), single(notch_mix).tuned(distance)],
+    }
+}
+
+/// The stages for a type, a resonance and a morph from 0 to 1.
+fn stages(s: &FilterSettings) -> [Stage; STAGES] {
+    let (kind, resonance) = (s.kind, s.resonance);
     if kind == PEAK {
         let more = 10.0_f32.powf(resonance * PEAK_DB / 20.0) - 1.0;
         return [Stage::new([1.0, more, 0.0], PEAK_QUALITY), Stage::OPEN];
+    } else if (COMBINED.0..=COMBINED.1).contains(&kind) {
+        return combined(kind, resonance, s.morph);
     } else if kind > PEAK {
         return [Stage::OPEN; STAGES];
     }
@@ -116,7 +203,7 @@ fn stages(kind: usize, resonance: f32) -> [Stage; STAGES] {
         2 => [0.0, 1.0, 0.0],
         _ => [1.0, -1.0, 0.0],
     };
-    let quality = |flat: f32, sharpest: f32| flat * (sharpest / flat).powf(resonance);
+    let quality = |flat: f32, sharpest: f32| quality(flat, sharpest, resonance);
     let two_stages = kind % 2 == 1;
     if !two_stages {
         [
@@ -144,13 +231,19 @@ fn warped(hz: f32, sample_rate: f32) -> f32 {
 pub fn filter_gain(settings: &FilterSettings, hz: f32, sample_rate: f32) -> f32 {
     let family = family(settings.kind);
     if family != Family::Stages {
-        return family.gain(settings.cutoff_hz, settings.resonance, hz, sample_rate);
+        let set = Setting {
+            hz: settings.cutoff_hz,
+            resonance: settings.resonance,
+            morph: settings.morph,
+        };
+        return family.gain(set, hz, sample_rate);
     }
     let g = warped(settings.cutoff_hz, sample_rate);
     let w = (PI * hz / (2.0 * sample_rate)).tan() / g;
-    stages(settings.kind, settings.resonance)
+    stages(settings)
         .iter()
         .map(|s| {
+            let w = w / s.tune;
             // (input (1 - w² + jkw) + band jkw + low) / (1 - w² + jkw)
             let (real, imaginary) = (1.0 - w * w, s.damping * w);
             let top = (s.input * real + s.low).hypot((s.input + s.band) * imaginary);
@@ -171,6 +264,7 @@ pub struct FilterBlock {
     drive: [f32; 2],
     family: Family,
     resonance: [f32; 2],
+    morph: [f32; 2],
     /// Loudness, which fades while the family changes.
     gain: [f32; 2],
     /// Share of every input that goes through the filter, at the start and the end.
@@ -187,6 +281,7 @@ pub struct FilterControl {
     drive: f32,
     family: Family,
     resonance: f32,
+    morph: f32,
     /// 1 is all there, 0 is the moment when the family changes.
     presence: f32,
     routes: [f32; INPUTS],
@@ -218,18 +313,19 @@ impl FilterControl {
         let gain_from = if jump { 1.0 } else { faded(self.presence) };
         if jump || changes && self.presence <= 0.0 {
             self.family = wanted;
-            self.stages = stages(s.kind, s.resonance);
+            self.stages = stages(s);
             self.presence = f32::from(u8::from(jump));
         } else {
             let step = if changes { -0.5 } else { 0.5 } * coefficient;
             self.presence = (self.presence + step).clamp(0.0, 1.0);
         }
         let targets = if self.family == wanted {
-            stages(s.kind, s.resonance)
+            stages(s)
         } else {
             self.stages
         };
         let resonance = next(self.resonance, s.resonance);
+        let morph = next(self.morph, s.morph);
         let ends = std::array::from_fn(|i| self.stages[i].combine(targets[i], next));
         let starts = if jump { ends } else { self.stages };
         let drive = next(self.drive, s.drive * MAX_DRIVE);
@@ -244,6 +340,7 @@ impl FilterControl {
             drive: [if jump { drive } else { self.drive }, drive],
             family: self.family,
             resonance: [if jump { resonance } else { self.resonance }, resonance],
+            morph: [if jump { morph } else { self.morph }, morph],
             gain: [gain_from, faded(self.presence)],
             routes: std::array::from_fn(|i| {
                 let target = f32::from(u8::from(inputs[i]));
@@ -256,6 +353,7 @@ impl FilterControl {
         self.stages = ends;
         self.drive = drive;
         self.resonance = resonance;
+        self.morph = morph;
         block
     }
 }
@@ -432,16 +530,13 @@ impl Filter {
         if self.family == Family::Stages {
             self.run_stages(block, [from_hz, hz], &mut sound, len);
         } else {
+            let ends = [(from_hz, 0), (hz, 1)].map(|(hz, end)| Setting {
+                hz,
+                resonance: block.resonance[end],
+                morph: block.morph[end],
+            });
             let rate = block.sample_rate;
-            let resonance = block.resonance;
-            self.cells.run(
-                self.family,
-                [from_hz, hz],
-                resonance,
-                rate,
-                &mut sound,
-                2 * len,
-            );
+            self.cells.run(self.family, ends, rate, &mut sound, 2 * len);
         }
         if block.gain != [1.0, 1.0] {
             let [start, end] = block.gain;
@@ -486,7 +581,7 @@ impl Filter {
         for (l, r) in left.iter_mut().zip(right).take(2 * len) {
             let mut x = [*l, *r];
             for ((stage, step), states) in stages.iter_mut().zip(&steps).zip(&mut self.states) {
-                let k = stage.damping;
+                let (k, g) = (stage.damping, g * stage.tune);
                 let a1 = 1.0 / (1.0 + g * (g + k));
                 let a2 = g * a1;
                 let a3 = g * a2;

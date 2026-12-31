@@ -172,6 +172,9 @@ pub struct FilterSettings {
     pub drive: f32,
     /// How far the cutoff follows the keys, 0 (not) to 1 (as much as the pitch).
     pub key_tracking: f32,
+    /// 0 to 1: what it does depends on the type, see
+    /// [`filter_morphs`](crate::filter_morphs).
+    pub morph: f32,
     /// Which sources go through the filter; the others go past it.
     pub sources: [bool; FILTER_SOURCES],
 }
@@ -186,6 +189,7 @@ impl Default for FilterSettings {
             resonance: 0.0,
             drive: 0.0,
             key_tracking: 0.0,
+            morph: 0.0,
             sources: [true; FILTER_SOURCES],
         }
     }
