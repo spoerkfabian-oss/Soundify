@@ -70,6 +70,6 @@ Built by this session now (owner, 2026-12-27), after phase 5b.
 - [x] Settings window with pages (**⚙**): Sound, MIDI, Look, Files and updates
 - [x] Learning book in app and plugin (**?**), in English and German, with real knobs and sounds to try
 - [x] Package with self-update for Ubuntu, Zorin and Debian (.deb)
-- [ ] The same for Fedora (.rpm)
-- [ ] Performance: SIMD, skipping of silent parts
+- [x] The same for Fedora (.rpm)
+- [x] Performance: SIMD, skipping of silent parts
 - [ ] Licence list of all included libraries

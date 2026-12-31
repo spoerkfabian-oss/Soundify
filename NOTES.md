@@ -93,7 +93,7 @@
 | 2026-12-30 | Downloads come directly from the library's repository at a fixed commit; only the app downloads | nothing to host, never changes; a plugin should not use the network inside a DAW |
 | 2026-12-30 | From SFZ files the zones are taken, not envelopes, filters, pedals or release sounds | Soundify has its own envelopes and filters, and they must do what they show |
 | 2026-12-30 | An instrument plays at most 8 recordings per note and oscillator | with 16 the load of layered instruments doubled |
-| 2026-12-27 | "Send to Musiton" sends the last played key held for four beats, or one round of the pattern, as 32-bit float WAV at 48 kHz (`outbox.rs`, `bounce.rs`; contract in the owner's Knowledge vault). Only in the app, and only shown with `--send-to-musiton` until a released Musiton takes the files in | the plugin runs inside a music program already; whole bars fit onto a track |
+| 2026-12-27 | "Send to Musiton" sends the last played key held for four beats, or one round of the pattern, as 32-bit float WAV at 48 kHz (`outbox.rs`, `bounce.rs`; contract in the owner's Knowledge vault). Only in the app; shown since 2026-12-31, as Musiton takes the files in from its build-213 on | the plugin runs inside a music program already; whole bars fit onto a track |
 | 2026-12-27 | MIDI files are read with `midly` (Unlicense) | small, without dependencies, made for damaged files too |
 | 2026-12-30 | A preset holds the same parts by the same names as a DAW project (`SharedState::save_fields`) and all parameters by key | one format to keep readable; what a later version adds is missing and gets its default |
 | 2026-12-30 | Own presets are files in folders: the folder is the category, the file name the name | can be sorted, shared and backed up without Soundify |
@@ -107,14 +107,17 @@
 | 2026-12-31 | Number of notes, MIDI channel, touch and vibrato are rules of the app (`PlayerRules`), not parameters | a DAW project must sound the same on every computer |
 | 2026-12-31 | A missing output is replaced by the one of the system; "Try again" goes back | sound matters more than the right box, and looking for it all the time can disturb the sound |
 | 2026-12-31 | The learning book shows the real knobs instead of pictures, and lives in the interface crate, so the plugin has it too | pictures get old with every change; its language is kept in a small file that app and plugin share |
+| 2026-12-31 | The `.rpm` is made with `rpmbuild` from a spec file (`soundify-app/rpm`) and tried in a Fedora container by the workflow; plugins go to `/usr/lib` as in the `.deb` | cargo-packager makes no `.rpm`; VST3 and CLAP name that folder for all systems |
+| 2026-12-31 | Waves are read four samples at a time, written so that the compiler uses SIMD on every 64-bit processor | twice as fast without `unsafe` and without a second version for newer processors |
+| 2026-12-31 | Speed is measured as the fastest of eight short parts | other programs on the computer made single measurements useless |
 
 ## Open issues
-- **Load of recordings:** 16 notes on two oscillators take about 30 % of a core with 5 unison voices, and 80 to 90 % with 16 or with a dense cloud (16 grains at once). At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
+- **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
 - **Load of instruments:** 16 notes on two oscillators, two stereo layers each: about 25 % of a core, 60 to 80 % with unison. `cargo run --release -p soundify-services --example fetch` downloads every instrument of the list and shows size, zones, missing recordings and level.
 - `soundify-cli` has no command for the patterns of the sequencer yet; the app's connection has (`set_clips`).
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
 - The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.
-- **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: 77 % of a core, over the goal of 50 %. The same with 5 unison: 36 %.
+- **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: about 31 % of a core (79 % before 2026-12-31). The start sound: 3 %. The build server fluctuates by up to half, so compare only programs that run right after each other.
 - The app's own window buttons were tried on Linux (X11, openbox) only; on Windows and Wayland, moving, resizing and snapping to screen edges are untested.
 - Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ window may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
@@ -122,7 +125,6 @@
 - The factory presets were made and balanced by measurement; nobody has listened to them yet. Their loudness is about -17 dB for the notes in `factory_presets.rs`, softer where peaks would clip.
 - An own wavetable whose highest harmonics are as loud as the lowest (an extremely narrow pulse) has false tones only 44 dB down, hidden between its equally loud harmonics. A saw reaches 79 dB. Twice as many stored samples would help, for twice the memory.
 - The window for choosing files has no owner window. If a DAW puts it behind its own window, it has to be brought to the front by hand. Not tested on Windows yet.
-- FM with full unison is expensive: 16 notes with 16 unison voices take about 45 % of a core with FM on one oscillator and 60 % on both (without FM about 35 %, with FM and 5 unison voices about 25 %). SIMD in phase 7 should help.
 - Switching a table or warp mode fades over a fixed number of samples, not a fixed time. At 192 kHz that is short (0.17 ms); no click was measured at 44.1 and 48 kHz.
 - Musiton opens plugin windows only on Windows (`window::SUPPORTED` in its `musiton-plugin-host`). On Linux it shows sliders instead of Soundify's window. To be solved in Musiton.
 - The installer is not signed: Windows may show a SmartScreen warning.

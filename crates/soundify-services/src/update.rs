@@ -14,23 +14,59 @@ use sha2::{Digest, Sha256};
 pub const RELEASES_PAGE: &str = "https://github.com/spoerkfabian-oss/Soundify/releases/latest";
 
 const LATEST: &str = "https://api.github.com/repos/spoerkfabian-oss/Soundify/releases/latest";
-/// The file of a release that installs Soundify on this system.
-const SETUP: &str = if cfg!(windows) {
-    "Soundify-setup.exe"
-} else {
-    "Soundify-amd64.deb"
-};
 /// The Windows installer puts this next to the program.
 const UNINSTALLER: &str = "uninstall.exe";
-/// Where the Linux package puts the program.
+/// Where the Linux packages put the program.
 const LINUX_PROGRAM: &str = "/usr/bin/soundify";
-/// Exists while the Linux package is installed.
-const LINUX_PACKAGE: &str = "/var/lib/dpkg/info/soundify.list";
 /// Shows the system's password window and runs a command as administrator.
 const PKEXEC: &str = "/usr/bin/pkexec";
 
 /// A connection that stays silent for this long is given up.
 const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How Soundify was installed on Linux.
+#[derive(Debug, PartialEq)]
+struct LinuxPackage {
+    /// The file of a release that installs it.
+    setup: &'static str,
+    /// Exists while the package is installed.
+    trace: &'static str,
+    /// Installs a file with all it needs, without questions.
+    installer: [&'static str; 3],
+}
+
+const LINUX_PACKAGES: [LinuxPackage; 2] = [
+    LinuxPackage {
+        setup: "Soundify-amd64.deb",
+        trace: "/var/lib/dpkg/info/soundify.list",
+        installer: ["/usr/bin/apt-get", "install", "--yes"],
+    },
+    LinuxPackage {
+        setup: "Soundify-x86_64.rpm",
+        trace: "/usr/share/soundify/package",
+        installer: ["/usr/bin/dnf", "install", "--assumeyes"],
+    },
+];
+
+/// The installed package. `exists` tells whether there is a file.
+fn linux_package(exists: impl Fn(&str) -> bool) -> Option<&'static LinuxPackage> {
+    LINUX_PACKAGES
+        .iter()
+        .find(|p| exists(p.trace) && exists(p.installer[0]))
+}
+
+fn installed_package() -> Option<&'static LinuxPackage> {
+    linux_package(|file| Path::new(file).exists())
+}
+
+/// The file of a release that installs Soundify on this system.
+fn setup_name() -> &'static str {
+    if cfg!(windows) {
+        "Soundify-setup.exe"
+    } else {
+        installed_package().unwrap_or(&LINUX_PACKAGES[0]).setup
+    }
+}
 
 /// Why an update did not work.
 #[derive(Debug, thiserror::Error)]
@@ -110,7 +146,7 @@ impl Progress {
     }
 }
 
-/// Can this `program` update itself? Only a copy from the Windows installer or the Linux
+/// Can this `program` update itself? Only a copy from the Windows installer or a Linux
 /// package can.
 pub fn can_install(program: &Path) -> bool {
     if cfg!(windows) {
@@ -120,7 +156,7 @@ pub fn can_install(program: &Path) -> bool {
     } else {
         cfg!(target_os = "linux")
             && program == Path::new(LINUX_PROGRAM)
-            && Path::new(LINUX_PACKAGE).exists()
+            && installed_package().is_some()
             && Path::new(PKEXEC).exists()
     }
 }
@@ -162,21 +198,22 @@ pub fn newest() -> Result<Release, UpdateError> {
         .header("Accept", "application/vnd.github+json")
         .call()?;
     match response.status().as_u16() {
-        200 => parse(&response.body_mut().read_to_string()?).ok_or(UpdateError::Incomplete),
+        200 => parse(&response.body_mut().read_to_string()?, setup_name())
+            .ok_or(UpdateError::Incomplete),
         404 => Err(UpdateError::NothingPublished),
         status => Err(UpdateError::Status(status)),
     }
 }
 
-/// Reads GitHub's description of a release. A release whose installer or checksum is
-/// missing is refused.
-fn parse(json: &str) -> Option<Release> {
+/// Reads GitHub's description of a release. A release whose installer (the file `name`) or
+/// checksum is missing is refused.
+fn parse(json: &str, name: &str) -> Option<Release> {
     let release: serde_json::Value = serde_json::from_str(json).ok()?;
     let tag = release["tag_name"].as_str()?;
     let setup = release["assets"]
         .as_array()?
         .iter()
-        .find(|a| a["name"] == SETUP)?;
+        .find(|a| a["name"] == name)?;
     Some(Release {
         build: tag.strip_prefix("build-")?.parse().ok()?,
         notes: release["body"].as_str().unwrap_or_default().trim().into(),
@@ -206,7 +243,7 @@ pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, 
     // A name of its own: a cancelled download may still be about to end on its thread.
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
-    let file = folder.join(format!("{}-{n}-{SETUP}", std::process::id()));
+    let file = folder.join(format!("{}-{n}-{}", std::process::id(), setup_name()));
     let body = response.body_mut().with_config().limit(u64::MAX).reader();
     let result = save(body, &file, &release.setup.sha256, progress);
     if result.is_err() {
@@ -260,9 +297,10 @@ pub fn install(setup: &Path) -> Result<(), UpdateError> {
         Command::new(setup).args(["/P", "/R"]).spawn()?;
         return Ok(());
     }
+    let package = installed_package().ok_or(UpdateError::Install)?;
     // Asks for the password in a window of the system.
     let status = Command::new(PKEXEC)
-        .args(["/usr/bin/apt-get", "install", "--yes"])
+        .args(package.installer)
         .arg(setup)
         .status()?;
     judge_install(status.code())?;
@@ -272,7 +310,7 @@ pub fn install(setup: &Path) -> Result<(), UpdateError> {
     }
 }
 
-/// What the exit code of `pkexec apt-get` means.
+/// What the exit code of `pkexec` with a package manager means.
 fn judge_install(code: Option<i32>) -> Result<(), UpdateError> {
     match code {
         Some(0) => Ok(()),
@@ -296,14 +334,9 @@ mod tests {
         ]
     }"#;
 
-    /// The answer with the file for this system.
-    fn answer() -> String {
-        ANSWER.replace("SETUP", SETUP)
-    }
-
     #[test]
     fn a_release_is_read_from_the_answer() {
-        let r = parse(&answer()).unwrap();
+        let r = parse(ANSWER, "SETUP").unwrap();
         assert_eq!((r.build, r.notes.as_str()), (42, "feat: something"));
         assert_eq!(r.setup.url, "https://x/s");
         assert_eq!(r.setup.sha256, "abcdef");
@@ -311,16 +344,32 @@ mod tests {
 
     #[test]
     fn unusable_releases_are_refused() {
-        assert_eq!(parse("not json"), None);
-        assert_eq!(parse(&answer().replace("build-42", "v1.0")), None);
-        assert_eq!(parse(ANSWER), None);
-        assert_eq!(parse(&answer().replace("digest", "other")), None);
+        assert_eq!(parse("not json", "SETUP"), None);
+        assert_eq!(parse(&ANSWER.replace("build-42", "v1.0"), "SETUP"), None);
+        assert_eq!(parse(ANSWER, "Soundify-setup.exe"), None);
+        assert_eq!(parse(&ANSWER.replace("digest", "other"), "SETUP"), None);
     }
 
     #[test]
     fn a_copy_that_was_not_installed_cannot_update_itself() {
         assert!(!can_install(Path::new("/home/me/soundify")));
         assert!(!can_install(Path::new("")));
+    }
+
+    #[test]
+    fn every_linux_package_gets_its_own_file() {
+        let setup = |files: &[&str]| linux_package(|f| files.contains(&f)).map(|p| p.setup);
+        let (deb, rpm) = (
+            "/var/lib/dpkg/info/soundify.list",
+            "/usr/share/soundify/package",
+        );
+        let (apt, dnf) = ("/usr/bin/apt-get", "/usr/bin/dnf");
+        assert_eq!(setup(&[deb, apt]), Some("Soundify-amd64.deb"));
+        assert_eq!(setup(&[rpm, dnf]), Some("Soundify-x86_64.rpm"));
+        // Some have the other package manager as well.
+        assert_eq!(setup(&[rpm, apt, dnf]), Some("Soundify-x86_64.rpm"));
+        assert_eq!(setup(&[rpm]), None);
+        assert_eq!(setup(&[apt, dnf]), None);
     }
 
     #[test]

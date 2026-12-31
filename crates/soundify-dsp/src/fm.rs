@@ -3,7 +3,7 @@
 //! double sample rate, because it adds harmonics.
 
 use crate::halfband::{Decimator, Halfband, DOUBLE_BLOCK};
-use crate::oscillator::{StereoBlock, UnisonVoice};
+use crate::oscillator::{add_together, StereoBlock, UnisonVoice};
 use crate::wavetable::{Reader, TableView, Wavetable};
 
 /// A value that moves evenly during a block.
@@ -168,8 +168,21 @@ impl Fm {
         let reader = Reader::new(carrier, &mut self.carrier_level, level);
         let (start, position_step) = frame(carrier_position, &reader.new);
         let mut mix = [[0.0; DOUBLE_BLOCK]; 2];
-        let [left, right] = &mut mix;
-        for voice in voices {
+        let end = reader.new.frame_position(carrier_position.to);
+        let frames = reader.new.between(start, end);
+        // The usual case is computed in groups of samples.
+        let frames = frames.filter(|_| !reader.is_changing());
+        for mut voice in voices {
+            if let Some(frames) = &frames {
+                let morph = Ramp {
+                    from: start - frames.frame,
+                    to: end - frames.frame,
+                };
+                let step = shift(input.pitch * voice.ratio * 0.5);
+                add_together(&mut voice, step, frames, morph, &shifts, double, &mut mix);
+                continue;
+            }
+            let [left, right] = &mut mix;
             let UnisonVoice {
                 phase,
                 ratio,
@@ -210,6 +223,11 @@ impl Fm {
         out: &mut StereoBlock,
     ) {
         self.output.add(filter, sound, len, out);
+    }
+
+    /// Whether something played earlier still sounds.
+    pub fn rings(&self) -> bool {
+        self.output.rings()
     }
 
     /// Call when no frequency modulation is played: lets the filter ring out.

@@ -127,6 +127,7 @@ Soundify is also a plugin (VST3 and CLAP) for programs like Musiton.
 - Your presets are the same in the app and in the plugin.
 - Tempo comes from the DAW: everything with **SYNC**, the arpeggiator and the patterns follow it.
 - Every knob can be automated. The macros are the best ones for that, as they move several things at once.
+- No plugin needed for a single sound: **Send to Musiton** at the top of the app hands over the last played key, or a round of the pattern, as a recording.
 - **🔍** at the top changes the size of the window.
 
 # Keys and mouse

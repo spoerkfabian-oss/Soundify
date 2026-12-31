@@ -214,10 +214,27 @@ impl LevelView<'_> {
             .ok()
             .and_then(|first| self.samples.get(first..))
             .and_then(|near| near.first_chunk::<8>());
-        let Some(near) = near else {
-            return [0.0; 2];
-        };
-        let t = (at - f64::from(i)) as f32;
+        near.map_or([0.0; 2], |near| {
+            self.blend(near, (at - f64::from(i)) as f32)
+        })
+    }
+
+    /// Reads one place after the other, `step` apart. Faster than [`Self::read`].
+    pub fn run(&self, place: f64, step: f64) -> Run<'_> {
+        const ONE: f64 = 4_294_967_296.0;
+        // The first of the samples around a place lies two before it. What does not fit the
+        // numbers is cut to their range, where no sound is.
+        let first = place * self.scale + GUARD as f64 - 2.0;
+        Run {
+            view: *self,
+            at: (first * ONE) as i64,
+            step: (step * self.scale * ONE) as i64,
+        }
+    }
+
+    /// The sound `t` of the way between the two samples in the middle.
+    #[inline(always)]
+    fn blend(&self, near: &[[f32; 2]; 8], t: f32) -> [f32; 2] {
         let mut weights = CURVE[3];
         for row in CURVE[..3].iter().rev() {
             for (w, c) in weights.iter_mut().zip(row) {
@@ -234,6 +251,33 @@ impl LevelView<'_> {
         }
         let out = [0, 1].map(|side| sums[0][side] + sums[1][side]);
         out.map(|s| s * self.audible)
+    }
+}
+
+/// Moves evenly through a level.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Run<'a> {
+    view: LevelView<'a>,
+    /// The first of the samples around the place; the lower 32 bits are the part after the
+    /// point.
+    at: i64,
+    step: i64,
+}
+
+impl Run<'_> {
+    /// The sound at the place, and goes on to the next one.
+    #[inline(always)]
+    pub fn next(&mut self) -> [f32; 2] {
+        let at = self.at;
+        self.at = at.wrapping_add(self.step);
+        // Places before the sound become far too large ones.
+        let near = usize::try_from(at >> 32)
+            .ok()
+            .and_then(|first| self.view.samples.get(first..))
+            .and_then(|near| near.first_chunk::<8>());
+        // Signed numbers convert faster.
+        let t = ((at as u32) >> 1) as i32 as f32 * (1.0 / 2_147_483_648.0);
+        near.map_or([0.0; 2], |near| self.view.blend(near, t))
     }
 }
 
@@ -258,6 +302,17 @@ mod tests {
                 (l - wanted).abs() < 2.0e-3 && (l + r).abs() < 1.0e-6,
                 "{place}"
             );
+        }
+        let (mut run, mut place) = (level.run(100.0, 1.013), 100.0);
+        for _ in 0..8_000 {
+            let ([l, r], [wanted, _]) = (run.next(), level.read(place));
+            assert!((l - wanted).abs() < 1.0e-4 && (l + r).abs() < 1.0e-6);
+            place += 1.013;
+        }
+        for outside in [-1.0e12, -10.0, 1.0e6, f64::INFINITY, f64::NAN] {
+            let sound = level.run(outside, 0.0).next();
+            assert!(outside.is_nan() || sound == [0.0; 2], "{outside}");
+            assert!(level.run(outside, outside).next()[0].is_finite());
         }
         for outside in [-1.0e12, -10.0, 1.0e6, f64::INFINITY, f64::NAN] {
             assert_eq!(level.read(outside), [0.0; 2]);

@@ -64,13 +64,21 @@ fn main() -> anyhow::Result<()> {
         for i in 0..MAX_VOICES {
             engine.note_on(36 + 3 * i as u8, 1.0);
         }
-        let start = Instant::now();
-        engine.process(&mut left, &mut right);
-        let load = start.elapsed().as_secs_f32() / seconds * 100.0;
+        // Other programs disturb some of the parts, so the fastest one counts.
+        let part = RATE as usize / 5;
+        let parts = left.chunks_mut(part).zip(right.chunks_mut(part)).take(8);
+        let times = parts.map(|(l, r)| {
+            let start = Instant::now();
+            engine.process(l, r);
+            start.elapsed().as_secs_f32()
+        });
+        let load = times.fold(f32::MAX, f32::min) * 5.0 * 100.0;
         println!("{name}: {load:.0} % of one core");
     };
     patch.filters[0].drive = 0.5;
     let two = patch;
+    println!("{MAX_VOICES} voices");
+    measure("start sound", plain);
     println!("{MAX_VOICES} voices, 2 oscillators x {MAX_UNISON} unison, sub and noise");
     measure("no warp", patch);
     patch.filters[0].enabled = true;

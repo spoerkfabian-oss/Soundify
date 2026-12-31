@@ -109,6 +109,8 @@ pub(crate) fn bent(t: f32, bend: f32) -> f32 {
 }
 
 /// Where [`bent`] reaches `level`.
+// Inlined, the compiler computes the powers for every sample, also where nobody needs them.
+#[inline(never)]
 fn unbent(level: f32, bend: f32) -> f32 {
     if bend == 0.0 {
         level
