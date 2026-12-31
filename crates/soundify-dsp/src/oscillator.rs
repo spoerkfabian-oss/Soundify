@@ -875,6 +875,46 @@ mod tests {
     }
 
     #[test]
+    fn samples_added_together_are_the_same_as_one_by_one() {
+        let frame = |n: usize| (0..100).map(|k| (0.3 / (k + n) as f32, 0.1)).collect();
+        let table = Wavetable::from_spectra("t", &[frame(1), frame(5), frame(9)]);
+        let view = table.view_level(0);
+        for (from, to) in [(1.0, 1.0), (0.2, 0.9)] {
+            for len in 1..=CONTROL_BLOCK {
+                let play = |together: bool| {
+                    let (mut phase, mut out) = (0xF000_0000, [[0.1; CONTROL_BLOCK]; 2]);
+                    let mut voice = UnisonVoice {
+                        phase: &mut phase,
+                        ratio: 1.0,
+                        from: [0.0, 1.0],
+                        to: [1.0, 0.5],
+                    };
+                    let (voice, out_now) = (&mut voice, &mut out);
+                    if together {
+                        let frames = view.between(from, to).unwrap();
+                        let morph = Ramp {
+                            from: from - frames.frame,
+                            to: to - frames.frame,
+                        };
+                        let step = (0.013_f32 * 4_294_967_296.0) as u32;
+                        let shifts = [0; CONTROL_BLOCK];
+                        add_together(voice, step, &frames, morph, &shifts, len, out_now);
+                    } else {
+                        let read = |phase, frame, _| view.read(phase, frame);
+                        add_voice(voice, 0.013, Ramp { from, to }, read, len, out_now);
+                    }
+                    (phase, out)
+                };
+                let ((phase, sound), (wanted_phase, wanted)) = (play(true), play(false));
+                assert_eq!(phase, wanted_phase);
+                for (a, b) in sound.iter().flatten().zip(wanted.iter().flatten()) {
+                    assert!((a - b).abs() < 1.0e-4, "{len} samples: {a} instead of {b}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_pitch_that_needs_another_mip_level_does_not_click() {
         // One full harmonic more or less in a level makes the largest difference.
         let table = Wavetable::from_spectra("t", &[vec![(1.0, 0.0); 1024]]);
