@@ -50,6 +50,8 @@ pub struct Voice {
     sustained: bool,
     /// The oscillators still have to be set up for a start from silence.
     fresh: bool,
+    /// The last key press has not been rendered yet.
+    just_pressed: bool,
     envelope: Envelope,
     oscillators: [Oscillator; OSCILLATOR_COUNT],
     /// For oscillators that play the tones of a recording: large, so not inside of them.
@@ -97,18 +99,24 @@ impl Voice {
             .iter_mut()
             .for_each(|o| o.press_again(age as u32));
         self.velocity = velocity;
-        self.sustained = false;
-        self.age = age;
-        self.move_to(note, glide, sample_rate);
+        self.move_to(note, glide, sample_rate, age);
         self.envelope.press();
         self.modulation.press(age as u32);
     }
 
-    /// Changes the pitch of a note that goes on sounding.
-    pub fn move_to(&mut self, note: u8, glide: Glide, sample_rate: f32) {
+    /// A key takes over the note, which goes on sounding with another pitch.
+    pub fn move_to(&mut self, note: u8, glide: Glide, sample_rate: f32, age: u64) {
+        self.sustained = false;
+        self.just_pressed = true;
+        self.age = age;
         self.note = note;
         self.pitch = 440.0 * ((f32::from(note) - 69.0) / 12.0).exp2() / sample_rate;
         self.glide = glide;
+    }
+
+    /// True for a key press that has not been rendered yet.
+    pub fn is_just_pressed(&self) -> bool {
+        self.just_pressed
     }
 
     /// True while the pitch is on its way.
@@ -118,7 +126,13 @@ impl Voice {
 
     /// The note it plays, in semitones, with a glide that is under way.
     pub fn semitone(&self) -> f32 {
-        f32::from(self.note) + self.glide.offset()
+        // The glide of a note that has ended stands still somewhere on its way.
+        let glide = if self.is_active() {
+            self.glide.offset()
+        } else {
+            0.0
+        };
+        f32::from(self.note) + glide
     }
 
     /// The key goes up while the pedal is down: the note stays until the pedal comes up.
@@ -248,8 +262,9 @@ impl Voice {
         if !self.is_active() {
             return;
         }
-        let glide = (self.glide.offset() / 12.0).exp2();
-        let pitch = self.pitch * block.pitch_factor * glide;
+        let glide = self.glide.offset();
+        let pitch = self.pitch * block.pitch_factor * (glide / 12.0).exp2();
+        self.oscillators.iter_mut().for_each(|o| o.set_glide(glide));
         self.glide.advance(len);
         let silence: StereoBlock = [[0.0; CONTROL_BLOCK]; 2];
         // What goes into every effect chain, and into every filter.
@@ -313,6 +328,7 @@ impl Voice {
             second.render(block_2, halfband, pitch, to_second, len, out);
         });
         self.fresh = false;
+        self.just_pressed = false;
         let mut levels = [0.0; CONTROL_BLOCK];
         for level in levels.iter_mut().take(len) {
             *level = self.envelope.next(&block.envelope);

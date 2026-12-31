@@ -299,7 +299,7 @@ impl Engine {
                 // From before there was only one.
                 voice.release();
             } else if self.patch.voicing.legato && voice.is_held() {
-                voice.move_to(note, glide, self.sample_rate);
+                voice.move_to(note, glide, self.sample_rate, self.notes_started);
             } else {
                 voice.press(note, velocity, glide, self.sample_rate, self.notes_started);
             }
@@ -316,7 +316,7 @@ impl Engine {
             return Glide::default();
         };
         // Keys pressed together are a chord: they come from the same note.
-        if last.is_fresh() && !last.glides() {
+        if last.is_just_pressed() && !last.glides() {
             return Glide::default();
         }
         let from = last.semitone() - f32::from(note);

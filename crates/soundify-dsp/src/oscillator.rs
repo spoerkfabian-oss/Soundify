@@ -355,6 +355,11 @@ impl Oscillator {
         self.again = true;
     }
 
+    /// Tells how many semitones a glide is away from the played key.
+    pub fn set_glide(&mut self, semitones: f32) {
+        self.zones.glide = semitones;
+    }
+
     /// Adds `len` samples (at most a control block) to `out`. `other` is the block of the
     /// oscillator that can modulate this one, `note` the played pitch in cycles per sample.
     #[allow(clippy::too_many_arguments)]

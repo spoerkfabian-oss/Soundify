@@ -669,6 +669,74 @@ fn the_arpeggiator_leaves_no_note_behind_in_mono() {
 }
 
 #[test]
+fn a_key_that_takes_over_a_note_of_the_pedal_holds_it() {
+    let mut p = one_at_a_time_patch(true);
+    p.voicing.mono = false;
+    let mut e = engine(p);
+    e.set_sustain(true);
+    e.note_on(60, 1.0);
+    render(&mut e, 4_800);
+    e.note_off(60);
+    p.voicing.mono = true;
+    e.set_patch(p);
+    e.note_on(62, 1.0);
+    e.set_sustain(false);
+    render(&mut e, 48_000);
+    assert_eq!(e.active_voices(), 1);
+}
+
+#[test]
+fn glides_start_at_the_note_that_was_heard_last() {
+    let mut p = one_at_a_time_patch(true);
+    p.voicing.mono = false;
+    p.voicing.glide_seconds = 1.0;
+    // A dead note is younger than the one that goes on in mono.
+    let mut e = engine(p);
+    e.note_on(48, 1.0);
+    e.note_on(84, 1.0);
+    e.note_off(84);
+    render(&mut e, 48_000);
+    p.voicing.mono = true;
+    e.set_patch(p);
+    e.note_on(50, 1.0);
+    render(&mut e, 72_000);
+    e.note_on(52, 1.0);
+    let start = sine_hz(&render(&mut e, 4_800).0);
+    assert!((start / hz(50) - 1.0).abs() < 0.03, "{start}");
+
+    // A short note ends in the middle of its glide.
+    p.voicing.mono = false;
+    p.voicing.glide_always = true;
+    let mut e = engine(p);
+    e.note_on(48, 1.0);
+    render(&mut e, 4_800);
+    e.note_off(48);
+    e.note_on(72, 1.0);
+    render(&mut e, 4_800);
+    e.note_off(72);
+    render(&mut e, 48_000);
+    e.note_on(72, 1.0);
+    let start = sine_hz(&render(&mut e, 4_800).0);
+    assert!((start / hz(72) - 1.0).abs() < 0.01, "{start}");
+
+    // A chord whose first key repeats a note that still rings.
+    p.amp_envelope.release = 2.0;
+    let mut e = engine(p);
+    e.note_on(60, 1.0);
+    render(&mut e, 4_800);
+    e.note_off(60);
+    render(&mut e, 4_800);
+    e.note_on(60, 1.0);
+    e.note_on(67, 1.0);
+    p.amp_envelope.release = 0.01;
+    e.set_patch(p);
+    e.note_off(60);
+    render(&mut e, 4_800);
+    let start = sine_hz(&render(&mut e, 4_800).0);
+    assert!((start / hz(67) - 1.0).abs() < 0.01, "{start}");
+}
+
+#[test]
 fn the_gliding_pitch_ends_where_the_steps_are() {
     let play = |change: &dyn Fn(&mut Patch)| {
         let mut p = patch();

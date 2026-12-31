@@ -126,7 +126,7 @@ Swing Bells|10.1 dB
 Goa Runner|8.1 dB
 Slow Harp|8.2 dB
 Minor Riff|14.6 dB
-Acid Pattern|3.2 dB
+Acid Pattern|3.0 dB
 Rolling Bass|11.5 dB
 House Chords|10.8 dB
 Trap Bells|13.4 dB
