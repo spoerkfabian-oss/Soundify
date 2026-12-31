@@ -4,6 +4,8 @@ use std::path::Path;
 
 use soundify_profiling::Recording;
 
+use crate::update_window::BUILD;
+
 /// The recording for Timesaver, if it is not switched off.
 pub struct Monitor {
     recording: Option<Recording>,
@@ -17,6 +19,8 @@ impl Monitor {
     /// Starts on the thread of the window, before the sound: threads can only join a recording
     /// that runs. If something fails, the app works as usual.
     pub fn start(on: bool) -> Self {
+        // Before any recording: each begins with it.
+        soundify_profiling::set_program("Soundify", BUILD.unwrap_or("own"));
         let file = std::env::args().skip_while(|a| a != "--profile").nth(1);
         let file = file.filter(|f| f != "live");
         let mut monitor = Self {

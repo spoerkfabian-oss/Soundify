@@ -12,7 +12,7 @@ mod recording;
 #[cfg(feature = "on")]
 pub use recording::{prepare_thread, register_thread, Recording, ThreadToken};
 #[cfg(feature = "on")]
-pub use trace_client::{counter, frame_mark, zone};
+pub use trace_client::{counter, frame_mark, set_program, zone};
 
 #[cfg(not(feature = "on"))]
 mod off;
