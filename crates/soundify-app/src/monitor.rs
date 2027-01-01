@@ -72,9 +72,14 @@ impl Monitor {
         self.to_file
     }
 
-    /// True while Timesaver is open and reads along.
-    pub fn is_watched(&self) -> bool {
-        self.recording.as_ref().is_some_and(Recording::is_connected)
+    /// What happens with the measurements now, for the settings.
+    pub fn state(&self) -> &'static str {
+        match &self.recording {
+            None => "Off",
+            Some(r) if r.keeps_crash_memory() => "On. The last seconds are kept in case of a crash",
+            Some(r) if r.is_connected() => "On. Timesaver is watching",
+            Some(_) => "On. Timesaver is not open",
+        }
     }
 
     /// Lets Timesaver watch or not.

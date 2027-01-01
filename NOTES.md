@@ -116,6 +116,7 @@
 | 2026-12-31 | New sources are in the menus and the matrix, not as chips in the header | the owner wants the look to stay |
 | 2026-12-31 | The ring modulator shows the loudness of all its tones together as its curve | it moves tones, so no curve per frequency is right |
 | 2026-12-31 | Random sounds come from rules, not from knobs by chance | knobs by chance mostly give noise or silence |
+| 2027-01-01 | The app starts the measuring of an installed Timesaver and keeps its last seconds for crashes, both under the switch that exists already | owner's wish, for stutters and crashes that nobody waits for. Recording all the time costs 0.1 % of a core with the start sound and 16 notes |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
@@ -125,7 +126,6 @@
 - The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: about 31 % of a core (79 % before 2026-12-31). The start sound: 3 %. The build server fluctuates by up to half, so compare only programs that run right after each other.
 - The app's own window buttons were tried on Linux (X11, openbox) only; on Windows and Wayland, moving, resizing and snapping to screen edges are untested.
-- Timesaver shows only the first program that connects. With several of the owner's apps open, it may not be Soundify; the ⚙ window may then switch between "watching" and "not open" (to be solved in Timesaver).
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.
 - The vibrato of the mod wheel can be switched off in the app, not in the plugin.
 - The factory presets were made and balanced by measurement; nobody has listened to them yet. Their loudness is about -17 dB for the notes in `factory_presets.rs`, softer where peaks would clip.

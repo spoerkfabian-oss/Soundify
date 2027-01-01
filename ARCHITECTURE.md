@@ -70,7 +70,7 @@ Effect parameters have one table row each in `effect_params.rs`: key, range, tex
 
 ## Watching with Timesaver
 
-The app tells its name and build (`set_program`) and starts a live recording (`Monitor`): a background thread looks for Timesaver on `127.0.0.1:47800` once a second, and the measuring points store nothing until it answers. The window thread registers itself; for the sound, a `ThreadToken` with its buffer is made before the output opens and entered in every callback, so the audio thread never allocates. The token belongs to one recording, so switching Timesaver on again opens the sound output anew.
+The app tells its name and build (`set_program`) and starts a live recording (`Monitor`): a background thread looks for Timesaver on `127.0.0.1:47800` once a second and, at the first attempt, starts the measuring of an installed one. The measuring points record all the time, because the last 30 to 60 seconds go into files for the case of a crash (`enable_crash_memory`); a normal end (`Monitor::finish`) deletes them. The window thread registers itself; for the sound, a `ThreadToken` with its buffer is made before the output opens and entered in every callback, so the audio thread never allocates. The token belongs to one recording, so switching Timesaver on again opens the sound output anew.
 
 ## Threads
 

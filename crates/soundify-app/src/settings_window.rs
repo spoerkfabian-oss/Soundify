@@ -437,16 +437,9 @@ impl SettingsWindow {
         }
         hint(
             ui,
-            "Shows in Timesaver how long sound and window take. Nothing leaves the computer.",
+            "Timesaver finds stutters and crashes. If it is installed, it measures in the background. Soundify keeps the measurements on this computer.",
         );
-        hint(
-            ui,
-            match (self.settings.timesaver, parts.monitor.is_watched()) {
-                (false, _) => "Off",
-                (true, false) => "Timesaver is not open",
-                (true, true) => "Timesaver is watching",
-            },
-        );
+        hint(ui, parts.monitor.state());
     }
 }
 
