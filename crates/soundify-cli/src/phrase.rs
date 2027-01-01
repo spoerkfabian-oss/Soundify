@@ -5,7 +5,7 @@ use serde_json::Value;
 use soundify_remote::{Note, LONGEST_PHRASE, MOST_NOTES};
 
 /// Velocity of a note without one.
-const VELOCITY: f64 = 0.8;
+pub const VELOCITY: f64 = 0.8;
 
 /// Reads the argument `notes`. Without it: one C4 of one second.
 pub fn read(notes: &Value) -> Result<Vec<Note>> {
@@ -56,7 +56,7 @@ fn note(key: u8, start: f64, length: f64, velocity: f64) -> Note {
 }
 
 /// 60 or "C4", "F#2", "Bb3".
-fn key(value: &Value) -> Result<u8> {
+pub fn key(value: &Value) -> Result<u8> {
     let key = match value {
         Value::Number(n) => n.as_i64(),
         Value::String(name) => named_key(name),

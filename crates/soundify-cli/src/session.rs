@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
-use soundify_model::{ModMatrix, Oscillator, OwnTable, ParamId, ParamStore, SharedState};
+use soundify_model::{
+    ClipStore, ModMatrix, Oscillator, OwnTable, ParamId, ParamStore, SharedState,
+};
 use soundify_remote::{default_file, send, Control, RemoteError};
 
-/// Knob positions, own wavetables and modulation of a sound at one moment.
+/// Knob positions, own wavetables, modulation and patterns of a sound at one moment.
 #[derive(Debug, Clone)]
 pub struct Sound {
     /// In the order of [`ParamId::all`].
@@ -20,6 +22,13 @@ pub struct Sound {
     pub matrix: Option<String>,
     /// Quarter notes per minute.
     pub tempo: f32,
+    /// The patterns of the sequencer as text; nothing if there are none.
+    pub clips: Option<String>,
+}
+
+/// Without the digits that only come from the shorter number format of the engine.
+pub fn short(value: f32) -> f64 {
+    (f64::from(value) * 10_000.0).round() / 10_000.0
 }
 
 impl Sound {
@@ -39,6 +48,13 @@ impl Sound {
         let matrix = ModMatrix::default();
         matrix.load(self.matrix.as_deref())?;
         Ok(matrix)
+    }
+
+    /// The patterns of the sequencer, as a copy that changes nothing in the app.
+    pub fn clips(&self) -> Result<ClipStore> {
+        let clips = ClipStore::default();
+        clips.load(self.clips.as_deref())?;
+        Ok(clips)
     }
 }
 
@@ -106,6 +122,7 @@ impl Session {
             tempo: answer["tempo"]
                 .as_f64()
                 .map_or_else(|| SharedState::default().tempo(), |t| t as f32),
+            clips: answer["clips"].as_str().map(str::to_owned),
         }
     }
 
@@ -173,6 +190,10 @@ impl Session {
         self.in_app(
             json!({"cmd": "set_modulation", "matrix": answer["matrix"], "tempo": answer["tempo"]}),
         )?;
+        // Only if there are any: an older app does not know the command.
+        if sound.clips.is_some() {
+            self.in_app(json!({"cmd": "set_clips", "clips": sound.clips}))?;
+        }
         // From now on the app has the sound; without it, a new one begins.
         self.own = start_sound();
         self.waits.set(false);
@@ -201,6 +222,7 @@ mod tests {
             json!({"cmd": "set", "params": {"master": 0.25}}),
             json!({"cmd": "set_table", "oscillator": 1, "table": table.to_text()}),
             json!({"cmd": "set_modulation", "matrix": matrix.to_string(), "tempo": 90}),
+            json!({"cmd": "set_clips", "clips": r#"{"format":1,"clips":[null,{"beats":2,"notes":[[0,1,60,1,1]]}]}"#}),
         ] {
             session.change(command).unwrap();
         }
@@ -214,6 +236,7 @@ mod tests {
         assert_eq!(shared.matrix().assignments().len(), 1);
         assert_eq!(shared.matrix().shape(0).points().len(), 2);
         assert_eq!(shared.tempo(), 90.0);
+        assert!(shared.clips().has_notes(1));
         assert!(!session.move_into_app().unwrap());
         drop(server);
         std::fs::remove_dir_all(folder).unwrap();

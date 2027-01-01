@@ -40,6 +40,7 @@ pub fn render(sound: &Sound, notes: &[Note], seconds: f32) -> Result<Stereo> {
     }
     shared.matrix().load(sound.matrix.as_deref())?;
     shared.set_tempo(sound.tempo);
+    shared.clips().load(sound.clips.as_deref())?;
     let mut instrument = Instrument::new(RATE as f32, shared);
     let position = |id| sound.position(id);
     for _ in 0..WARM_UP {

@@ -5,6 +5,7 @@ mod analysis;
 mod commands;
 mod mcp;
 mod modulation;
+mod patterns;
 mod phrase;
 mod picture;
 mod render;

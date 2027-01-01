@@ -6,7 +6,7 @@ use soundify_dsp::{LfoPoint, LfoShape, ModSource, LFO_COUNT, MAX_LFO_POINTS, MAX
 use soundify_model::{source_key, Assignment, ParamId};
 use soundify_remote::TEMPO_RANGE;
 
-use crate::session::Sound;
+use crate::session::{short, Sound};
 
 /// Help for the argument `assignments`.
 pub const ASSIGNMENTS: &str = "The whole list, replacing the one there; [] removes all. Each \
@@ -19,11 +19,6 @@ pub const ASSIGNMENTS: &str = "The whole list, replacing the one there; [] remov
 pub const SHAPES: &str =
     "Drawn shapes for some LFOs: {\"lfo_1\": [[time, value, bend], ...]} with 2 \
     to 24 points, time and value from 0 to 1, bend from -1 to 1 (0, straight)";
-
-/// Without the digits that only come from the shorter number format of the engine.
-fn short(value: f32) -> f64 {
-    (f64::from(value) * 10_000.0).round() / 10_000.0
-}
 
 /// The modulation of a sound. Its parts can be given to [`read`] again.
 pub fn describe(sound: &Sound) -> Result<Value> {

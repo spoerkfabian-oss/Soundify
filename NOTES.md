@@ -126,9 +126,8 @@
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
 - **Load of instruments:** 16 notes on two oscillators, two stereo layers each: about 25 % of a core, 60 to 80 % with unison. `cargo run --release -p soundify-services --example fetch` downloads every instrument of the list and shows size, zones, missing recordings and level.
-- `soundify-cli` has no command for the patterns of the sequencer yet; the app's connection has (`set_clips`).
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
-- The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.
+- The key and the loop noted in a file are read from WAV and AIFF, not from FLAC, MP3 and OGG. OGG means Vorbis; Opus is not read.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: about 31 % of a core (79 % before 2026-12-31). The start sound: 3 %. The build server fluctuates by up to half, so compare only programs that run right after each other.
 - The app's own window buttons were tried on Linux (X11, openbox) only; on Windows and Wayland, moving, resizing and snapping to screen edges are untested.
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.

@@ -57,7 +57,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 
 ## With Claude Code or in a terminal
 
-`soundify-cli` comes with the app. It changes the sound in the open window, sets modulation, plays notes, makes and loads wavetables, and calculates sounds as WAV files with measurements and a picture. Claude Code gets the same as tools:
+`soundify-cli` comes with the app. It changes the sound in the open window, sets modulation, writes patterns for the sequencer, plays notes, makes and loads wavetables, and calculates sounds as WAV files with measurements and a picture. Claude Code gets the same as tools:
 
 ```bash
 claude mcp add --scope user soundify -- soundify-cli mcp

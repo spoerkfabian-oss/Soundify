@@ -10,7 +10,7 @@ use soundify_model::{Curve, Format, OscParam, Oscillator, OwnTable, ParamId, Par
 use soundify_remote::Note;
 
 use crate::session::{Session, Sound};
-use crate::{analysis, modulation, phrase, picture, render, wavetable};
+use crate::{analysis, modulation, patterns, phrase, picture, render, wavetable};
 
 /// Longest rendering in seconds.
 const LONGEST_RENDER: f64 = 60.0;
@@ -111,7 +111,8 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "get_sound",
         description: "Shows the current sound: every parameter that is not at its default, and the \
-            modulation. The parameters can be given to set_sound later, the modulation to set_modulation.",
+            modulation and the patterns of the sequencer. They can be given to set_sound, set_modulation and \
+            set_patterns later.",
         read_only: true,
         arguments: &[optional("all", "boolean", "Also show parameters at their default")],
         action: get_sound,
@@ -130,7 +131,7 @@ pub const COMMANDS: &[Command] = &[
         name: "set_sound",
         description: "Sets a whole sound: the given parameters, and all others to their default. \
             Own wavetables stay loaded and play where osc_a_own_table, osc_b_own_table or osc_c_own_table is On. The \
-            modulation stays too.",
+            modulation and the patterns stay too.",
         read_only: false,
         arguments: &[needed("parameters", "object", VALUES)],
         action: set_sound,
@@ -147,6 +148,16 @@ pub const COMMANDS: &[Command] = &[
             optional("tempo", "number", "Quarter notes per minute for synced LFOs, 20 to 400"),
         ],
         action: set_modulation,
+    },
+    Command {
+        name: "set_patterns",
+        description: "Writes patterns for the sequencer: melodies, basslines, chords. Patterns that are \
+            not given stay as they are. Returns all patterns before and now. To hear one, set the \
+            parameters seq_enabled and seq_pattern; then a key plays it, C4 as written and other \
+            keys higher or lower.",
+        read_only: false,
+        arguments: &[needed("patterns", "object", patterns::PATTERNS)],
+        action: set_patterns,
     },
     Command {
         name: "make_wavetable",
@@ -406,6 +417,7 @@ fn get_sound(session: &mut Session, arguments: &Value) -> Result<Done> {
         "in": if session.app_is_open() { "the open app" } else { "this session" },
         "parameters": parameters,
         "modulation": modulation::describe(&sound)?,
+        "patterns": patterns::describe(&sound)?,
     });
     for (which, name) in ["own_wavetable_a", "own_wavetable_b", "own_wavetable_c"]
         .iter()
@@ -543,6 +555,29 @@ fn set_modulation(session: &mut Session, arguments: &Value) -> Result<Done> {
     let place = session.change(command)?;
     let now = modulation::describe(&session.sound()?)?;
     Ok(json!({"in": place, "before": modulation::describe(&before)?, "now": now}).into())
+}
+
+fn set_patterns(session: &mut Session, arguments: &Value) -> Result<Done> {
+    let before = session.sound()?;
+    let clips = patterns::read(&before, &arguments["patterns"])?;
+    let place = session.change(json!({"cmd": "set_clips", "clips": clips}))?;
+    let now = session.sound()?;
+    let mut was = patterns::describe(&before)?;
+    // So that giving it back empties the ones that are new.
+    for number in arguments["patterns"]
+        .as_object()
+        .into_iter()
+        .flat_map(Map::keys)
+    {
+        if was[number].is_null() {
+            was[number] = Value::Null;
+        }
+    }
+    let mut answer = json!({"in": place, "before": was, "now": patterns::describe(&now)?});
+    if now.position(ParamId::sequencer().enabled) < 0.5 {
+        answer["hints"] = json!(["seq_enabled is Off, so no pattern plays"]);
+    }
+    Ok(answer.into())
 }
 
 // --- Wavetables ---
@@ -825,6 +860,52 @@ mod tests {
             assert!(format!("{problem:#}").contains(hint), "{problem:#}");
         }
         assert_eq!(run(s, "get_sound", json!({})).unwrap()["modulation"], kept);
+    }
+
+    #[test]
+    fn patterns_are_set_shown_and_rendered() {
+        let s = &mut session();
+        let on = json!({"parameters": {"seq_enabled": true, "seq_pattern": 3}});
+        run(s, "set_parameters", on).unwrap();
+        let render = json!({"notes": ["C4"]});
+        let silent = run(s, "render", render.clone()).unwrap();
+        let bass = json!({"beats": 2, "notes": [
+            {"key": "A2", "start": 0, "length": 0.5},
+            {"key": 47, "start": 1.5, "length": 0.25, "velocity": 0.5, "chance": 0.25},
+        ]});
+        let given = json!({"patterns": {"3": bass, "12": bass}});
+        let first = run(s, "set_patterns", given).unwrap();
+        assert_eq!(first["before"], json!({"3": null, "12": null}));
+        let kept = first["now"].clone();
+        assert_eq!(kept["3"]["notes"][0]["key"], 45);
+        assert_eq!(kept["3"]["notes"][1]["chance"], 0.25);
+        assert_eq!(run(s, "get_sound", json!({})).unwrap()["patterns"], kept);
+        let heard = run(s, "render", render).unwrap();
+        assert_ne!(heard, silent);
+
+        let emptied = json!({"patterns": {"3": null}});
+        let change = run(s, "set_patterns", emptied).unwrap();
+        assert_eq!(change["before"], kept);
+        assert!(change["now"]["3"].is_null() && change["now"]["12"] == kept["12"]);
+        let back = run(s, "set_patterns", json!({"patterns": kept})).unwrap();
+        assert_eq!(back["now"], kept);
+
+        let note = |n: Value| json!({"1": {"beats": 1, "notes": [n]}});
+        for (wrong, hint) in [
+            (json!({}), "no patterns"),
+            (json!({"0": null}), "1 to 12"),
+            (json!({"1": {"beats": 65, "notes": []}}), "1 to 64"),
+            (json!({"1": {"beats": 4}}), "list"),
+            (note(json!({"key": "C3", "start": 0})), "note 1: length"),
+            (note(json!({"key": "C3", "start": 1, "length": 1})), "end"),
+            (note(json!({"key": "H3", "start": 0, "length": 1})), "key"),
+            (note(json!({"pitch": 60})), "'pitch'"),
+        ] {
+            let wrong = json!({"patterns": wrong});
+            let problem = run(s, "set_patterns", wrong).unwrap_err();
+            assert!(format!("{problem:#}").contains(hint), "{problem:#}");
+        }
+        assert_eq!(run(s, "get_sound", json!({})).unwrap()["patterns"], kept);
     }
 
     #[test]
