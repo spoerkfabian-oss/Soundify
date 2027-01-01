@@ -226,6 +226,7 @@ impl TableEditor {
     /// Makes a copy of a built-in table the own one.
     fn edit_copy(&mut self, access: &Access, built_in: usize) {
         self.recording = None;
+        self.chosen = None;
         self.replace(access, copy_of(access.library.get(built_in)));
         self.open = true;
     }
@@ -239,6 +240,7 @@ impl TableEditor {
 
     fn start_new(&mut self, access: &Access) {
         self.recording = None;
+        self.chosen = None;
         let sine = shape(access.library, 0);
         self.replace(access, OwnTable::new("My wavetable", &[sine]));
         self.open = true;
@@ -337,6 +339,7 @@ impl TableEditor {
         if let Some(reading) = self.reading.take_if(|r| r.is_done()) {
             match reading.finish() {
                 Some(Ok(sound)) => {
+                    self.chosen = None;
                     self.replace(access, cut(&sound));
                     self.recording = Some(sound);
                     self.open = true;
@@ -426,7 +429,7 @@ impl TableEditor {
         if let Some(place) = frame_strip(ui, &table, index, &range, accent) {
             if ui.input(|i| i.modifiers.shift) {
                 let from = self.chosen.map_or(index, |(from, _)| from);
-                self.chosen = Some((from, place));
+                self.chosen = (from != place).then_some((from, place));
             } else {
                 self.chosen = None;
                 if place != index {
@@ -457,17 +460,7 @@ impl TableEditor {
         ] {
             let button = ui.add_enabled(possible, egui::Button::new(arrow).small());
             if button.on_hover_text(hint).clicked() {
-                self.replace(access, table.with_moved(range.clone(), forward));
-                let (first, end) = if forward {
-                    (range.start() + 1, range.end() + 1)
-                } else {
-                    (range.start() - 1, range.end() - 1)
-                };
-                if first == end {
-                    self.go_to(access, first, last);
-                } else {
-                    self.chosen = Some((first, end));
-                }
+                self.move_frames(access, table, range, forward);
             }
         }
         ui.menu_button("Change", |ui| {
@@ -505,6 +498,26 @@ impl TableEditor {
                 }
             }
         });
+    }
+
+    /// Moves frames one place further. They stay chosen. Only where there is room.
+    fn move_frames(
+        &mut self,
+        access: &Access,
+        table: &OwnTable,
+        range: &RangeInclusive<usize>,
+        forward: bool,
+    ) {
+        self.replace(access, table.with_moved(range.clone(), forward));
+        let (first, end) = if forward {
+            (range.start() + 1, range.end() + 1)
+        } else {
+            (range.start() - 1, range.end() - 1)
+        };
+        self.chosen = (first != end).then_some((first, end));
+        if first == end {
+            self.go_to(access, first, table.frames().len() - 1);
+        }
     }
 
     /// The formula that draws the chosen frames.
@@ -1016,6 +1029,31 @@ mod tests {
             w.picture(vec![]);
             assert_eq!(w.drawn(), drawn);
         }
+    }
+
+    #[test]
+    fn a_choice_moves_along_and_ends_with_the_table() {
+        let mut w = Window::with_frames(4);
+        let library = factory_library();
+        let access = Access {
+            params: &w.params,
+            shared: &w.shared,
+            library: &library,
+        };
+        // Left over from a longer choice before an undo.
+        w.editor.chosen = Some((1, 1));
+        let table = w.editor.table(&w.shared).unwrap();
+        w.editor.move_frames(&access, &table, &(1..=1), true);
+        assert_eq!(w.editor.chosen, None, "the one that is heard moves on");
+        let position = w.params.get(w.editor.id(OscParam::Position));
+        assert!((position - 2.0 / 3.0).abs() < 1.0e-3);
+        w.editor.move_frames(&access, &table, &(1..=2), true);
+        assert_eq!(w.editor.chosen, Some((2, 3)));
+        w.editor.start_new(&access);
+        assert_eq!(w.editor.chosen, None);
+        w.editor.chosen = Some((0, 1));
+        w.editor.edit_copy(&access, 2);
+        assert_eq!(w.editor.chosen, None);
     }
 
     #[test]

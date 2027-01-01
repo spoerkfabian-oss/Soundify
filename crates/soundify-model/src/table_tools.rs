@@ -84,30 +84,20 @@ pub enum Morph {
     Spectral,
 }
 
-/// Frames that change evenly from the first to the last of `keys`.
-fn between(keys: &[Vec<f32>], count: usize, morph: Morph) -> Vec<Vec<f32>> {
-    let spectra: Vec<_> = match morph {
-        Morph::Crossfade => Vec::new(),
-        Morph::Spectral => keys.iter().map(|k| spectrum_of(k)).collect(),
-    };
-    (0..count)
-        .map(|i| {
-            let way = i * (keys.len() - 1);
-            let steps = (count - 1).max(1);
-            let (from, part) = (way / steps, (way % steps) as f32 / steps as f32);
-            if part == 0.0 {
-                return keys[from].clone();
+/// The frames that lie between `a` and `b` if `b` comes `steps` places after `a`.
+fn between(a: &[f32], b: &[f32], steps: usize, morph: Morph) -> Vec<Vec<f32>> {
+    let spectra = (morph == Morph::Spectral).then(|| (spectrum_of(a), spectrum_of(b)));
+    let parts = (1..steps).map(|i| i as f32 / steps as f32);
+    parts
+        .map(|part| match &spectra {
+            None => {
+                let both = a.iter().zip(b);
+                both.map(|(a, b)| a + (b - a) * part).collect()
             }
-            match morph {
-                Morph::Crossfade => {
-                    let both = keys[from].iter().zip(&keys[from + 1]);
-                    both.map(|(a, b)| a + (b - a) * part).collect()
-                }
-                Morph::Spectral => {
-                    let both = spectra[from].iter().zip(&spectra[from + 1]);
-                    let mixed: Vec<_> = both.map(|(a, b)| turn(*a, *b, part)).collect();
-                    cycle_of(&mixed, FRAME_LEN)
-                }
+            Some((a, b)) => {
+                let both = a.iter().zip(b);
+                let mixed: Vec<_> = both.map(|(a, b)| turn(*a, *b, part)).collect();
+                cycle_of(&mixed, FRAME_LEN)
             }
         })
         .collect()
@@ -169,27 +159,36 @@ impl OwnTable {
     /// The table with some frames replaced by an even way from the first to the last of them.
     pub fn with_blend(&self, range: RangeInclusive<usize>, morph: Morph) -> Self {
         let range = self.existing(&range);
-        let ends = [*range.start(), *range.end()].map(|i| self.frames()[i].clone());
-        let blend = between(&ends, range.end() - range.start() + 1, morph);
-        range.zip(blend).fold(self.clone(), |table, (i, cycle)| {
+        self.with_way(*range.start(), *range.end(), morph)
+    }
+
+    /// The table with everything between two frames replaced. Each new frame is turned down on
+    /// its own if it gets too loud, so the others keep their level.
+    fn with_way(&self, first: usize, last: usize, morph: Morph) -> Self {
+        let (a, b) = (&self.frames()[first], &self.frames()[last]);
+        let new = between(a, b, last - first, morph);
+        let places = first + 1..last;
+        places.zip(new).fold(self.clone(), |table, (i, cycle)| {
             table.with_frame(i, &cycle)
         })
     }
 
-    /// The table with new frames between the ones it has, `count` together. It never loses
-    /// frames.
+    /// The table with new frames between the ones it has, `count` together. Those it has stay
+    /// exactly as they are, spread as evenly as whole places allow.
     pub fn filled_up(&self, count: usize, morph: Morph) -> Self {
         let count = count.min(MAX_FRAMES);
         if count <= self.frames().len() {
             return self.clone();
         }
-        let mut table = Self::new(self.name(), &between(self.frames(), count, morph));
-        // Those that were there stay exactly as they are if they still have a place.
-        if (count - 1).is_multiple_of((self.frames().len() - 1).max(1)) {
-            let step = (count - 1) / (self.frames().len() - 1).max(1);
-            for (i, frame) in self.frames().iter().enumerate() {
-                table = table.with_frame(i * step, frame);
-            }
+        // A single one is simply repeated.
+        let steps = (self.frames().len() - 1).max(1);
+        let place = |i: usize| (i * (count - 1) + steps / 2) / steps;
+        let mut table = Self::new(self.name(), &vec![self.frames()[0].clone(); count]);
+        for (i, frame) in self.frames().iter().enumerate() {
+            table = table.with_frame(place(i), frame);
+        }
+        for i in 1..self.frames().len() {
+            table = table.with_way(place(i - 1), place(i), morph);
         }
         table
     }
@@ -288,12 +287,29 @@ mod tests {
             for i in 0..3 {
                 assert_eq!(full.frames()[16 * i], table.frames()[i]);
             }
+            // Also where the places do not come out even.
+            let uneven = table.filled_up(8, morph);
+            for (i, place) in [0, 4, 7].into_iter().enumerate() {
+                assert_eq!(uneven.frames()[place], table.frames()[i]);
+            }
             assert_eq!(table.filled_up(2, morph), table);
             assert_eq!(table.filled_up(99, morph).frames().len(), MAX_FRAMES);
         }
         let one = table.without_range(1..=2);
         let more = one.filled_up(4, Morph::Spectral);
         assert!(more.frames().iter().all(|f| near(f, &one.frames()[0])));
+    }
+
+    #[test]
+    fn a_loud_frame_in_between_leaves_the_others_alone() {
+        // Two squares whose harmonics meet in the middle as high peaks.
+        let square = "sign(sin(w + y * pi / 2))";
+        let table = OwnTable::from_formula("f", 2, &formula(square));
+        let full = table.filled_up(9, Morph::Spectral);
+        assert_eq!(full.frames()[0], table.frames()[0]);
+        assert_eq!(full.frames()[8], table.frames()[1]);
+        let samples = full.frames().iter().flatten();
+        assert!(samples.into_iter().all(|s| s.abs() <= 1.0));
     }
 
     #[test]
