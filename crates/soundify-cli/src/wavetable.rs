@@ -3,12 +3,15 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::Value;
-use soundify_model::{OwnTable, FRAME_LEN, MAX_FRAMES};
+use soundify_model::{Formula, Morph, OwnTable, FRAME_LEN, MAX_FRAMES};
 
 /// Harmonics that a frame can name.
 const MOST_HARMONICS: usize = 512;
+
+/// Frames that a formula draws if nothing else is asked for.
+const FORMULA_FRAMES: usize = 32;
 
 /// Replaced tables that are kept.
 const KEPT: usize = 30;
@@ -47,9 +50,17 @@ pub fn keep(table: &OwnTable) -> Result<PathBuf> {
 
 /// The table that the arguments of `make_wavetable` describe.
 pub fn from_arguments(arguments: &Value) -> Result<OwnTable> {
-    let frames = arguments["frames"]
-        .as_array()
-        .context("frames must be a list")?;
+    let name = arguments["name"].as_str().unwrap_or("My wavetable");
+    let frames = &arguments["frames"];
+    if !arguments["formula"].is_null() {
+        ensure!(frames.is_null(), "give either frames or a formula");
+        let formula = arguments["formula"].as_str();
+        let formula = Formula::read(formula.context("formula must be a text")?);
+        let formula = formula.map_err(|e| anyhow!("formula: {e}"))?;
+        let count = frame_count(arguments, 1)?.unwrap_or(FORMULA_FRAMES);
+        return Ok(OwnTable::from_formula(name, count, &formula));
+    }
+    let frames = frames.as_array().context("frames must be a list")?;
     ensure!(
         (1..=MAX_FRAMES).contains(&frames.len()),
         "a wavetable has 1 to {MAX_FRAMES} frames"
@@ -59,16 +70,25 @@ pub fn from_arguments(arguments: &Value) -> Result<OwnTable> {
         .enumerate()
         .map(|(i, frame)| read_frame(frame).with_context(|| format!("frame {}", i + 1)))
         .collect::<Result<Vec<_>>>()?;
-    let count = match &arguments["morph_to"] {
-        Value::Null => frames.len(),
-        given => given
-            .as_u64()
-            .map(|n| n as usize)
-            .filter(|n| (frames.len()..=MAX_FRAMES).contains(n))
-            .with_context(|| format!("morph_to must be {} to {MAX_FRAMES}", frames.len()))?,
+    let count = frame_count(arguments, frames.len())?.unwrap_or(frames.len());
+    let morph = match arguments["morph"].as_str() {
+        None | Some("crossfade") => Morph::Crossfade,
+        Some("spectral") => Morph::Spectral,
+        Some(_) => bail!("morph must be crossfade or spectral"),
     };
-    let name = arguments["name"].as_str().unwrap_or("My wavetable");
-    Ok(OwnTable::new(name, &morph(&frames, count)))
+    Ok(OwnTable::new(name, &frames).filled_up(count, morph))
+}
+
+/// `morph_to`, if it is given.
+fn frame_count(arguments: &Value, least: usize) -> Result<Option<usize>> {
+    let given = &arguments["morph_to"];
+    if given.is_null() {
+        return Ok(None);
+    }
+    let count = given.as_u64().map(|n| n as usize);
+    let count = count.filter(|n| (least..=MAX_FRAMES).contains(n));
+    let count = count.with_context(|| format!("morph_to must be {least} to {MAX_FRAMES}"));
+    count.map(Some)
 }
 
 fn read_frame(frame: &Value) -> Result<Vec<f32>> {
@@ -115,19 +135,6 @@ fn from_harmonics(levels: &[f32]) -> Vec<f32> {
     cycle
 }
 
-/// `count` frames that change evenly from the first to the last one given.
-fn morph(frames: &[Vec<f32>], count: usize) -> Vec<Vec<f32>> {
-    (0..count)
-        .map(|i| {
-            let place = i as f32 * (frames.len() - 1) as f32 / (count - 1).max(1) as f32;
-            let from = &frames[place as usize];
-            let to = frames.get(place as usize + 1).unwrap_or(from);
-            let mix = |(a, b): (&f32, &f32)| a + (b - a) * place.fract();
-            from.iter().zip(to).map(mix).collect()
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +160,29 @@ mod tests {
         let frames = json!([{"samples": [0, 1, 0, -1]}, {"harmonics": [1]}]);
         let table = from_arguments(&json!({ "frames": frames })).unwrap();
         assert!((table.frames()[0][FRAME_LEN / 4] - table.frames()[1][FRAME_LEN / 4]).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_formula_makes_a_table() {
+        let make = |more: Value| {
+            let mut arguments = json!({"formula": "sin(w) * y"});
+            for (name, value) in more.as_object().unwrap() {
+                arguments[name] = value.clone();
+            }
+            from_arguments(&arguments)
+        };
+        let table = make(json!({})).unwrap();
+        assert_eq!(table.frames().len(), FORMULA_FRAMES);
+        assert!((table.frames()[31][FRAME_LEN / 4] - 1.0).abs() < 1.0e-3);
+        assert_eq!(make(json!({"morph_to": 1})).unwrap().frames().len(), 1);
+        for bad in [
+            json!({"formula": "sin("}),
+            json!({"formula": 3}),
+            json!({"morph_to": 0}),
+            json!({"frames": [{"harmonics": [1]}]}),
+        ] {
+            assert!(make(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]

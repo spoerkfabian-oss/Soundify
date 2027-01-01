@@ -11,8 +11,10 @@ use crate::session::Sound;
 /// Help for the argument `assignments`.
 pub const ASSIGNMENTS: &str = "The whole list, replacing the one there; [] removes all. Each \
     {\"source\": \"lfo_1\", \"target\": key of a parameter, \"depth\": -1 to 1 as a part of the knob's \
-    whole way (0.25), \"bipolar\": move to both sides (default: LFOs and note), \"on\": true}. Sources: env_1 \
-    (the volume envelope) to env_4, lfo_1 to lfo_10, velocity, note, mod_wheel, macro_1 to macro_8";
+    whole way (0.25), \"bipolar\": move to both sides (default: LFOs and note), \"on\": true, \"via\": a second source \
+    that decides how much of the way is gone (none), \"curve\": -1 to 1, above 0 the way starts slowly \
+    (0, straight)}. Sources: env_1 \
+    (the volume envelope) to env_4, lfo_1 to lfo_10, velocity, note, mod_wheel, aftertouch, random (one value per note), macro_1 to macro_8";
 /// Help for the argument `lfo_shapes`.
 pub const SHAPES: &str =
     "Drawn shapes for some LFOs: {\"lfo_1\": [[time, value, bend], ...]} with 2 \
@@ -30,13 +32,20 @@ pub fn describe(sound: &Sound) -> Result<Value> {
         .assignments()
         .iter()
         .map(|a| {
-            json!({
+            let mut entry = json!({
                 "source": source_key(a.source),
                 "target": a.target.spec().key,
                 "depth": short(a.depth),
                 "bipolar": a.bipolar,
                 "on": a.enabled,
-            })
+            });
+            if let Some(via) = a.via {
+                entry["via"] = source_key(via).into();
+            }
+            if a.curve != 0.0 {
+                entry["curve"] = short(a.curve).into();
+            }
+            entry
         })
         .collect();
     let shapes: Map<_, _> = (0..LFO_COUNT)
@@ -91,18 +100,22 @@ pub fn read(sound: &Sound, arguments: &Value) -> Result<Value> {
 fn read_assignment(value: &Value) -> Result<Assignment> {
     let fields = value.as_object().context("it must be an object")?;
     for name in fields.keys() {
-        let known = ["source", "target", "depth", "bipolar", "on"].contains(&name.as_str());
+        const FIELDS: [&str; 7] = ["source", "target", "depth", "bipolar", "on", "via", "curve"];
         ensure!(
-            known,
-            "'{name}' is not source, target, depth, bipolar or on"
+            FIELDS.contains(&name.as_str()),
+            "'{name}' is not one of: {}",
+            FIELDS.join(", ")
         );
     }
     let name = |field: &str| value[field].as_str().unwrap_or_default();
-    let source = ModSource::all().find(|s| source_key(*s) == name("source"));
-    let source = source.with_context(|| {
-        let all: Vec<_> = ModSource::all().map(source_key).collect();
-        format!("source must be one of: {}", all.join(", "))
-    })?;
+    let find = |field: &str| {
+        let source = ModSource::all().find(|s| source_key(*s) == name(field));
+        source.with_context(|| {
+            let all: Vec<_> = ModSource::all().map(source_key).collect();
+            format!("{field} must be one of: {}", all.join(", "))
+        })
+    };
+    let source = find("source")?;
     let target = ParamId::all().find(|id| id.spec().key == name("target"));
     let target = target.context("target must be the key of a parameter (see list_parameters)")?;
     ensure!(
@@ -124,6 +137,12 @@ fn read_assignment(value: &Value) -> Result<Assignment> {
     switch("on", &mut assignment.enabled)?;
     if !value["depth"].is_null() {
         assignment.depth = number(&value["depth"], -1.0).context("depth")?;
+    }
+    if !value["curve"].is_null() {
+        assignment.curve = number(&value["curve"], -1.0).context("curve")?;
+    }
+    if !value["via"].is_null() {
+        assignment.via = Some(find("via")?);
     }
     Ok(assignment)
 }

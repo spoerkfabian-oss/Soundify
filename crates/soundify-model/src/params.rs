@@ -201,12 +201,15 @@ const AFTER_SPECTRAL: usize = AFTER_CLIPS + OSCILLATOR_COUNT * SPECTRAL_PARAMS.l
 const AFTER_PITCH: usize = AFTER_SPECTRAL + OSCILLATOR_COUNT * GLIDING_PARAMS.len();
 /// How notes follow each other.
 const VOICE_PARAMS: usize = 4;
+const AFTER_VOICE: usize = AFTER_PITCH + VOICE_PARAMS;
 const AFTER_OSC_C: usize = AFTER_ORDER + OSC_PARAMS.len();
 /// The button that sends oscillator C through the first filter, the second filter and the
 /// button that puts the filters in series.
 const AFTER_FILTER_2: usize = AFTER_OSC_C + 1 + FILTER_PARAMS + 1;
 /// Parameters of a filter. The first one has the last of them further down.
 const FILTER_PARAMS: usize = 6 + FILTER_SOURCES;
+/// Place of the later one that can be modulated, behind those.
+const FILTER_MORPH: usize = FILTER_PARAMS;
 
 /// Everything there is to know about a parameter except its current value.
 #[derive(Debug, Clone, PartialEq)]
@@ -437,6 +440,17 @@ static SPECS: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         specs.extend(GLIDING_PARAMS.map(|p| oscillator_spec(oscillator, p)));
     }
     specs.extend(voice_specs());
+    for (key, group) in [("filter", "Filter"), ("filter_2", "Filter 2")] {
+        specs.push(spec(
+            format!("{key}_morph"),
+            format!("{group} Morph"),
+            "MORPH",
+            group,
+            AMOUNT,
+            Format::Percent,
+            0.0,
+        ));
+    }
     specs
 });
 
@@ -1005,7 +1019,7 @@ fn oscillator_spec(oscillator: Oscillator, param: OscParam) -> ParamSpec {
 
 impl ParamId {
     /// Number of parameters.
-    pub const COUNT: usize = AFTER_PITCH + VOICE_PARAMS;
+    pub const COUNT: usize = AFTER_VOICE + FILTER_COUNT;
     /// One note at a time.
     pub const MONO: Self = Self(AFTER_PITCH);
     /// Keys pressed while another is held only change the pitch.
@@ -1097,12 +1111,16 @@ impl ParamId {
             resonance: Self(first + 3),
             drive: Self(first + 4),
             key_tracking: Self(first + 5),
+            morph: Self(AFTER_VOICE + which.min(FILTER_COUNT - 1)),
             sources,
         }
     }
 
     /// The filter it belongs to and its place there, except for the sources.
     fn filter_place(self) -> Option<(usize, usize)> {
+        if let Some(which) = self.0.checked_sub(AFTER_VOICE) {
+            return (which < FILTER_COUNT).then_some((which, FILTER_MORPH));
+        }
         [FILTER_1, FILTER_2]
             .iter()
             .enumerate()
@@ -1415,6 +1433,8 @@ pub struct FilterParams {
     pub drive: ParamId,
     /// How far the cutoff follows the keys.
     pub key_tracking: ParamId,
+    /// Changes some of the types, see [`filter_morphs`](soundify_dsp::filter_morphs).
+    pub morph: ParamId,
     /// Which sources go through it: oscillators A and B, sub oscillator, noise, oscillator C.
     pub sources: [ParamId; FILTER_SOURCES],
 }
@@ -1614,6 +1634,7 @@ pub(crate) fn adjust(patch: &mut Patch, target: usize, position: f32) {
                     3 => filter.resonance = value,
                     4 => filter.drive = value,
                     5 => filter.key_tracking = value,
+                    FILTER_MORPH => filter.morph = value,
                     _ => {}
                 }
             }
@@ -1762,6 +1783,7 @@ pub fn patch(position: impl Fn(ParamId) -> f32) -> Patch {
                 resonance: value(p.resonance),
                 drive: value(p.drive),
                 key_tracking: value(p.key_tracking),
+                morph: value(p.morph),
                 sources: p.sources.map(|id| value(id) >= 0.5),
             }
         }),
@@ -1853,6 +1875,8 @@ mod tests {
         }
         assert_eq!(key(ParamId::filter(0).more_types), "filter_more_types");
         assert_eq!(key(ParamId::filter(1).more_types), "filter_2_more_types");
+        assert_eq!(key(ParamId::filter(0).morph), "filter_morph");
+        assert_eq!(key(ParamId::filter(1).morph), "filter_2_morph");
         // What was released keeps its place.
         assert_eq!(key(ParamId(AFTER_ORDER - 1)), "fx_order_9");
         assert_eq!(ParamId::envelope(0)[3], ParamId::AMP_RELEASE);

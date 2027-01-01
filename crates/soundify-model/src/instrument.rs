@@ -156,11 +156,13 @@ impl Instrument {
             MidiMessage::NoteOff { note } => engine.note_off(note),
             MidiMessage::PitchBend(bend) => engine.set_pitch_bend(bend),
             MidiMessage::ModWheel(wheel) => engine.set_mod_wheel(wheel),
+            MidiMessage::Pressure(pressure) => engine.set_pressure(pressure),
             MidiMessage::Sustain(down) => engine.set_sustain(down),
             MidiMessage::AllNotesOff => engine.release_all(),
             MidiMessage::ResetControllers => {
                 engine.set_pitch_bend(0.0);
                 engine.set_mod_wheel(0.0);
+                engine.set_pressure(0.0);
                 engine.set_sustain(false);
             }
         }

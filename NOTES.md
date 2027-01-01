@@ -110,6 +110,11 @@
 | 2026-12-31 | The `.rpm` is made with `rpmbuild` from a spec file (`soundify-app/rpm`) and tried in a Fedora container by the workflow; plugins go to `/usr/lib` as in the `.deb` | cargo-packager makes no `.rpm`; VST3 and CLAP name that folder for all systems |
 | 2026-12-31 | Waves are read four samples at a time, written so that the compiler uses SIMD on every 64-bit processor | twice as fast without `unsafe` and without a second version for newer processors |
 | 2026-12-31 | Speed is measured as the fastest of eight short parts | other programs on the computer made single measurements useless |
+| 2026-12-31 | `via` multiplies with the second source from 0 to 1, also if that one is an LFO | easy to understand: at 0 nothing arrives |
+| 2026-12-31 | Aftertouch is the one of the whole keyboard; single keys (polyphonic) are not read yet | few keyboards send it, and it needs a value per note |
+| 2026-12-31 | New sources are in the menus and the matrix, not as chips in the header | the owner wants the look to stay |
+| 2026-12-31 | The ring modulator shows the loudness of all its tones together as its curve | it moves tones, so no curve per frequency is right |
+| 2026-12-31 | Random sounds come from rules, not from knobs by chance | knobs by chance mostly give noise or silence |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
@@ -144,6 +149,7 @@
 - `soundify-cli` controls the app only, not the plugin in a DAW. The app's sound cannot be undone; `soundify-cli` returns the values before every change and keeps replaced own wavetables as files. With several windows open it controls the newest.
 
 ## Phase log
+- **Phase 5c (2026-12-31).** Built. Checked: curves and stability of all filters, false tones of the dirty ladders, loudness of 40 random sounds, mouse operation on a virtual screen. Not checked: by ear, aftertouch with a real keyboard, in Musiton.
 - **Phase 5b, parts 1 and 2 (2026-12-27).** Built: more modulation, live view, window of any size. Checked: tests, the app in several sizes and the plugin's window at 100 and 125 % on a virtual screen, also at a screen scale of 1.5; load: 16 notes 25 % of a core without assignments, 29 to 31 % with 64 on ten smoothed chaos LFOs (best of several runs, the build server fluctuates). Not checked: by ear, on Windows, in Musiton.
 - **Phase 5 (2026-12-24).** Built. Checked: measurements of every effect (loudness, echo times, decay time, compression, false tones, clicks), mouse operation on a virtual screen, both formats in Musiton's plugin host, load: all effects together add about 3 % of a core. Not checked: by ear, on Windows.
 - **Phase 4 (2026-12-24).** Built. Checked: tests, dragging, menus and displays on a virtual screen, load. With everything on at 16 unison, 32 assignments raise the load from 25 % to 28 % of a core. Not checked: tempo and song position in a real DAW.

@@ -10,6 +10,7 @@ Soundify macht Klang aus kleinen Wellen, die sich sehr schnell wiederholen. Du s
 Klick oben in der Mitte auf den Namen. Dort gibt es etwa 150 Klänge in Gruppen und eine Suche. Ein Klick lädt einen davon.
 - **MACRO 1** öffnet bei den meisten den Filter. **MACRO 2**, **3** und **4** ändern Hall, Echo und Verzerrung, wo ein Klang sie hat.
 - Einen eigenen Klang behältst du so: auf dieser Seite einen Namen eintippen und auf **Save** klicken.
+- **🎲** würfelt einen neuen Klang. Mit der rechten Maustaste ändert es die Regler des jetzigen nur ein wenig.
 - Der Pfeil **⟲** oben macht alles rückgängig, auch das, was dieses Buch lädt.
 
 # Oszillatoren und Wellen
@@ -26,6 +27,10 @@ Dreh an **WT POS**, während du eine Taste hältst. Das Bild der Welle geht mit.
 ## Zwei auf einmal
 Schalte **OSC B** mit dem kleinen Kästchen neben dem Namen ein. Eine andere Oktave oder ein paar Cent bei **FINE** machen den Klang voller.
 > Zwei Oszillatoren | a_position 67 %; b_position 67 %; b_octave -1; b_fine 7; sub_level -6 dB
+## Eigene Wellen
+**Edit** über dem Bild öffnet die Werkstatt: Zeichne mit der Maus, lade eine Datei oder schreib eine **Formula**. Unten stehen alle Bilder der Reihe; mit Umschalt + Klick wählst du mehrere.
+- **Examples** hat fertige Formeln. **Choose all**, dann **Draw**: schon ist die ganze Reihe gezeichnet.
+- **Morph** füllt die Reihe mit Zwischenbildern auf, **Change** glättet, dreht um und macht lauter.
 
 # Warps
 Ein Warp verbiegt die Welle selbst. Jeder Oszillator hat zwei davon: die beiden Menüs unter dem Bild und die Regler **WARP 1** und **WARP 2**.
@@ -60,6 +65,8 @@ Ein Filter nimmt einen Teil des Klangs weg. **Low** lässt das Tiefe durch, **Hi
 > Ein Filter, der spricht | a_position 67 %; f_type Vowel; f_cutoff 600 Hz; f_resonance 60 %
 Lade einen davon, dann dreh:
 = filter_cutoff filter_resonance filter_drive
+Manche Typen haben noch einen Regler **MORPH**. Bei **Morph Band** geht er von Low über Band nach High, bei **Two Peaks** schiebt er die zweite Spitze weg.
+> Zwei Spitzen auf Wanderschaft | a_position 67 %; a_unison 5; f_type Two Peaks; f_cutoff 500 Hz; f_resonance 90 %; lfo_1_sync_rate 1 bar; lfo_1 > f_morph 80 % one way
 Die bunten Knöpfe **A B C SUB NOISE** wählen, was durch den Filter geht. Mit **2** kommst du zum zweiten Filter.
 
 # Hüllkurven
@@ -78,7 +85,7 @@ Eine Hüllkurve ist das, was nach dem Tastendruck passiert. **ENV 1** ist die La
 Modulation heißt: Ein Regler bewegt sich von selbst. Das macht einen Klang lebendig.
 - Nimm **LFO 1** mit der Maus und lass ihn auf einem Regler los. Der Ring um den Regler zeigt, wie weit er sich bewegt.
 - Mit der rechten Maustaste auf dem Regler änderst oder entfernst du das wieder.
-- Die Seite **MATRIX** zeigt alle zusammen.
+- Die Seite **MATRIX** zeigt alle zusammen. Mit **via** bestimmt dort eine zweite Quelle, wie viel ankommt: zum Beispiel das **WHEEL**, das einen LFO erst hereinholt. **Curve** biegt den Weg.
 > Ein wackelnder Bass | a_position 67 %; a_octave -1; f_type Low 24; f_cutoff 300 Hz; f_resonance 25 %; lfo_1_sync_rate 1/8; lfo_1 > f_cutoff 40 %
 = lfo_1_sync_rate filter_cutoff
 ## Was einen Regler bewegen kann
@@ -86,6 +93,7 @@ Modulation heißt: Ein Regler bewegt sich von selbst. Das macht einen Klang lebe
 - Eine **ENV** läuft bei jeder Note einmal ab.
 - Ein **MACRO** ist ein Regler für deine Hand. Zieh ihn auf mehrere Regler, dann bewegt ein Dreh sie alle.
 - **VELO** ist, wie fest du eine Taste drückst, **NOTE** welche Taste es ist, **WHEEL** das Rad am MIDI-Keyboard.
+- **Aftertouch** ist, wie fest du nach dem Anschlag weiterdrückst, **Random** ein Zufallswert für jede Note. Beide findest du mit der rechten Maustaste auf einem Regler und in der **MATRIX**.
 > Eine Fläche, die langsam atmet | a_position 30 %; a_table Harmonic Sweep; a_unison 5; amp_attack 600 ms; amp_release 1.2 s; f_type Low 12; f_cutoff 1.5 kHz; lfo_1_sync Off; lfo_1_rate 0.15 Hz; lfo_1 > a_position 25 %; rev_mix 30 %
 
 # Effekte
