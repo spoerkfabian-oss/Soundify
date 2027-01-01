@@ -53,7 +53,7 @@ pub fn number(ui: &mut Ui, sound: &Sound, id: ParamId, width: f32, accent: Color
         whole
     };
     // A name in smaller letters rather than a number without its sign.
-    let smaller = ((room - width(text)) / width(spec.label)).clamp(SMALLEST_NAME, 1.0);
+    let smaller = ((room - width(text)) / width(spec.label).max(1.0)).clamp(SMALLEST_NAME, 1.0);
     let name = FontId::new(font.size * smaller, font.family.clone());
     let name = painter.text(left, Align2::LEFT_CENTER, spec.label, name, theme::TEXT_DIM);
     let clip = Rect::from_min_max(pos2(name.right(), rect.top()), rect.max);

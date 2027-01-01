@@ -593,12 +593,9 @@ fn source_panel(ui: &mut Ui, accent: Color32, on: bool, content: impl FnOnce(&mu
     let rect = frame.show(ui, content).response.rect;
     if on {
         let top = egui::Rect::from_min_size(rect.min, vec2(rect.width(), 3.0));
-        let round = egui::CornerRadius {
-            nw: 6,
-            ne: 6,
-            ..egui::CornerRadius::ZERO
-        };
-        ui.painter().rect_filled(top, round, accent);
+        // Cut from the whole panel, so that it has the same round corners.
+        let painter = ui.painter().with_clip_rect(top.intersect(ui.clip_rect()));
+        painter.rect_filled(rect, 6.0, accent);
     }
 }
 

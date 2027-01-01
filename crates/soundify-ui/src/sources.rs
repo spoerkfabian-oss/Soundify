@@ -217,10 +217,14 @@ pub fn paint_movement(
 ) {
     /// More rings would reach the neighbours.
     const RINGS: usize = 2;
-    let mut first = None;
+    let mut mover: Option<ModSource> = None;
     let active = sound.assigned(id).filter(|(_, a)| a.enabled);
     for (ring, (_, a)) in active.enumerate() {
-        first.get_or_insert(source_color(a.source));
+        // One that moves by itself gives the colour; the others mostly stand still.
+        let moves = |s: ModSource| matches!(s, ModSource::Envelope(_) | ModSource::Lfo(_));
+        if mover.is_none_or(|first| !moves(first) && moves(a.source)) {
+            mover = Some(a.source);
+        }
         if ring < RINGS {
             const POINTS: usize = 24;
             let (low, high) = a.range(position);
@@ -233,13 +237,16 @@ pub fn paint_movement(
             ui.painter().add(egui::Shape::line(line, stroke));
         }
     }
-    if let (Some(color), Some(now)) = (first, sound.shared.modulated_position(id)) {
+    if let (Some(source), Some(now)) = (mover, sound.shared.modulated_position(id)) {
+        let color = source_color(source);
         // The way from where the knob stands to where it sounds, in the colour of what moves it.
         const POINTS: usize = 24;
         let at = |i: usize| point(position + (now - position) * i as f32 / POINTS as f32, 0.0);
         let way: Vec<Pos2> = (0..=POINTS).map(at).collect();
         let painter = ui.painter();
-        painter.add(egui::Shape::line(way, Stroke::new(4.0_f32, color)));
+        if (now - position).abs() > 1.0e-3 {
+            painter.add(egui::Shape::line(way, Stroke::new(4.0_f32, color)));
+        }
         let place = point(now, 0.0);
         painter.circle_filled(place, 7.0, theme::faded(color, 0.35));
         painter.circle(place, 4.0, theme::TEXT, Stroke::new(1.5_f32, color));
