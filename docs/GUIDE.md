@@ -45,7 +45,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 - Click a waveform to switch between 2D and 3D.
 - **Edit** above a wavetable: Shift + click chooses several frames; **Formula** draws them, **Morph** fills in between, **Change** smooths, aligns, reverses.
 - Spectral: click the name of an oscillator, for example **OSC A**, choose **Spectral** and import a recording. SCAN is its speed; at 0 it stands still, and START (the line in the picture) chooses where. STRETCH and SHIFT bend the tones, from bells to metal; SMEAR lets them hang on; CLEAN keeps only the loud ones.
-- Instruments: click the name of an oscillator and choose **Instrument**. The menu beside it holds three that are built in, 24 to download (⬇ with their size; one click, then they are there for app and plugin), and **Open SFZ file…** for your own. SFZ files need their recordings beside them, and a DAW project only remembers where they are.
+- Instruments: click the name of an oscillator and choose **Instrument**. The menu beside it holds three that are built in, 24 to download (⬇ with their size; one click, then they are there for app and plugin), and **Open SFZ file…** for your own. SFZ files need their recordings beside them, and a DAW project only remembers where they are. An SFZ file finds its recordings in its own folder and in the folders beside it (`../Samples`); others count as missing.
 
 ## Filters, mixer and effects
 
