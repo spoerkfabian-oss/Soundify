@@ -93,6 +93,7 @@ fn open(
     params: &Arc<ParamStore>,
     shared: &Arc<SharedState>,
 ) -> Result<AudioOutput, AudioError> {
+    soundify_profiling::zone!("Open sound output");
     AudioOutput::open(wish, |sample_rate| Player {
         instrument: Instrument::new(sample_rate, shared.clone()),
         params: params.clone(),

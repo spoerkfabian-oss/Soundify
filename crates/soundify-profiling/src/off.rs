@@ -18,6 +18,10 @@ macro_rules! counter {
     ($name:expr, $value:expr) => {};
 }
 
+/// Does nothing.
+#[inline]
+pub fn register_thread(_name: &str) {}
+
 /// A thread that is not recorded.
 #[derive(Debug)]
 pub struct ThreadToken;

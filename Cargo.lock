@@ -3280,6 +3280,7 @@ dependencies = [
  "rfd",
  "soundify-dsp",
  "soundify-model",
+ "soundify-profiling",
  "symphonia",
  "thiserror 2.0.23",
 ]
@@ -3327,6 +3328,7 @@ dependencies = [
  "serde_json",
  "soundify-dsp",
  "soundify-model",
+ "soundify-profiling",
  "thiserror 2.0.23",
 ]
 
@@ -3357,6 +3359,7 @@ dependencies = [
  "soundify-dsp",
  "soundify-files",
  "soundify-model",
+ "soundify-profiling",
 ]
 
 [[package]]

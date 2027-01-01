@@ -133,6 +133,7 @@ impl Presets {
 
     /// Reads which presets there are.
     fn list(&mut self) {
+        soundify_profiling::zone!("List presets");
         let factory = factory_presets().iter().enumerate().map(|(i, p)| Entry {
             category: p.category.into(),
             name: p.name.into(),
@@ -249,6 +250,7 @@ impl Presets {
 
     /// Plays a sound by chance. Undo brings the one before back.
     fn roll(&mut self, params: &dyn ParamAccess, shared: &SharedState, number: u32) {
+        soundify_profiling::zone!("Random sound");
         let sound = random_sound(number);
         let change = |params: &dyn ParamAccess| sound.apply(params, shared);
         self.history.exchange(params, shared, change);
@@ -349,6 +351,7 @@ impl Presets {
     }
 
     fn load(&mut self, params: &dyn ParamAccess, shared: &SharedState, entry: &Entry) {
+        soundify_profiling::zone!("Load preset");
         self.asked = None;
         let preset = match &entry.source {
             Source::Factory(i) => factory_presets()
@@ -381,6 +384,7 @@ impl Presets {
     }
 
     fn save(&mut self, params: &dyn ParamAccess, shared: &SharedState, file: PresetFile) {
+        soundify_profiling::zone!("Save preset");
         let before = shared.preset_name();
         shared.set_preset_name(&file.name);
         let text = self.history.current(params, shared).to_preset().to_text();

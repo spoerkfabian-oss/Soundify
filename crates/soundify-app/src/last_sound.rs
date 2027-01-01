@@ -33,6 +33,7 @@ impl LastSound {
     }
 
     fn from_file(file: Option<PathBuf>, params: &dyn ParamAccess, shared: &SharedState) -> Self {
+        soundify_profiling::zone!("Load last sound");
         let text = file.as_ref().map(|f| read_preset(f));
         let preset = text.map(|t| t.map(|t| Preset::from_text(&t)));
         match (preset, &file) {
@@ -88,6 +89,8 @@ impl LastSound {
         let sound = self.seen.clone();
         // Recordings take a moment, for which the window must not stand still.
         self.writing = Some(std::thread::spawn(move || {
+            soundify_profiling::register_thread("Last sound");
+            soundify_profiling::zone!("Save last sound");
             let mut preset = sound.to_preset();
             preset.tempo = Some(sound.tempo());
             let result = write_whole(&file, &preset.to_text());

@@ -11,8 +11,11 @@ use crate::wav::{read, read_recording, write, WavError, WavRecording, WavSound};
 pub struct Pending<T>(JoinHandle<Option<T>>);
 
 impl<T: Send + 'static> Pending<T> {
-    fn start(work: impl FnOnce() -> Option<T> + Send + 'static) -> Self {
-        Self(std::thread::spawn(work))
+    fn start(job: &'static str, work: impl FnOnce() -> Option<T> + Send + 'static) -> Self {
+        Self(std::thread::spawn(move || {
+            soundify_profiling::register_thread(job);
+            work()
+        }))
     }
 
     /// False while the user is still choosing.
@@ -29,8 +32,9 @@ impl<T: Send + 'static> Pending<T> {
 
 /// Lets the user choose a sound file and reads it.
 pub fn choose_and_read() -> Pending<Result<WavSound, WavError>> {
-    Pending::start(|| {
+    Pending::start("Import a wavetable", || {
         let path = open_dialog("Import a wavetable").pick_file()?;
+        soundify_profiling::zone!("Read sound file");
         Some(read(&path))
     })
 }
@@ -41,15 +45,20 @@ pub fn choose_recording<T: Send + 'static>(
     seconds: f32,
     prepare: impl FnOnce(WavRecording) -> T + Send + 'static,
 ) -> Pending<Result<T, WavError>> {
-    Pending::start(move || {
+    Pending::start("Import a recording", move || {
         let path = open_dialog("Choose a recording").pick_file()?;
-        Some(read_recording(&path, seconds).map(prepare))
+        let recording = {
+            soundify_profiling::zone!("Read sound file");
+            read_recording(&path, seconds)
+        };
+        soundify_profiling::zone!("Prepare recording");
+        Some(recording.map(prepare))
     })
 }
 
 /// Lets the user choose an instrument.
 pub fn choose_sfz() -> Pending<std::path::PathBuf> {
-    Pending::start(|| {
+    Pending::start("Open an instrument", || {
         rfd::FileDialog::new()
             .set_title("Open an instrument")
             .add_filter("SFZ instruments", &["sfz", "SFZ"])
@@ -59,11 +68,12 @@ pub fn choose_sfz() -> Pending<std::path::PathBuf> {
 
 /// Lets the user choose a MIDI file and reads its notes.
 pub fn choose_midi() -> Pending<Result<Vec<MidiTrack>, MidiError>> {
-    Pending::start(|| {
+    Pending::start("Import a MIDI file", || {
         let path = rfd::FileDialog::new()
             .set_title("Import a MIDI file")
             .add_filter("MIDI files", &["mid", "MID", "midi", "MIDI"])
             .pick_file()?;
+        soundify_profiling::zone!("Read MIDI file");
         Some(read_midi(&path))
     })
 }
@@ -74,7 +84,7 @@ pub fn choose_and_write(name: &str, samples: Vec<f32>) -> Pending<Result<(), Wav
     /// For single cycles the rate means nothing; this one is the most common.
     const RATE: u32 = 44_100;
     let name = format!("{}.wav", file_name(name));
-    Pending::start(move || {
+    Pending::start("Export a wavetable", move || {
         let mut path = rfd::FileDialog::new()
             .set_title("Save as a WAV file")
             .add_filter("WAV files", &["wav"])
@@ -83,6 +93,7 @@ pub fn choose_and_write(name: &str, samples: Vec<f32>) -> Pending<Result<(), Wav
         if path.extension().is_none() {
             path.set_extension("wav");
         }
+        soundify_profiling::zone!("Write sound file");
         Some(write(&path, RATE, 1, samples))
     })
 }
@@ -140,9 +151,9 @@ mod tests {
 
     #[test]
     fn results_arrive_and_cancelling_is_noticed() {
-        assert_eq!(Pending::start(|| Some(3)).finish(), Some(3));
-        assert_eq!(Pending::<i32>::start(|| None).finish(), None);
-        let slow = Pending::start(|| {
+        assert_eq!(Pending::start("a", || Some(3)).finish(), Some(3));
+        assert_eq!(Pending::<i32>::start("b", || None).finish(), None);
+        let slow = Pending::start("c", || {
             std::thread::sleep(std::time::Duration::from_millis(200));
             Some(())
         });

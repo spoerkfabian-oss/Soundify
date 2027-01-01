@@ -17,7 +17,7 @@ Dependencies point only upwards in this table.
 | App | `soundify-app` | the desktop app `soundify` (eframe), its title row with window buttons, settings menu, update window, Windows installer |
 | App | `soundify-cli` | the command line and the MCP server for AI assistants |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
-| Tools | `soundify-profiling` | measuring points for the Timesaver profiler; part of the app, empty in the plugin |
+| Tools | `soundify-profiling` | measuring points and names of work steps for the Timesaver profiler; part of the app, empty in the plugin |
 | Tools | `xtask` | `cargo xtask check`, `cargo xtask bundle` and `cargo xtask licences` (writes `THIRD-PARTY.txt`, the libraries of both systems with their licences; the check fails if it is out of date) |
 
 App and plugin differ only in where parameters live and who asks for samples. Both show `soundify_ui::Editor` and play `soundify_model::Instrument`.
@@ -71,6 +71,8 @@ Effect parameters have one table row each in `effect_params.rs`: key, range, tex
 ## Watching with Timesaver
 
 The app tells its name and build (`set_program`) and starts a live recording (`Monitor`): a background thread looks for Timesaver on `127.0.0.1:47800` once a second and, at the first attempt, starts the measuring of an installed one. The measuring points record all the time, because the last 30 to 60 seconds go into files for the case of a crash (`enable_crash_memory`); a normal end (`Monitor::finish`) deletes them. The window thread registers itself; for the sound, a `ThreadToken` with its buffer is made before the output opens and entered in every callback, so the audio thread never allocates. The token belongs to one recording, so switching Timesaver on again opens the sound output anew.
+
+Long work is recorded too, so that a stutter or crash shows what the app was doing: each background job registers its thread ("Instrument", "Update", "Send to Musiton") and marks its steps with `zone!` ("Load instrument"); work on the window thread ("Load preset") needs only the zone. Names are fixed texts, never file or preset names, because Timesaver can send reports. The thread of the remote control runs as long as the app, so after Timesaver was switched off and on it is recorded again only from the next start.
 
 ## Threads
 

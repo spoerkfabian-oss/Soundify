@@ -32,6 +32,7 @@ impl Server {
         std::thread::Builder::new()
             .name("remote".into())
             .spawn(move || {
+                soundify_profiling::register_thread("Remote control");
                 // One after the other: every command is quick, and nobody can pile them up.
                 for stream in listener.incoming().flatten() {
                     // The other side has gone away; the next one may do better.
@@ -68,6 +69,8 @@ impl Drop for Server {
 fn answer(mut stream: TcpStream, token: &str, control: &Control) -> std::io::Result<()> {
     stream.set_write_timeout(Some(PATIENCE))?;
     let line = read_line(&mut stream)?;
+    // Not while it waits for the line.
+    soundify_profiling::zone!("Remote command");
     let command: Value = serde_json::from_slice(&line).unwrap_or_default();
     let result = if command["token"].as_str() == Some(token) {
         control.run(&command)

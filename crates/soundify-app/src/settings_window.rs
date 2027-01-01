@@ -130,7 +130,11 @@ impl SettingsWindow {
         let (sender, receiver) = channel();
         self.looking = Some(receiver);
         // Some systems take a second.
-        std::thread::spawn(move || sender.send(output_devices()));
+        std::thread::spawn(move || {
+            soundify_profiling::register_thread("Sound outputs");
+            soundify_profiling::zone!("List sound outputs");
+            sender.send(output_devices())
+        });
     }
 
     /// Draws the window if it is open.

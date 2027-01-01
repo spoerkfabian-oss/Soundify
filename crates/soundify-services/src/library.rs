@@ -66,14 +66,18 @@ impl Downloads for InstrumentDownloads {
             jobs.insert(entry.id, job.clone());
         }
         let jobs = self.0.clone();
-        std::thread::spawn(move || match fetch(entry, &job) {
-            Ok(()) | Err(LibraryError::Cancelled) => {
-                let mut jobs = lock(&jobs);
-                if jobs.get(entry.id).is_some_and(|j| Arc::ptr_eq(j, &job)) {
-                    jobs.remove(entry.id);
+        std::thread::spawn(move || {
+            soundify_profiling::register_thread("Instrument download");
+            soundify_profiling::zone!("Download instrument");
+            match fetch(entry, &job) {
+                Ok(()) | Err(LibraryError::Cancelled) => {
+                    let mut jobs = lock(&jobs);
+                    if jobs.get(entry.id).is_some_and(|j| Arc::ptr_eq(j, &job)) {
+                        jobs.remove(entry.id);
+                    }
                 }
+                Err(e) => *lock(&job.problem) = Some(e.to_string()),
             }
-            Err(e) => *lock(&job.problem) = Some(e.to_string()),
         });
     }
 

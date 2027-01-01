@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use soundify_model::{Instrument, SharedState};
-use soundify_profiling::{frame_mark, prepare_thread, set_program, zone, Recording, ThreadToken};
+use soundify_profiling::{
+    frame_mark, prepare_thread, register_thread, set_program, zone, Recording, ThreadToken,
+};
 
 /// Ends the program at an allocation inside `assert_no_alloc`.
 #[global_allocator]
@@ -56,6 +58,24 @@ fn the_engine_is_recorded_without_allocations() {
     }
     // 100 blocks with 8 control blocks each, and at least two events for every one.
     assert!(trace.len() > 2_000, "{} bytes", trace.len());
+}
+
+#[test]
+fn a_background_job_shows_its_name_and_step() {
+    let _one = ONE.lock().unwrap();
+    let file = std::env::temp_dir().join(format!("soundify-job-{}.trace", std::process::id()));
+    let recording = Recording::file(&file).unwrap();
+    let job = std::thread::spawn(|| {
+        register_thread("A job");
+        zone!("A step");
+    });
+    job.join().unwrap();
+    recording.finish().unwrap();
+    let trace = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    for text in [&b"A job"[..], b"A step"] {
+        assert!(trace.windows(text.len()).any(|t| t == text));
+    }
 }
 
 #[test]

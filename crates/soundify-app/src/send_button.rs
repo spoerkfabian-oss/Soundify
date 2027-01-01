@@ -48,8 +48,13 @@ impl SendButton {
             self.answer = None;
             let snapshot = Snapshot::new(&**params, shared);
             self.sending = Some(std::thread::spawn(move || {
+                soundify_profiling::register_thread("Send to Musiton");
                 let folder = musiton_folder()?;
-                let sound = snapshot.render();
+                let sound = {
+                    soundify_profiling::zone!("Render sound");
+                    snapshot.render()
+                };
+                soundify_profiling::zone!("Write sound file");
                 send(&folder, &sound.name, RATE, sound.samples)
             }));
         }
