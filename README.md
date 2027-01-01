@@ -49,7 +49,7 @@ sudo dnf install -y https://github.com/spoerkfabian-oss/Soundify/releases/latest
 - MIDI keyboards (app): connect one and play. The **MIDI** button in the top row shows their names and switches them off, which other programs on Windows may need.
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
-- Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
+- Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default. While you turn one, its exact value is shown beside it.
 - Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Point at a source, and everything it moves lights up, also the buttons that lead to knobs that are not on the screen. Right-click the knob to change or remove it; the page **MATRIX** lists everything; there, **via** chooses a second source that decides how much arrives, and **Curve** bends the way. **Aftertouch** and **Random** (one value per note) are in the menus.
 - LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. The menu beside **SYNC** has ready-made shapes, random values and chaos. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
 - **DELAY** and **RISE** let an LFO begin later and slowly, **SMOOTH** rounds its jumps. Envelopes have **DELAY**, **HOLD** and **CURVE** (how the attack rises).

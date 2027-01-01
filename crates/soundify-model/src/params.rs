@@ -237,6 +237,11 @@ impl ParamSpec {
         self.format.text(self.curve.value(position))
     }
 
+    /// Text for a knob position, with more digits.
+    pub fn exact_text(&self, position: f32) -> String {
+        self.format.exact(self.curve.value(position))
+    }
+
     /// Knob position for a typed text, if it makes sense.
     pub fn parse(&self, text: &str) -> Option<f32> {
         let value = self.format.parse(text)?;

@@ -143,7 +143,7 @@ Soundify is also a plugin (VST3 and CLAP) for programs like Musiton.
 - **A S D F G H J K L**: white keys. **W E T Y U O P**: black keys (on German keyboards Z instead of Y). Only in the app.
 - **Left** and **right** arrow: an octave down or up. Only in the app.
 - **Ctrl+Z** and **Ctrl+Y**: undo and redo. Only in the app.
-- Knob: drag up or down. Hold **Shift** for small steps. The mouse wheel works too.
+- Knob: drag up or down. Hold **Shift** for small steps. The mouse wheel works too. The exact value is shown beside it meanwhile.
 - Double click on a knob: back to where it was at the start.
 - Right click on a knob: its modulation.
 - Click a wave: 2D or 3D. Drag it up or down: **WT POS**.

@@ -1,8 +1,10 @@
 //! The rotary knob.
 
 use std::f32::consts::TAU;
+use std::time::Duration;
 
-use egui::{pos2, vec2, Align2, Color32, Pos2, Response, Sense, Shape, Stroke, Ui};
+use egui::{pos2, vec2, Align2, Color32, LayerId, Order, Pos2, Rect, Response, Sense, Shape};
+use egui::{Stroke, StrokeKind, Ui, Vec2};
 use soundify_model::{ParamAccess, ParamId, ParamSpec};
 
 use crate::sources::{assignment_menu, light_up, paint_movement, take_dropped, Sound};
@@ -16,6 +18,8 @@ const RADIUS: f32 = 18.0;
 const DRAG_POINTS: f32 = 180.0;
 /// Shift makes the movement this much finer.
 const FINE: f32 = 0.1;
+/// How many seconds the exact value stays after the last movement.
+const VALUE_STAYS: f64 = 0.8;
 /// Movement per wheel notch.
 const WHEEL_STEP: f32 = 0.02;
 /// The ring leaves a gap of a quarter turn at the bottom. Angles are clockwise from the right.
@@ -75,7 +79,8 @@ pub fn knob(ui: &mut Ui, sound: &Sound, id: ParamId, accent: Color32) -> Respons
 }
 
 /// Applies mouse input to a parameter: dragging (`movement` is the part of the whole range,
-/// Shift makes it finer), mouse wheel, double click for the default.
+/// Shift makes it finer), mouse wheel, double click for the default. Shows the exact value
+/// meanwhile.
 pub fn respond(ui: &Ui, response: &Response, params: &dyn ParamAccess, id: ParamId, movement: f32) {
     let spec = id.spec();
     let position = params.get(id);
@@ -98,15 +103,66 @@ pub fn respond(ui: &Ui, response: &Response, params: &dyn ParamAccess, id: Param
     if response.drag_stopped() {
         params.end(id);
     }
+    let mut turned = response.dragged();
     if response.double_clicked() {
         params.change(id, spec.default);
+        turned = true;
     }
     if response.hovered() && !response.dragged() {
         let notches = wheel_notches(ui);
         if notches != 0.0 {
             params.change(id, wheeled(spec, position, notches));
+            turned = true;
         }
     }
+    let now = ui.input(|i| i.time);
+    let turned_id = response.id.with("turned");
+    if turned {
+        ui.data_mut(|d| d.insert_temp(turned_id, now));
+    }
+    let last: Option<f64> = ui.data(|d| d.get_temp(turned_id));
+    if last.is_some_and(|last| now - last < VALUE_STAYS) {
+        show_value(ui, response.rect, &spec.exact_text(params.get(id)));
+        // To take it away in time.
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+/// The value right beside a control, above everything else.
+fn show_value(ui: &Ui, control: Rect, text: &str) {
+    let layer = LayerId::new(Order::Tooltip, egui::Id::new("value of a knob"));
+    let painter = ui.ctx().layer_painter(layer);
+    let font = egui::FontId::proportional(14.0);
+    let text = painter.layout_no_wrap(text.to_owned(), font, theme::TEXT);
+    let size = text.size() + vec2(14.0, 8.0);
+    let mouse = ui.input(|i| i.pointer.latest_pos());
+    let rect = value_place(control, size, ui.ctx().screen_rect(), mouse);
+    let line = Stroke::new(1.0_f32, theme::TEXT_DIM);
+    painter.rect(rect, 5.0, theme::PANEL, line, StrokeKind::Inside);
+    painter.galley(rect.min + vec2(7.0, 4.0), text, theme::TEXT);
+}
+
+/// Right of a control, or left of it at the edge of the window.
+fn value_place(control: Rect, size: Vec2, screen: Rect, mouse: Option<Pos2>) -> Rect {
+    const GAP: f32 = 4.0;
+    /// Beside a wider control it would be far from where the user looks.
+    const WIDE: f32 = 90.0;
+    let (left, right, middle) = match mouse {
+        Some(mouse) if control.width() > WIDE => (mouse.x - 12.0, mouse.x + 12.0, mouse.y),
+        _ => {
+            // In line with the ring of a knob.
+            let middle = control.top() + (control.height() / 2.0).min(RADIUS + 5.0);
+            (control.left(), control.right(), middle)
+        }
+    };
+    let x = if right + GAP + size.x <= screen.right() {
+        right + GAP
+    } else {
+        left - GAP - size.x
+    };
+    let lowest = (screen.bottom() - size.y).max(screen.top());
+    let y = (middle - size.y / 2.0).clamp(screen.top(), lowest);
+    Rect::from_min_size(pos2(x, y), size)
 }
 
 /// Wheel movement in notches; takes it, so nothing behind the knob scrolls.
@@ -205,6 +261,7 @@ fn paint(ui: &Ui, center: Pos2, spec: &ParamSpec, position: f32, accent: Color32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use soundify_model::ParamStore;
     use soundify_model::{OscParam, Oscillator};
 
     fn spec(p: OscParam) -> &'static ParamSpec {
@@ -234,5 +291,76 @@ mod tests {
         assert_eq!(ring_origin(spec(OscParam::Fine)), 0.5);
         assert_eq!(ring_origin(spec(OscParam::Level)), 0.0);
         assert_eq!(ring_origin(spec(OscParam::Unison)), 0.0);
+    }
+
+    #[test]
+    fn the_exact_value_is_shown_only_while_turning() {
+        let (params, shared) = (
+            ParamStore::default(),
+            soundify_model::SharedState::default(),
+        );
+        let sound = Sound {
+            params: &params,
+            shared: &shared,
+            assignments: &[],
+        };
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut shown = |events: Vec<egui::Event>| {
+            time += 0.1;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+                time: Some(time),
+                events,
+                ..egui::RawInput::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    knob(ui, &sound, ParamId::FILTER_CUTOFF, theme::ACCENT_A);
+                });
+            });
+            let exact = ParamId::FILTER_CUTOFF
+                .spec()
+                .exact_text(params.get(ParamId::FILTER_CUTOFF));
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == exact))
+        };
+        let button = |at, pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (from, to) = (pos2(30.0, 30.0), pos2(30.0, 55.0));
+        assert!(!shown(vec![]));
+        // At once, or the hint opens and takes the click.
+        let pressed = vec![egui::Event::PointerMoved(from), button(from, true)];
+        assert!(!shown(pressed));
+        // The first movement only tells a drag from a click.
+        shown(vec![egui::Event::PointerMoved(pos2(30.0, 45.0))]);
+        assert!(shown(vec![egui::Event::PointerMoved(to)]));
+        assert!(shown(vec![button(to, false)]), "stays for a moment");
+        for _ in 0..8 {
+            shown(vec![]);
+        }
+        assert!(!shown(vec![]));
+    }
+
+    #[test]
+    fn the_value_stays_inside_the_window() {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
+        let size = vec2(70.0, 24.0);
+        for corner in [pos2(0.0, 0.0), pos2(338.0, 0.0), pos2(338.0, 290.0)] {
+            let control = Rect::from_min_size(corner, vec2(62.0, 74.0));
+            let place = value_place(control, size, screen, None);
+            assert!(screen.contains_rect(place), "{place:?}");
+            assert!(!place.intersects(control), "{place:?}");
+        }
+        // A picture as wide as the window.
+        let mouse = pos2(390.0, 100.0);
+        let place = value_place(screen, size, screen, Some(mouse));
+        assert!(screen.contains_rect(place) && !place.contains(mouse));
     }
 }
