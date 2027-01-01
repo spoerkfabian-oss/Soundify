@@ -177,6 +177,11 @@ impl Voice {
         self.is_active() && self.note == note
     }
 
+    /// Its note, as a bit.
+    pub fn note_bit(&self) -> u128 {
+        1 << self.note.min(127)
+    }
+
     /// Notes started before this one.
     pub fn age(&self) -> u64 {
         self.age

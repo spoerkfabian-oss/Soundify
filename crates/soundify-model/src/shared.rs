@@ -57,6 +57,8 @@ pub struct SharedState {
     held: AtomicKeys,
     /// Keys pressed since the audio thread last looked, so that short taps are not missed.
     tapped: AtomicKeys,
+    /// Notes that are held in the engine, wherever they come from.
+    sounding: AtomicKeys,
     self_test_clicked: AtomicBool,
     self_test_running: AtomicBool,
     /// Largest output level since the interface last looked (`f32` bits).
@@ -341,6 +343,17 @@ impl SharedState {
         // `held` first: a key pressed between the two is then found as tapped and starts once.
         let held = self.held.load();
         (held, self.tapped.take())
+    }
+
+    /// Interface: the notes that are held now, wherever they come from: this keyboard, MIDI, a DAW
+    /// or a pattern.
+    pub fn sounding_keys(&self) -> Keys {
+        self.sounding.load()
+    }
+
+    /// Audio thread: reports the notes that are held.
+    pub(crate) fn report_notes(&self, notes: Keys) {
+        self.sounding.store(notes);
     }
 
     /// Interface: starts the self-test, or stops it if it runs.

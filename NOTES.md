@@ -120,13 +120,15 @@
 | 2027-01-01 | Work steps are recorded under fixed names; searching for MIDI keyboards is left out | owner's wish, so a crash shows what the app was doing; the search repeats every moment and would hide the rest |
 | 2027-01-01 | Live recordings take 2 MB per thread again, also for a background job while it runs | the client starts Timesaver only with its own settings; replaces the decision of 2026-12-24 |
 | 2027-01-01 | Right click on 🎲 opens the slider for its wildness instead of changing the sound at once. From 30 % on, whole parts come from a random sound; below 100 % the assignments, patterns and macros stay (the settings of ENV 2, LFO 1 and LFO 2 can change) | one place for everything between "the same" and "new"; whole parts fit together better than single knobs far away |
+| 2027-01-01 | The piano lights every note that the engine holds, also from MIDI, a DAW or a pattern, in its own stronger blue with the note's name | owner's wish for clearer keys; before, only keys played on the screen were lit |
+| 2027-01-01 | README in the shared layout, in English and German; the long manual is `docs/GUIDE.md`, in English only | owner's wish; the learning book inside the program is there in both languages. Pictures: the window at 2360 x 1450 with a fresh settings folder, made 1600 wide |
+| 2027-01-01 | Each sound source has a panel in its own colour, grey while it is off; on a knob, a coloured arc leads from its place to the value that sounds | owner's wish, after seeing a picture of it |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.
 - **Load of instruments:** 16 notes on two oscillators, two stereo layers each: about 25 % of a core, 60 to 80 % with unison. `cargo run --release -p soundify-services --example fetch` downloads every instrument of the list and shows size, zones, missing recordings and level.
-- `soundify-cli` has no command for the patterns of the sequencer yet; the app's connection has (`set_clips`).
 - `soundify-cli render` refuses sounds with recordings: they are too large for the connection to the app.
-- The root key noted in a file is read from WAV only, not from AIFF. OGG means Vorbis; Opus is not read.
+- The key and the loop noted in a file are read from WAV and AIFF, not from FLAC, MP3 and OGG. OGG means Vorbis; Opus is not read.
 - **Load:** 16 notes with 16 unison and FM on all three oscillators, two filters: about 31 % of a core (79 % before 2026-12-31). The start sound: 3 %. The build server fluctuates by up to half, so compare only programs that run right after each other.
 - The app's own window buttons were tried on Linux (X11, openbox) only; on Windows and Wayland, moving, resizing and snapping to screen edges are untested.
 - Distortion makes the sound about 9 dB louder at its default drive. Turn its MIX or MASTER down; whether it should compensate by itself is a matter of taste.

@@ -3,6 +3,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
+use crate::aiff;
 use crate::decode::decode;
 
 /// Larger files are certainly neither wavetables nor single sounds.
@@ -150,8 +151,8 @@ pub(crate) fn parse_recording(
             name: name.to_owned(),
             rate,
             frames,
-            root: None,
-            looped: None,
+            root: aiff::noted_key(bytes),
+            looped: aiff::noted_loop(bytes),
         });
     }
     let reader = Reader::new(Cursor::new(essential(bytes)))?;

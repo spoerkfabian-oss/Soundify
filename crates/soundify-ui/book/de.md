@@ -83,7 +83,7 @@ Eine Hüllkurve ist das, was nach dem Tastendruck passiert. **ENV 1** ist die La
 
 # Modulation
 Modulation heißt: Ein Regler bewegt sich von selbst. Das macht einen Klang lebendig.
-- Nimm **LFO 1** mit der Maus und lass ihn auf einem Regler los. Der Ring um den Regler zeigt, wie weit er sich bewegt.
+- Nimm **LFO 1** mit der Maus und lass ihn auf einem Regler los. Der Ring um den Regler zeigt, wie weit er sich bewegt, der farbige Bogen, wo er gerade ist.
 - Mit der rechten Maustaste auf dem Regler änderst oder entfernst du das wieder.
 - Zeig mit der Maus auf eine Quelle: Alle Regler, die sie bewegt, leuchten auf. Leuchtet auch ein Knopf wie **FX** oder **ENV 1**, sind dahinter noch welche.
 - Die Seite **MATRIX** zeigt alle zusammen. Mit **via** bestimmt dort eine zweite Quelle, wie viel ankommt: zum Beispiel das **WHEEL**, das einen LFO erst hereinholt. **Curve** biegt den Weg.

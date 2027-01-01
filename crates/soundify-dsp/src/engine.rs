@@ -516,6 +516,12 @@ impl Engine {
         self.voices.iter().filter(|v| v.is_active()).count()
     }
 
+    /// The notes that are held now, also by the pedal or a pattern, as bits.
+    pub fn held_notes(&self) -> u128 {
+        let held = self.voices.iter().filter(|v| v.is_held());
+        held.fold(0, |notes, voice| notes | voice.note_bit())
+    }
+
     /// Renders the next samples, overwriting both buffers. If they differ in length, the
     /// rest of the longer one is silent.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {

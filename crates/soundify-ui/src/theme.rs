@@ -58,6 +58,11 @@ pub fn faded(color: Color32, opacity: f32) -> Color32 {
     color.gamma_multiply(opacity)
 }
 
+/// `color` with a little of another one in it: 0 none, 1 only the other one.
+pub fn tinted(color: Color32, with: Color32, amount: f32) -> Color32 {
+    color.lerp_to_gamma(with, amount)
+}
+
 /// Sets the look of all standard widgets. Call once when the window opens.
 pub fn apply(ctx: &Context) {
     let mut v = Visuals::dark();

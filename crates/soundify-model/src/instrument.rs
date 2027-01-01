@@ -178,6 +178,7 @@ impl Instrument {
         self.engine.process(left, right);
         self.shared.scope().write(left, right);
         self.shared.report_key(self.engine.last_key());
+        self.shared.report_notes(self.engine.held_notes());
         self.shared.report_arp_step(self.engine.arpeggiator_step());
         self.shared.report_clip_place(self.engine.sequencer_place());
         let state = self.engine.modulation_state();
@@ -206,7 +207,15 @@ impl Instrument {
         self.engine.reset();
         self.keyboards.engine_was_reset();
         self.playing = 0;
+        self.shared.report_notes(0);
         self.shared.report(0.0, 0, false);
+    }
+}
+
+impl Drop for Instrument {
+    /// Without a sound device no block follows that could take the lights off the keys.
+    fn drop(&mut self) {
+        self.shared.report_notes(0);
     }
 }
 
@@ -241,6 +250,25 @@ mod tests {
             block(&mut i, true);
         }
         assert_eq!(shared.voices(), 0);
+    }
+
+    #[test]
+    fn notes_from_everywhere_are_shown_while_they_are_held() {
+        let (mut i, shared) = setup();
+        shared.set_keys(1 << 60, 1 << 60);
+        i.note_on(127, 1.0);
+        block(&mut i, true);
+        assert_eq!(shared.sounding_keys(), 1 << 60 | 1 << 127);
+        shared.set_keys(0, 0);
+        block(&mut i, true);
+        assert_eq!(shared.sounding_keys(), 1 << 127, "the first one fades out");
+        i.reset();
+        assert_eq!(shared.sounding_keys(), 0);
+        shared.click_self_test();
+        block(&mut i, true);
+        assert_ne!(shared.sounding_keys(), 0, "a phrase lights up too");
+        drop(i);
+        assert_eq!(shared.sounding_keys(), 0, "the sound device is gone");
     }
 
     #[test]

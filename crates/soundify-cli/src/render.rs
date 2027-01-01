@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use anyhow::{ensure, Result};
-use soundify_model::{patch, Instrument, SharedState};
+use soundify_model::{patch, Instrument, ParamId, SharedState};
 use soundify_remote::Note;
 
 use crate::session::Sound;
@@ -40,6 +40,10 @@ pub fn render(sound: &Sound, notes: &[Note], seconds: f32) -> Result<Stereo> {
     }
     shared.matrix().load(sound.matrix.as_deref())?;
     shared.set_tempo(sound.tempo);
+    let clips = shared.clips().load(sound.clips.as_deref());
+    if sound.position(ParamId::sequencer().enabled) >= 0.5 {
+        clips?;
+    }
     let mut instrument = Instrument::new(RATE as f32, shared);
     let position = |id| sound.position(id);
     for _ in 0..WARM_UP {
