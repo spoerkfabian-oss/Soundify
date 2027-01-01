@@ -105,7 +105,7 @@ The app is ready for [Timesaver](https://github.com/spoerkfabian-oss/Timesaver),
 1. Start Soundify and Timesaver, in any order.
 2. Click **Live** in Timesaver. With several programs running, **Programs** chooses one.
 
-If Timesaver is installed, Soundify also starts its measuring in the background. Stutters and crashes are then under **Recordings** in Timesaver, without doing anything. For crashes, Soundify keeps its last 30 to 60 seconds in small files and deletes them when it is closed normally. Soundify keeps the measurements on this computer; Timesaver can send reports if you connect that there. To switch all of this off, click **⚙**, **Files and updates** and **Let Timesaver watch**. The plugin does not contain it.
+If Timesaver is installed, Soundify also starts its measuring in the background. Stutters and crashes are then under **Recordings** in Timesaver, without doing anything. For crashes, Soundify keeps its last 30 to 60 seconds in small files and deletes them when it is closed normally. Soundify keeps the measurements on this computer; Timesaver can send reports if you connect that there. To switch all of this off, click **⚙**, **Files and updates** and **Let Timesaver watch**. The plugin does not contain it. Timesaver's own measuring of other programs goes on; that is switched off in Timesaver.
 
 `soundify --profile my.trace` writes a file instead, which Timesaver opens later.
 

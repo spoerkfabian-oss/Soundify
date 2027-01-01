@@ -6,7 +6,8 @@ use std::sync::{Mutex, PoisonError};
 
 use trace_client::{Config, Handle, Session, ThreadScope};
 
-/// Half a megabyte per thread. That is enough for a whole second of sound, and the buffer is
+/// For files and tests; [`Recording::live`] has the client's own size, 2 MB per thread.
+/// Half a megabyte per thread is enough for a whole second of sound, and the buffer is
 /// emptied a hundred times in one.
 const CONFIG: Config = Config {
     events_per_thread: 16_384,

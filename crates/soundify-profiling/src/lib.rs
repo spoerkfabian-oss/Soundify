@@ -1,6 +1,7 @@
 //! Measuring points for the profiler [Timesaver](https://github.com/spoerkfabian-oss/Timesaver).
 //!
-//! The app has the feature `on`: it records while Timesaver is open on the same computer.
+//! The app has the feature `on`: it records all the time, for Timesaver and
+//! for the case of a crash, unless the user switches it off.
 //! Without the feature the macros and functions are empty and the compiler removes them; so the
 //! plugin, which runs inside other programs, contains nothing of this.
 //!
