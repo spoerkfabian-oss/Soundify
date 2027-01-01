@@ -111,12 +111,8 @@ enum Question {
 impl Presets {
     /// `keys`: whether Ctrl+Z and Ctrl+Y go back and forth.
     pub fn new(keys: bool) -> Self {
-        let folder = PresetFolder::usual();
-        Self {
-            wildness: folder
-                .as_ref()
-                .and_then(PresetFolder::wildness)
-                .unwrap_or(1.0),
+        let mut new = Self {
+            wildness: 1.0,
             history: History::default(),
             touched: 0,
             sides: [None, None],
@@ -125,7 +121,7 @@ impl Presets {
             fresh: true,
             current: None,
             lesson: None,
-            folder,
+            folder: None,
             entries: Vec::new(),
             favourites: BTreeSet::new(),
             group: Group::All,
@@ -135,7 +131,15 @@ impl Presets {
             message: None,
             asked: None,
             keys,
-        }
+        };
+        new.use_folder(PresetFolder::usual());
+        new
+    }
+
+    fn use_folder(&mut self, folder: Option<PresetFolder>) {
+        let wildness = folder.as_ref().and_then(PresetFolder::wildness);
+        self.wildness = wildness.unwrap_or(1.0);
+        self.folder = folder;
     }
 
     /// Reads which presets there are.
@@ -257,6 +261,13 @@ impl Presets {
         asked
     }
 
+    fn keep_wildness(&self) {
+        if let Some(folder) = &self.folder {
+            // Best effort: next time it is one click away.
+            let _ = folder.keep_wildness(self.wildness);
+        }
+    }
+
     /// The menu of the dice. Returns whether to roll.
     fn choose_wildness(&mut self, ui: &mut Ui) -> bool {
         ui.set_min_width(210.0);
@@ -268,10 +279,7 @@ impl Presets {
             self.wildness = percent / 100.0;
         }
         if slider.drag_stopped() || slider.changed() && !slider.dragged() {
-            if let Some(folder) = &self.folder {
-                // Best effort: next time it is one click away.
-                let _ = folder.keep_wildness(self.wildness);
-            }
+            self.keep_wildness();
         }
         let words = RichText::new(in_words(self.wildness)).font(theme::small_font());
         ui.label(words.color(theme::TEXT_DIM));
@@ -664,9 +672,7 @@ mod tests {
         let name = format!("soundify-panel-{}-{n}", std::process::id());
         let root = std::env::temp_dir().join(name);
         let mut presets = Presets::new(true);
-        presets.folder = Some(PresetFolder::at(&root));
-        // Not as the user of this computer likes it.
-        presets.wildness = 1.0;
+        presets.use_folder(Some(PresetFolder::at(&root)));
         presets.list();
         (presets, ParamStore::default(), SharedState::default(), root)
     }
@@ -760,12 +766,13 @@ mod tests {
         presets.history.undo(&params, &shared);
         assert_eq!(knobs(), before);
 
-        let folder = PresetFolder::at(&root);
-        assert_eq!(folder.wildness(), None);
-        folder.keep_wildness(0.2).unwrap();
-        assert_eq!(folder.wildness(), Some(0.2));
+        presets.keep_wildness();
+        let mut next_time = Presets::new(true);
+        next_time.use_folder(Some(PresetFolder::at(&root)));
+        assert_eq!(next_time.wildness, 0.2);
         std::fs::write(root.join("random_wildness.txt"), "900").unwrap();
-        assert_eq!(folder.wildness(), None);
+        next_time.use_folder(Some(PresetFolder::at(&root)));
+        assert_eq!(next_time.wildness, 1.0, "nonsense");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

@@ -4,10 +4,13 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use soundify_dsp::{filter_morphs, FACTORY_NAMES, FILTER_TYPES, LFO_SHAPES, WARP_MODES};
+use soundify_dsp::{
+    filter_morphs, FACTORY_NAMES, FILTER_TYPES, LFO_SHAPES, OSCILLATOR_COUNT, WARP_MODES,
+};
 
 use crate::factory_presets::sound_from_text;
 use crate::instrument::Instrument;
+use crate::instrument_store::InstrumentStatus;
 use crate::params::ParamId;
 use crate::preset::Preset;
 use crate::shared::SharedState;
@@ -335,44 +338,104 @@ fn write_sound(number: u32) -> String {
 }
 
 /// Changes the current sound. `wildness` from 0 to 1 says how far: first knobs move a little,
-/// then more and further, and from a third on whole parts come from a random sound. Modulation,
-/// patterns and macros stay, and the loudness does as far as possible. Takes some tenths of a
-/// second, because it listens to the result.
+/// then more and further, and from a third on whole parts come from a random sound. What is
+/// assigned to what, patterns and macros stay, and the loudness does as far as possible. Takes
+/// some tenths of a second, because it listens to the result.
 pub fn vary(params: &dyn ParamAccess, shared: &SharedState, seed: u32, wildness: f32) {
+    /// Later tries are tamer: they are more like the sound that is known to be good.
+    const TRIES: [f32; 5] = [1.0, 0.9, 0.7, 0.5, 0.25];
     let old: Vec<f32> = ParamId::all().map(|id| params.get(id)).collect();
+    let loading = (0..OSCILLATOR_COUNT)
+        .any(|o| matches!(shared.instruments().status(o), InstrumentStatus::Loading));
+    // It cannot be heard yet, so nobody would notice if it got much louder.
+    let wildness = wildness.clamp(0.0, if loading { TAME } else { 1.0 });
     let shared = Arc::new(shared.copy_sound());
-    let (_, before) = loudness(params, shared.clone());
-    // A change can leave hardly anything to hear; then a tamer one does better.
-    for (i, part) in [1.0, 0.75, 0.5, 0.25].into_iter().enumerate() {
+    let before = listen(params, &shared);
+    let routes = shared.matrix().assignments();
+    let master_moves = routes
+        .iter()
+        .any(|a| a.enabled && a.target == ParamId::MASTER);
+
+    let mut best: Option<(f32, ParamStore)> = None;
+    for (i, part) in TRIES.into_iter().enumerate() {
         let seed = u64::from(seed) + ((i as u64) << 32);
-        let draft = changed(&old, seed, wildness.clamp(0.0, 1.0) * part);
-        let (peak, after) = loudness(&draft, shared.clone());
-        if before > SILENT {
-            if after < before - MOST_LOST {
-                continue;
-            }
-            let room = (HIGHEST_PEAK - peak).max(0.0);
-            turn_master(&draft, (before - after).min(room));
+        let draft = changed(&old, seed, wildness * part);
+        let (peak, loud) = listen(&draft, &shared);
+        let highest = before.0.max(HIGHEST_PEAK);
+        let wanted = if before.1 > SILENT {
+            before.1 - loud
+        } else {
+            0.0
+        };
+        let turned = turn_master(&draft, wanted.min(highest - peak));
+        let after = if master_moves {
+            // Then the knob is only a part of it.
+            listen(&draft, &shared).1
+        } else {
+            loud + turned
+        };
+        let change = if before.1 > SILENT {
+            after - before.1
+        } else {
+            0.0
+        };
+        // Too loud is worse than too soft.
+        let wrong = if change > 0.0 { 3.0 * change } else { -change };
+        if best.as_ref().is_none_or(|(least, _)| wrong < *least) {
+            best = Some((wrong, draft));
         }
-        for (id, old) in ParamId::all().zip(&old) {
-            if draft.get(id) != *old {
-                params.change(id, draft.get(id));
-            }
+        if wrong < CLOSE {
+            break;
         }
+    }
+    let Some((_, new)) = best.filter(|(wrong, _)| *wrong < MOST_WRONG) else {
         return;
+    };
+    for (id, old) in ParamId::all().zip(&old) {
+        if new.get(id) != *old {
+            params.change(id, new.get(id));
+        }
     }
 }
 
 /// Softer than this there is nothing to compare, in decibels.
 const SILENT: f32 = -70.0;
-/// A change that makes a sound softer by more than this has broken it.
-const MOST_LOST: f32 = 20.0;
+/// So near to the loudness before is good enough, in decibels. More would add up when the
+/// user rolls again and again.
+const CLOSE: f32 = 0.5;
+/// A change that is further away has broken the sound.
+const MOST_WRONG: f32 = 20.0;
 
-fn turn_master(params: &ParamStore, decibels: f32) {
-    let curve = ParamId::MASTER.spec().curve;
-    let gain = curve.value(params.get(ParamId::MASTER)) * 10.0_f32.powf(decibels / 20.0);
-    params.change(ParamId::MASTER, curve.position(gain));
+/// Peak and loudness once the sound has started: a slow attack would seem soft.
+fn listen(params: &dyn ParamAccess, shared: &Arc<SharedState>) -> (f32, f32) {
+    const LONGEST_ATTACK: f32 = 0.3;
+    let heard = ParamStore::default();
+    for id in ParamId::all() {
+        heard.change(id, params.get(id));
+    }
+    let attack = ParamId::AMP_ATTACK.spec().curve;
+    let longest = attack.position(LONGEST_ATTACK);
+    heard.change(
+        ParamId::AMP_ATTACK,
+        params.get(ParamId::AMP_ATTACK).min(longest),
+    );
+    let [delay, ..] = ParamId::envelope_extras(0);
+    heard.change(delay, 0.0);
+    loudness(&heard, shared.clone())
 }
+
+/// Returns how far it could be turned, in decibels.
+fn turn_master(params: &ParamStore, decibels: f32) -> f32 {
+    let curve = ParamId::MASTER.spec().curve;
+    let gain = || curve.value(params.get(ParamId::MASTER)).max(1.0e-6);
+    let before = gain();
+    let wanted = before * 10.0_f32.powf(decibels / 20.0);
+    params.change(ParamId::MASTER, curve.position(wanted));
+    20.0 * (gain() / before).log10()
+}
+
+/// Up to this wildness no part is exchanged.
+const TAME: f32 = 0.3;
 
 /// Groups of parameters that only make sense together.
 const TOGETHER: [&[&str]; 15] = [
@@ -394,8 +457,6 @@ const TOGETHER: [&[&str]; 15] = [
 ];
 
 fn changed(old: &[f32], seed: u64, wildness: f32) -> ParamStore {
-    /// Below this no part is exchanged.
-    const TAME: f32 = 0.3;
     let draft = ParamStore::default();
     for (id, position) in ParamId::all().zip(old) {
         draft.change(id, *position);
@@ -492,16 +553,60 @@ mod tests {
         assert!(steps.is_sorted_by(|a, b| a * 1.2 < *b), "{steps:?}");
     }
 
+    fn heard_once_started(params: &ParamStore, shared: &SharedState) -> (f32, f32) {
+        listen(params, &Arc::new(shared.copy_sound()))
+    }
+
     #[test]
     fn changed_sounds_can_be_heard_and_are_not_louder() {
         for number in 0..16 {
             let (params, shared) = playing(number);
-            let (_, before) = heard(&params, &shared);
+            let (peak_before, before) = heard_once_started(&params, &shared);
             vary(&params, &shared, number, (number % 4) as f32 / 3.0);
-            let (peak, after) = heard(&params, &shared);
-            assert!(after > before - MOST_LOST, "{number}: {before} to {after}");
-            assert!(after < before + 1.5, "{number}: {before} to {after}");
-            assert!(peak < 1.0, "{number}: {peak}");
+            let (peak, after) = heard_once_started(&params, &shared);
+            assert!(after > before - 6.0, "{number}: {before} to {after}");
+            assert!(after < before + 1.0, "{number}: {before} to {after}");
+            let highest = peak_before.max(HIGHEST_PEAK) + 0.5;
+            assert!(peak < highest, "{number}: {peak_before} to {peak}");
+        }
+    }
+
+    #[test]
+    fn many_rolls_do_not_fade_away() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let (_, before) = heard_once_started(&params, &shared);
+        for seed in 0..20 {
+            vary(&params, &shared, seed, 0.5);
+        }
+        let (_, after) = heard_once_started(&params, &shared);
+        assert!((after - before).abs() < 4.0, "{before} to {after}");
+    }
+
+    #[test]
+    fn a_slow_attack_is_not_taken_for_a_soft_sound() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let (_, normal) = heard_once_started(&params, &shared);
+        params.change(ParamId::AMP_ATTACK, 1.0);
+        let (_, slow) = heard_once_started(&params, &shared);
+        assert!((slow - normal).abs() < 2.0, "{normal} and {slow}");
+    }
+
+    #[test]
+    fn a_moved_master_does_not_make_it_louder() {
+        for seed in 0..6 {
+            let (params, shared) = (ParamStore::default(), SharedState::default());
+            params.change(ParamId::MASTER, 0.05);
+            params.change(ParamId::macro_knob(0), 1.0);
+            let source = soundify_dsp::ModSource::Macro(0);
+            shared.matrix().edit(|all| {
+                let mut a = crate::Assignment::new(source, ParamId::MASTER);
+                a.depth = 0.6;
+                all.push(a);
+            });
+            let (_, before) = heard_once_started(&params, &shared);
+            vary(&params, &shared, seed, 0.9);
+            let (_, after) = heard_once_started(&params, &shared);
+            assert!(after < before + 2.0, "{seed}: {before} to {after}");
         }
     }
 
