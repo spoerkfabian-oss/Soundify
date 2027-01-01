@@ -34,7 +34,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 
 ## Knobs and modulation
 
-- Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
+- Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default. While you turn one, its exact value is shown beside it.
 - Small number fields (OCT, SEMI, FINE, PITCH, UNISON) work like knobs: drag up/down. OCT and SEMI move in steps; PITCH glides, for example with an envelope for a kick drum.
 - Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Point at a source, and everything it moves lights up, also the buttons that lead to knobs that are not on the screen. Right-click the knob to change or remove it; the page **MATRIX** lists everything; there, **via** chooses a second source that decides how much arrives, and **Curve** bends the way. **Aftertouch** and **Random** (one value per note) are in the menus.
 - LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. The menu beside **SYNC** has ready-made shapes, random values and chaos. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).

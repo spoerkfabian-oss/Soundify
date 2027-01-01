@@ -145,6 +145,32 @@ impl Format {
         }
     }
 
+    /// Text with more digits than [`Format::text`] has room for.
+    pub fn exact(&self, value: f32) -> String {
+        // Adding 0 turns "-0.0" into "0.0".
+        let rounded = |x: f32, parts: f32| (x * parts).round() / parts + 0.0;
+        match self {
+            Format::Percent => format!("{:.1} %", rounded(value * 100.0, 10.0)),
+            Format::Pan => match rounded(value * 100.0, 10.0) {
+                p if p < 0.0 => format!("{:.1} L", -p),
+                p if p > 0.0 => format!("{p:.1} R"),
+                _ => "C".into(),
+            },
+            Format::Decibels if value >= 1.0e-4 => {
+                format!("{:.2} dB", rounded(20.0 * value.log10(), 100.0))
+            }
+            Format::Hertz if value < 9.995 => format!("{value:.3} Hz"),
+            Format::Hertz if value < 999.95 => format!("{value:.1} Hz"),
+            Format::Hertz => format!("{value:.0} Hz"),
+            Format::Cents => format!("{:.2} ct", rounded(value, 100.0)),
+            Format::Seconds if value < 0.99995 => format!("{:.1} ms", value * 1000.0),
+            Format::Seconds => format!("{value:.3} s"),
+            Format::Ratio => format!("{value:.2} : 1"),
+            Format::Pitch => format!("{:+.3} st", rounded(value, 1000.0)),
+            _ => self.text(value),
+        }
+    }
+
     /// Reads text as [`Format::text`] writes it; the unit may be left out. `None` if it
     /// makes no sense.
     pub fn parse(&self, text: &str) -> Option<f32> {
@@ -193,6 +219,28 @@ mod tests {
     use super::*;
 
     const CHOICE: Format = Format::Choice(&["Saw", "Saw to Square"]);
+
+    #[test]
+    fn exact_text_has_more_digits() {
+        for (format, value, text) in [
+            (Format::Percent, 0.1234, "12.3 %"),
+            (Format::Pan, -0.505, "50.5 L"),
+            (Format::Pan, 0.0001, "C"),
+            (Format::Decibels, 1.0, "0.00 dB"),
+            (Format::Decibels, 0.0, "-inf dB"),
+            (Format::Hertz, 0.1234, "0.123 Hz"),
+            (Format::Hertz, 888.84, "888.8 Hz"),
+            (Format::Hertz, 999.96, "1000 Hz"),
+            (Format::Hertz, 12_345.0, "12345 Hz"),
+            (Format::Cents, -0.001, "0.00 ct"),
+            (Format::Seconds, 0.0123, "12.3 ms"),
+            (Format::Seconds, 1.2341, "1.234 s"),
+            (Format::Semitones, 7.0, "+7 st"),
+            (Format::Pitch, -0.0001, "+0.000 st"),
+        ] {
+            assert_eq!(format.exact(value), text);
+        }
+    }
 
     #[test]
     fn text_shows_the_unit_people_expect() {

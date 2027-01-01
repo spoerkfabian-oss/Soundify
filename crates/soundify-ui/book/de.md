@@ -143,7 +143,7 @@ Soundify ist auch ein Plugin (VST3 und CLAP) für Programme wie Musiton.
 - **A S D F G H J K L**: weiße Tasten. **W E T Z U O P**: schwarze Tasten (auf englischen Tastaturen Y statt Z). Nur in der App.
 - Pfeil **links** und **rechts**: eine Oktave tiefer oder höher. Nur in der App.
 - **Strg+Z** und **Strg+Y**: rückgängig und wiederholen. Nur in der App.
-- Regler: hoch oder runter ziehen. Mit **Umschalt** geht es in kleinen Schritten. Das Mausrad geht auch.
+- Regler: hoch oder runter ziehen. Mit **Umschalt** geht es in kleinen Schritten. Das Mausrad geht auch. Daneben steht dabei der genaue Wert.
 - Doppelklick auf einen Regler: zurück zum Anfangswert.
 - Rechtsklick auf einen Regler: seine Modulation.
 - Klick auf eine Welle: 2D oder 3D. Hoch oder runter ziehen: **WT POS**.
