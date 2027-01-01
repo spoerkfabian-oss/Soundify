@@ -10,6 +10,15 @@ Soundify ist ein Wavetable-Synthesizer für alle, die Musik und Klänge machen: 
 
 **Am einfachsten: der [Creative Hub](https://github.com/spoerkfabian-oss/Creative-Hub).** Er installiert Soundify und die anderen Programme der Reihe und hält sie aktuell.
 
+| System | Datei | Was drin ist |
+|---|---|---|
+| Windows 10/11 | [Soundify-setup.exe](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-setup.exe) | App und Plugins, installiert sich selbst |
+| Windows 10/11 | [Soundify-plugins-windows-x64.zip](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-plugins-windows-x64.zip) | nur die Plugins, zum Kopieren |
+| Zorin OS 17+, Ubuntu 22.04+, Debian 12+ | [Soundify-amd64.deb](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-amd64.deb) | App und Plugins |
+| Fedora | [Soundify-x86_64.rpm](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-x86_64.rpm) | App und Plugins |
+| Andere Linux-Systeme | [Soundify-linux-x86_64.tar.gz](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-linux-x86_64.tar.gz) | App und Plugins, zum Entpacken |
+| Linux | [Soundify-plugins-linux-x86_64.zip](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-plugins-linux-x86_64.zip) | nur die Plugins, zum Kopieren |
+
 **Windows 10/11:** [Soundify-setup.exe](https://github.com/spoerkfabian-oss/Soundify/releases/latest/download/Soundify-setup.exe) herunterladen und öffnen, oder in der PowerShell:
 
 ```powershell
