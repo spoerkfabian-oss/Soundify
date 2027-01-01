@@ -145,7 +145,7 @@ jobs:
       - name: Archive for other systems
         run: |
           mkdir -p target/packages/Soundify
-          cp -r target/release/soundify target/release/soundify-cli target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE THIRD-PARTY.txt README.md target/packages/Soundify/
+          cp -r target/release/soundify target/release/soundify-cli target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE THIRD-PARTY.txt README.md README.de.md docs target/packages/Soundify/
           # Other programs, such as the owner's hub, read the build number from this file.
           printf '%s\n' "$SOUNDIFY_BUILD" > target/packages/Soundify/build.txt
           tar -C target/packages -czf target/packages/Soundify-linux-x86_64.tar.gz Soundify

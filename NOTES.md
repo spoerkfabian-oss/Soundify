@@ -120,6 +120,8 @@
 | 2027-01-01 | Work steps are recorded under fixed names; searching for MIDI keyboards is left out | owner's wish, so a crash shows what the app was doing; the search repeats every moment and would hide the rest |
 | 2027-01-01 | Live recordings take 2 MB per thread again, also for a background job while it runs | the client starts Timesaver only with its own settings; replaces the decision of 2026-12-24 |
 | 2027-01-01 | Right click on 🎲 opens the slider for its wildness instead of changing the sound at once. From 30 % on, whole parts come from a random sound; below 100 % the assignments, patterns and macros stay (the settings of ENV 2, LFO 1 and LFO 2 can change) | one place for everything between "the same" and "new"; whole parts fit together better than single knobs far away |
+| 2027-01-01 | The piano lights every note that the engine holds, also from MIDI, a DAW or a pattern, in its own stronger blue with the note's name | owner's wish for clearer keys; before, only keys played on the screen were lit |
+| 2027-01-01 | README in the shared layout, in English and German; the long manual is `docs/GUIDE.md`, in English only | owner's wish; the learning book inside the program is there in both languages. Pictures: the window at 2360 x 1450 with a fresh settings folder, made 1600 wide |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.

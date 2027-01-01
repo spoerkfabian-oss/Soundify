@@ -81,7 +81,8 @@ Put them into one script that prints a clear final line such as `ALLGREEN`, and 
 
 | File | Holds |
 |---|---|
-| `README.md` | what it does, how to install and build it |
+| `README.md`, `README.de.md` | what it does, how to install and build it; always changed together. Layout shared with the owner's other apps |
+| `docs/GUIDE.md` | everything the program can do, by topic |
 | `ARCHITECTURE.md` | how the code is built today |
 | `ROADMAP.md` | what is done, what is next |
 | `NOTES.md` | decisions with date and reason, open issues, known limits |
