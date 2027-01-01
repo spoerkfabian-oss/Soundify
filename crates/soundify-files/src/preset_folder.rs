@@ -110,6 +110,23 @@ impl PresetFolder {
         write_whole(&self.0.join("favourites.txt"), &text)
     }
 
+    /// How far random sounds go, 0 to 1, as it was chosen last. App and plugin share it.
+    pub fn wildness(&self) -> Option<f32> {
+        let text = std::fs::read_to_string(self.wildness_file()).ok()?;
+        let percent: u8 = text.trim().parse().ok()?;
+        (percent <= 100).then(|| f32::from(percent) / 100.0)
+    }
+
+    /// Remembers it.
+    pub fn keep_wildness(&self, wildness: f32) -> io::Result<()> {
+        let percent = (wildness.clamp(0.0, 1.0) * 100.0).round();
+        write_whole(&self.wildness_file(), &format!("{percent}\n"))
+    }
+
+    fn wildness_file(&self) -> PathBuf {
+        self.0.join("random_wildness.txt")
+    }
+
     /// The file for the last sound of the app.
     pub fn last_sound(&self) -> PathBuf {
         self.0.join(format!("last-sound.{ENDING}"))

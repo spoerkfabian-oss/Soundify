@@ -10,7 +10,7 @@ Soundify makes sound out of small waves that repeat very fast. You choose the wa
 Click the name at the top, in the middle. There are about 150 sounds in groups, with a search. One click loads one.
 - **MACRO 1** opens the filter in most of them. **MACRO 2**, **3** and **4** change reverb, echo and distortion where a sound has them.
 - To keep a sound of your own, type a name on that page and click **Save**.
-- **🎲** rolls a new sound. With the right mouse button it changes the knobs of this one only a little.
+- **🎲** rolls a new sound. The right mouse button opens a slider for how wild it gets: on the left this sound changes only a little, on the right everything is new.
 - The arrow **⟲** at the top undoes everything, also what this book loads.
 
 # Oscillators and waves

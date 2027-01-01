@@ -119,6 +119,7 @@
 | 2027-01-01 | The app starts the measuring of an installed Timesaver and keeps its last seconds for crashes, both under the switch that exists already | owner's wish, for stutters and crashes that nobody waits for. Recording all the time costs 0.1 % of a core with the start sound and 16 notes |
 | 2027-01-01 | Work steps are recorded under fixed names; searching for MIDI keyboards is left out | owner's wish, so a crash shows what the app was doing; the search repeats every moment and would hide the rest |
 | 2027-01-01 | Live recordings take 2 MB per thread again, also for a background job while it runs | the client starts Timesaver only with its own settings; replaces the decision of 2026-12-24 |
+| 2027-01-01 | Right click on 🎲 opens the slider for its wildness instead of changing the sound at once. From 30 % on, whole parts come from a random sound; below 100 % modulation, patterns and macros stay | one place for everything between "the same" and "new"; whole parts fit together better than single knobs far away |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.

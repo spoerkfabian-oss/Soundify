@@ -67,7 +67,7 @@ Chosen by the owner on 2026-12-31. The look stays as it is.
 
 ## Phase 5d — Wishes
 Chosen by the owner on 2027-01-01, to be built only when the owner says so.
-- [ ] How far random sounds (🎲) go, from almost the same to completely new
+- [x] How far random sounds (🎲) go, from almost the same to completely new
 - [ ] Pointing at an LFO, envelope or macro lights up all knobs it moves
 - [ ] The exact value right beside a knob while it is turned
 - [ ] Pressed keys of the on-screen keyboard light up more clearly

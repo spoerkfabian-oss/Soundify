@@ -157,7 +157,10 @@ pub fn random_sound(number: u32) -> Preset {
     let text = write_sound(number);
     let make = |text: &str| sound_from_text(&name, text).0;
     let sound = make(&text);
-    let (peak, loud) = loudness(&sound);
+    let (params, shared) = (ParamStore::default(), Arc::new(SharedState::default()));
+    // It was written a moment ago and can be read.
+    let _ = sound.apply(&params, &shared);
+    let (peak, loud) = loudness(&params, shared);
     if loud < -90.0 {
         return sound;
     }
@@ -176,12 +179,9 @@ const HIGHEST_PEAK: f32 = -2.0;
 const MOST_GAIN: f32 = 20.0;
 
 /// Peak and loudness of the loudest fifth of a second of a chord, in decibels.
-fn loudness(sound: &Preset) -> (f32, f32) {
+fn loudness(params: &dyn ParamAccess, shared: Arc<SharedState>) -> (f32, f32) {
     const RATE: usize = 48_000;
     const BLOCK: usize = RATE / 100;
-    let (params, shared) = (ParamStore::default(), Arc::new(SharedState::default()));
-    // It was written a moment ago and can be read.
-    let _ = sound.apply(&params, &shared);
     let mut instrument = Instrument::new(RATE as f32, shared);
     let get = |id| params.get(id);
     instrument.begin_block(get, None, true);
@@ -334,19 +334,96 @@ fn write_sound(number: u32) -> String {
     text
 }
 
-/// Moves some knobs of the current sound a little. Pitch and loudness stay.
-pub fn vary(params: &dyn ParamAccess, seed: u32) {
-    /// How many of them, in percent, and how far at most.
-    const SHARE: f32 = 35.0;
-    const FAR: f32 = 0.12;
-    let mut dice = Dice(u64::from(seed));
+/// Changes the current sound. `wildness` from 0 to 1 says how far: first knobs move a little,
+/// then more and further, and from a third on whole parts come from a random sound. Modulation,
+/// patterns and macros stay, and the loudness does as far as possible. Takes some tenths of a
+/// second, because it listens to the result.
+pub fn vary(params: &dyn ParamAccess, shared: &SharedState, seed: u32, wildness: f32) {
+    let old: Vec<f32> = ParamId::all().map(|id| params.get(id)).collect();
+    let shared = Arc::new(shared.copy_sound());
+    let (_, before) = loudness(params, shared.clone());
+    // A change can leave hardly anything to hear; then a tamer one does better.
+    for (i, part) in [1.0, 0.75, 0.5, 0.25].into_iter().enumerate() {
+        let seed = u64::from(seed) + ((i as u64) << 32);
+        let draft = changed(&old, seed, wildness.clamp(0.0, 1.0) * part);
+        let (peak, after) = loudness(&draft, shared.clone());
+        if before > SILENT {
+            if after < before - MOST_LOST {
+                continue;
+            }
+            let room = (HIGHEST_PEAK - peak).max(0.0);
+            turn_master(&draft, (before - after).min(room));
+        }
+        for (id, old) in ParamId::all().zip(&old) {
+            if draft.get(id) != *old {
+                params.change(id, draft.get(id));
+            }
+        }
+        return;
+    }
+}
+
+/// Softer than this there is nothing to compare, in decibels.
+const SILENT: f32 = -70.0;
+/// A change that makes a sound softer by more than this has broken it.
+const MOST_LOST: f32 = 20.0;
+
+fn turn_master(params: &ParamStore, decibels: f32) {
+    let curve = ParamId::MASTER.spec().curve;
+    let gain = curve.value(params.get(ParamId::MASTER)) * 10.0_f32.powf(decibels / 20.0);
+    params.change(ParamId::MASTER, curve.position(gain));
+}
+
+/// Groups of parameters that only make sense together.
+const TOGETHER: [&[&str]; 15] = [
+    &["Oscillator A"],
+    &["Oscillator B"],
+    &["Oscillator C"],
+    &["Sub", "Noise"],
+    &["Filter"],
+    &["Amp Envelope"],
+    &["Env 2"],
+    &["LFO 1"],
+    &["LFO 2"],
+    &["Hyper"],
+    &["Distortion"],
+    &["Flanger", "Phaser"],
+    &["Chorus"],
+    &["Delay"],
+    &["Reverb"],
+];
+
+fn changed(old: &[f32], seed: u64, wildness: f32) -> ParamStore {
+    /// Below this no part is exchanged.
+    const TAME: f32 = 0.3;
+    let draft = ParamStore::default();
+    for (id, position) in ParamId::all().zip(old) {
+        draft.change(id, *position);
+    }
+    let mut dice = Dice(seed);
+    let exchanged = (wildness - TAME).max(0.0) / (1.0 - TAME) * 90.0;
+    let new: Vec<&str> = TOGETHER
+        .iter()
+        .filter(|_| dice.chance(exchanged))
+        .flat_map(|groups| groups.iter().copied())
+        .collect();
+    let other = ParamStore::default();
+    if !new.is_empty() {
+        let number = (dice.next() * RANDOM_SOUNDS as f32) as u32;
+        let (sound, _) = sound_from_text("", &write_sound(number));
+        // It was written a moment ago and can be read.
+        let _ = sound.apply(&other, &SharedState::default());
+    }
+    let (share, far) = (15.0 + 55.0 * wildness, 0.03 + 0.3 * wildness);
     for id in ParamId::all() {
-        let (chosen, way) = (dice.chance(SHARE), dice.within(-FAR, FAR));
-        if chosen && may_vary(id) {
-            let position = (params.get(id) + way).clamp(0.0, 1.0);
-            params.change(id, position);
+        let (chosen, way) = (dice.chance(share), dice.within(-far, far));
+        if new.contains(&id.spec().group) {
+            draft.change(id, other.get(id));
+        } else if chosen && may_vary(id) {
+            draft.change(id, (draft.get(id) + way).clamp(0.0, 1.0));
         }
     }
+    draft
 }
 
 fn may_vary(id: ParamId) -> bool {
@@ -381,28 +458,76 @@ mod tests {
         assert_ne!(write_sound(5), write_sound(6));
     }
 
+    fn playing(number: u32) -> (ParamStore, SharedState) {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let _ = random_sound(number).apply(&params, &shared);
+        (params, shared)
+    }
+
+    fn heard(params: &ParamStore, shared: &SharedState) -> (f32, f32) {
+        loudness(params, Arc::new(shared.copy_sound()))
+    }
+
     #[test]
     fn random_sounds_are_equally_loud() {
         for number in 0..40 {
-            let (peak, loud) = loudness(&random_sound(number));
+            let (params, shared) = playing(number);
+            let (peak, loud) = heard(&params, &shared);
             assert!((-28.0..-14.0).contains(&loud), "{number}: {loud}");
             assert!(peak < 0.0, "{number}: {peak}");
         }
     }
 
     #[test]
-    fn variations_stay_near_and_keep_pitch_and_level() {
-        let params = ParamStore::default();
-        vary(&params, 3);
+    fn the_wilder_the_further_away() {
+        let distance = |wildness: f32| -> f32 {
+            let old = vec![0.5; ParamId::COUNT];
+            let ways = (0..20).flat_map(|seed| {
+                let new = changed(&old, seed, wildness);
+                ParamId::all().map(move |id| (new.get(id) - 0.5).abs())
+            });
+            ways.sum()
+        };
+        let steps = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].map(distance);
+        assert!(steps.is_sorted_by(|a, b| a * 1.2 < *b), "{steps:?}");
+    }
+
+    #[test]
+    fn changed_sounds_can_be_heard_and_are_not_louder() {
+        for number in 0..16 {
+            let (params, shared) = playing(number);
+            let (_, before) = heard(&params, &shared);
+            vary(&params, &shared, number, (number % 4) as f32 / 3.0);
+            let (peak, after) = heard(&params, &shared);
+            assert!(after > before - MOST_LOST, "{number}: {before} to {after}");
+            assert!(after < before + 1.5, "{number}: {before} to {after}");
+            assert!(peak < 1.0, "{number}: {peak}");
+        }
+    }
+
+    #[test]
+    fn tame_variations_stay_near_and_keep_pitch() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        vary(&params, &shared, 3, 0.25);
         let mut changed = 0;
-        for id in ParamId::all() {
+        for id in ParamId::all().filter(|id| *id != ParamId::MASTER) {
             let way = (params.get(id) - id.spec().default).abs();
-            assert!(way < 0.13, "{}", id.spec().key);
+            assert!(way < 0.11, "{}", id.spec().key);
             changed += u32::from(way > 0.0);
         }
         assert!(changed > 20);
-        for id in [ParamId::MASTER, ParamId::SUB_LEVEL, ParamId::FILTER_ENABLED] {
+        for id in [ParamId::SUB_LEVEL, ParamId::FILTER_ENABLED] {
             assert_eq!(params.get(id), id.spec().default);
+        }
+    }
+
+    #[test]
+    fn all_groups_exist() {
+        for group in TOGETHER.into_iter().flatten() {
+            assert!(
+                ParamId::all().any(|id| id.spec().group == *group),
+                "{group}"
+            );
         }
     }
 }

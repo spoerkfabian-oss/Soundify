@@ -103,7 +103,7 @@ Files: `soundify-files/src/preset_folder.rs` (own presets, favourites, last soun
 
 Factory presets: `soundify-model/presets/*.txt`, explained in the `README.md` there. `soundify-files/tests/factory_presets.rs` plays all of them and measures loudness and peaks.
 
-Random sounds (`soundify-model/src/dice.rs`) are written in the same text, from choices that go together, played once unheard and brought to the same loudness. The number in the name always gives the same sound within one version.
+Random sounds (`soundify-model/src/dice.rs`) are written in the same text, from choices that go together, played once unheard and brought to the same loudness. The number in the name always gives the same sound within one version. `vary` changes the current sound instead, as far as the chosen wildness says; it listens to the result, tries something tamer if hardly anything is left, and evens out the loudness with MASTER.
 
 Formulas (`formula.rs`) and the tools for several frames (`table_tools.rs`) give a new `OwnTable` like every other edit; nothing of them is saved but the waveform.
 

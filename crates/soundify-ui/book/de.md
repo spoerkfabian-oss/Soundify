@@ -10,7 +10,7 @@ Soundify macht Klang aus kleinen Wellen, die sich sehr schnell wiederholen. Du s
 Klick oben in der Mitte auf den Namen. Dort gibt es etwa 150 Klänge in Gruppen und eine Suche. Ein Klick lädt einen davon.
 - **MACRO 1** öffnet bei den meisten den Filter. **MACRO 2**, **3** und **4** ändern Hall, Echo und Verzerrung, wo ein Klang sie hat.
 - Einen eigenen Klang behältst du so: auf dieser Seite einen Namen eintippen und auf **Save** klicken.
-- **🎲** würfelt einen neuen Klang. Mit der rechten Maustaste ändert es die Regler des jetzigen nur ein wenig.
+- **🎲** würfelt einen neuen Klang. Die rechte Maustaste öffnet einen Regler dafür, wie wild es wird: Links ändert sich der jetzige Klang nur ein wenig, rechts ist alles neu.
 - Der Pfeil **⟲** oben macht alles rückgängig, auch das, was dieses Buch lädt.
 
 # Oszillatoren und Wellen
