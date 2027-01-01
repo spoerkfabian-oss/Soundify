@@ -110,6 +110,7 @@
 | 2026-12-31 | The `.rpm` is made with `rpmbuild` from a spec file (`soundify-app/rpm`) and tried in a Fedora container by the workflow; plugins go to `/usr/lib` as in the `.deb` | cargo-packager makes no `.rpm`; VST3 and CLAP name that folder for all systems |
 | 2026-12-31 | Waves are read four samples at a time, written so that the compiler uses SIMD on every 64-bit processor | twice as fast without `unsafe` and without a second version for newer processors |
 | 2026-12-31 | Speed is measured as the fastest of eight short parts | other programs on the computer made single measurements useless |
+| 2026-12-31 | The licence list is made by our own `xtask` from `cargo metadata`, not by `cargo-about` | nothing to install, and the check notices a changed library. A library without a text of its own gets the usual text with its authors; where MIT and Apache are offered, the MIT text stands there |
 | 2026-12-31 | `via` multiplies with the second source from 0 to 1, also if that one is an LFO | easy to understand: at 0 nothing arrives |
 | 2026-12-31 | Aftertouch is the one of the whole keyboard; single keys (polyphonic) are not read yet | few keyboards send it, and it needs a value per note |
 | 2026-12-31 | New sources are in the menus and the matrix, not as chips in the header | the owner wants the look to stay |

@@ -1,5 +1,8 @@
 //! `cargo xtask check` runs all checks before a commit; `cargo xtask bundle <crate>
-//! --release` builds the VST3 and CLAP files (nih-plug's bundler).
+//! --release` builds the VST3 and CLAP files (nih-plug's bundler); `cargo xtask licences` writes
+//! the list of all libraries.
+
+mod licences;
 
 use std::process::{Command, ExitCode};
 
@@ -21,13 +24,25 @@ const CHECKS: [&[&str]; 4] = [
 ];
 
 fn main() -> ExitCode {
-    if std::env::args().nth(1).as_deref() == Some("check") {
-        return check();
+    match std::env::args().nth(1).as_deref() {
+        Some("check") => return check(),
+        Some("licences") => return done(licences::run(false)),
+        _ => {}
     }
     match nih_plug_xtask::main() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn done(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            println!("FAILED: {problem}");
             ExitCode::FAILURE
         }
     }
@@ -44,6 +59,10 @@ fn check() -> ExitCode {
             println!("FAILED: cargo {}", args.join(" "));
             return ExitCode::FAILURE;
         }
+    }
+    println!("== list of licences");
+    if let Err(problem) = licences::run(true) {
+        return done(Err(problem));
     }
     println!("ALLGREEN");
     ExitCode::SUCCESS

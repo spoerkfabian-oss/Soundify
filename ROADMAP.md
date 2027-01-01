@@ -80,4 +80,4 @@ Built by this session now (owner, 2026-12-27), after phase 5b.
 - [x] Package with self-update for Ubuntu, Zorin and Debian (.deb)
 - [x] The same for Fedora (.rpm)
 - [x] Performance: SIMD, skipping of silent parts
-- [ ] Licence list of all included libraries
+- [x] Licence list of all included libraries

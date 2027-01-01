@@ -18,7 +18,7 @@ Dependencies point only upwards in this table.
 | App | `soundify-cli` | the command line and the MCP server for AI assistants |
 | App | `soundify-plugin` | the VST3 and CLAP plugin (nih-plug) |
 | Tools | `soundify-profiling` | measuring points for the Timesaver profiler; part of the app, empty in the plugin |
-| Tools | `xtask` | `cargo xtask check` and `cargo xtask bundle` |
+| Tools | `xtask` | `cargo xtask check`, `cargo xtask bundle` and `cargo xtask licences` (writes `THIRD-PARTY.txt`, the libraries of both systems with their licences; the check fails if it is out of date) |
 
 App and plugin differ only in where parameters live and who asks for samples. Both show `soundify_ui::Editor` and play `soundify_model::Instrument`.
 

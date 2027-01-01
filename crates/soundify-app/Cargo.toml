@@ -58,6 +58,7 @@ depends = ["libc6 (>= 2.35)", "libasound2 | libasound2t64", "libgl1", "libegl1",
 [package.metadata.packager.deb.files]
 "../../target/bundled/Soundify.vst3" = "/usr/lib/vst3/Soundify.vst3"
 "../../target/bundled/Soundify.clap" = "/usr/lib/clap/Soundify.clap"
+"../../THIRD-PARTY.txt" = "/usr/share/doc/soundify/THIRD-PARTY.txt"
 
 [package.metadata.packager.nsis]
 installer-icon = "assets/icon.ico"

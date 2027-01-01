@@ -76,9 +76,9 @@ jobs:
       - name: Archive with the plugins only
         shell: pwsh
         run: |
-          Compress-Archive -Path target/bundled/Soundify.vst3, target/bundled/Soundify.clap, LICENSE -DestinationPath target/packages/Soundify-plugins-windows-x64.zip
+          Compress-Archive -Path target/bundled/Soundify.vst3, target/bundled/Soundify.clap, LICENSE, THIRD-PARTY.txt -DestinationPath target/packages/Soundify-plugins-windows-x64.zip
           Expand-Archive target/packages/Soundify-plugins-windows-x64.zip -DestinationPath target/zip-test
-          foreach ($f in 'Soundify.vst3\Contents\x86_64-win\Soundify.vst3', 'Soundify.clap', 'LICENSE') {
+          foreach ($f in 'Soundify.vst3\Contents\x86_64-win\Soundify.vst3', 'Soundify.clap', 'LICENSE', 'THIRD-PARTY.txt') {
             if (-not (Test-Path "target/zip-test/$f" -PathType Leaf)) { throw "$f is not in the archive" }
           }
       - uses: actions/upload-artifact@v6
@@ -120,7 +120,7 @@ jobs:
       - name: The package installs app and plugins, and removes them again
         run: |
           sudo apt-get install -y ./target/packages/Soundify-amd64.deb
-          for f in /usr/bin/soundify /usr/bin/soundify-cli /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /var/lib/dpkg/info/soundify.list; do
+          for f in /usr/bin/soundify /usr/bin/soundify-cli /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /usr/share/doc/soundify/THIRD-PARTY.txt /var/lib/dpkg/info/soundify.list; do
             test -f "$f" || { echo "$f was not installed"; exit 1; }
           done
           soundify-cli render --seconds 0.1
@@ -135,7 +135,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD/target/packages:/packages:ro" registry.fedoraproject.org/fedora:latest sh -euc '
             dnf install -y /packages/Soundify-x86_64.rpm
-            for f in /usr/bin/soundify /usr/bin/soundify-cli /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /usr/share/soundify/package; do
+            for f in /usr/bin/soundify /usr/bin/soundify-cli /usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so /usr/lib/clap/Soundify.clap /usr/share/applications/soundify.desktop /usr/share/licenses/soundify/THIRD-PARTY.txt /usr/share/soundify/package; do
               test -f "$f" || { echo "$f was not installed"; exit 1; }
             done
             cd /tmp && soundify-cli render --seconds 0.1
@@ -145,7 +145,7 @@ jobs:
       - name: Archive for other systems
         run: |
           mkdir -p target/packages/Soundify
-          cp -r target/release/soundify target/release/soundify-cli target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE README.md target/packages/Soundify/
+          cp -r target/release/soundify target/release/soundify-cli target/bundled/Soundify.vst3 target/bundled/Soundify.clap LICENSE THIRD-PARTY.txt README.md target/packages/Soundify/
           # Other programs, such as the owner's hub, read the build number from this file.
           printf '%s\n' "$SOUNDIFY_BUILD" > target/packages/Soundify/build.txt
           tar -C target/packages -czf target/packages/Soundify-linux-x86_64.tar.gz Soundify
@@ -154,9 +154,9 @@ jobs:
         run: |
           archive="$PWD/target/packages/Soundify-plugins-linux-x86_64.zip"
           (cd target/bundled && zip -qr "$archive" Soundify.vst3 Soundify.clap)
-          zip -qj "$archive" LICENSE
+          zip -qj "$archive" LICENSE THIRD-PARTY.txt
           unzip -q "$archive" -d target/zip-test
-          for f in Soundify.vst3/Contents/x86_64-linux/Soundify.so Soundify.clap LICENSE; do
+          for f in Soundify.vst3/Contents/x86_64-linux/Soundify.so Soundify.clap LICENSE THIRD-PARTY.txt; do
             test -f "target/zip-test/$f" || { echo "$f is not in the archive"; exit 1; }
           done
       - uses: actions/upload-artifact@v6

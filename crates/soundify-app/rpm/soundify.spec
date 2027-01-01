@@ -36,7 +36,7 @@ install -D -m 755 %{root}/target/bundled/Soundify.clap %{buildroot}/usr/lib/clap
 install -D -m 755 %{root}/target/bundled/Soundify.vst3/Contents/x86_64-linux/Soundify.so %{buildroot}/usr/lib/vst3/Soundify.vst3/Contents/x86_64-linux/Soundify.so
 install -D -m 644 $app/assets/soundify.desktop %{buildroot}/usr/share/applications/soundify.desktop
 install -D -m 644 $app/assets/icon-256.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/soundify.png
-install -D -m 644 %{root}/LICENSE %{buildroot}/usr/share/licenses/soundify/LICENSE
+install -D -m 644 -t %{buildroot}/usr/share/licenses/soundify %{root}/LICENSE %{root}/THIRD-PARTY.txt
 # The updater sees by this file which package it has to fetch.
 install -d %{buildroot}/usr/share/soundify
 echo rpm > %{buildroot}/usr/share/soundify/package
