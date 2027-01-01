@@ -3,8 +3,10 @@
 
 mod choices;
 mod clip_store;
+mod dice;
 mod effect_params;
 mod factory_presets;
+mod formula;
 mod instrument;
 mod instrument_store;
 mod matrix;
@@ -19,11 +21,14 @@ mod preset;
 mod scope;
 mod shared;
 mod store;
+mod table_tools;
 mod value;
 
 pub use choices::{shared_warps, Choice};
 pub use clip_store::ClipStore;
+pub use dice::{random_sound, vary, RANDOM_SOUNDS};
 pub use factory_presets::{factory_presets, sound_from_text, FactoryPreset};
+pub use formula::{Formula, Place, MAX_FORMULA};
 pub use instrument::Instrument;
 pub use instrument_store::{
     InstrumentChoice, InstrumentLoader, InstrumentSource, InstrumentStatus, InstrumentStore,
@@ -44,4 +49,5 @@ pub use preset::{Fields, History, Preset, Snapshot};
 pub use scope::{Scope, SCOPE_LEN};
 pub use shared::{Keys, SharedState};
 pub use store::{ParamAccess, ParamStore};
+pub use table_tools::{FrameTool, Morph};
 pub use value::{Curve, Format};

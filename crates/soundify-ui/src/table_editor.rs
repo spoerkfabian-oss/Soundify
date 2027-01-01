@@ -1,5 +1,6 @@
 //! Choosing an oscillator's wavetable, and the window for importing and drawing own ones.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use egui::{pos2, vec2, Color32, Context, DragValue, Pos2, Rect, RichText, Sense, Shape, Stroke};
@@ -9,8 +10,8 @@ use soundify_files::{
     choose_and_read, choose_and_write, Pending, WavError, WavSound, LONGEST_CYCLE,
 };
 use soundify_model::{
-    draw_line, set_harmonic, smooth, Choice, OscParam, Oscillator, OwnTable, ParamAccess, ParamId,
-    SharedState, FRAME_LEN, MAX_FRAMES,
+    draw_line, set_harmonic, Choice, Formula, FrameTool, Morph, OscParam, Oscillator, OwnTable,
+    ParamAccess, ParamId, SharedState, FRAME_LEN, MAX_FORMULA, MAX_FRAMES,
 };
 
 use crate::theme;
@@ -23,6 +24,24 @@ const FRAMES: Vec2 = vec2(WIDTH, 34.0);
 const WIDEST_FRAME: f32 = 60.0;
 /// Harmonics with a bar. The higher ones keep their level.
 const BARS: usize = 64;
+/// Formulas to start from.
+const FORMULAS: [(&str, &str); 9] = [
+    ("Sine to square", "tanh((1 + 30 * y^2) * sin(w))"),
+    ("Bent saw", "1 - 2 * x^(1 + 6 * y)"),
+    ("Pulse width", "(x > 0.5 - 0.45 * y) * 2 - 1"),
+    ("FM", "sin(w + 6 * y * sin(2 * w))"),
+    ("Harmonics one by one", "sin(w * (1 + floor(15 * y)))"),
+    ("Sync", "sin(w * (1 + 7 * y)) * (1 - x)"),
+    ("Fold what is there", "sin(s * pi / 2 * (1 + 5 * y))"),
+    (
+        "Crush what is there",
+        "round(s * (12 - 10 * y)) / (12 - 10 * y)",
+    ),
+    ("Add noise", "s * (1 - y / 2) + noise * y / 2"),
+];
+/// Numbers of frames that a table can be filled up to.
+const FILL: [usize; 4] = [8, 16, 32, 64];
+
 /// Edits that can be undone.
 const UNDO_STEPS: usize = 30;
 
@@ -45,6 +64,11 @@ pub struct TableEditor {
     oscillator: Oscillator,
     open: bool,
     drag: Option<Drag>,
+    /// First and last frame that were chosen together. Without them, the one that is heard.
+    chosen: Option<(usize, usize)>,
+    formula: String,
+    /// What is wrong with the formula.
+    mistake: Option<String>,
     /// The table that the steps below belong to.
     seen: Option<Arc<OwnTable>>,
     undo: Vec<Arc<OwnTable>>,
@@ -79,6 +103,9 @@ impl TableEditor {
             oscillator,
             open: false,
             drag: None,
+            chosen: None,
+            formula: FORMULAS[0].1.to_owned(),
+            mistake: None,
             seen: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -264,6 +291,7 @@ impl TableEditor {
             self.redo.clear();
             self.recording = None;
             self.drag = None;
+            self.chosen = None;
             self.seen = now;
         }
     }
@@ -364,23 +392,175 @@ impl TableEditor {
             "Harmonics: drag the bars; the leftmost is the pitch you play",
         );
         self.harmonics(ui, access, &table, index, accent);
+        // Undo can have taken some of them away.
+        let range = match self.chosen {
+            Some((a, b)) => a.min(b).min(last)..=a.max(b).min(last),
+            None => index..=index,
+        };
         ui.horizontal(|ui| {
-            caption(ui, &format!("Frame {} of {}", index + 1, last + 1));
+            let (first, end) = (range.start() + 1, range.end() + 1);
+            let which = if first == end {
+                format!("Frame {first} of {}", last + 1)
+            } else {
+                format!("Frames {first} to {end} of {}", last + 1)
+            };
+            caption(ui, &which);
             let room = table.frames().len() < MAX_FRAMES;
             let add = ui.add_enabled(room, egui::Button::new("Add copy").small());
             let hint = "WT POS moves through the frames and blends between them";
             if add.on_hover_text(hint).clicked() {
+                self.chosen = None;
                 self.replace(access, table.with_copy_of(index));
                 self.go_to(access, index + 1, last + 1);
             }
             let remove = ui.add_enabled(last > 0, egui::Button::new("Remove").small());
             if remove.clicked() {
-                self.replace(access, table.without(index));
-                self.go_to(access, index.min(last - 1), last - 1);
+                self.chosen = None;
+                let table = table.without_range(range.clone());
+                let last = table.frames().len() - 1;
+                self.replace(access, table);
+                self.go_to(access, index.min(last), last);
+            }
+            self.frame_tools(ui, access, &table, &range);
+        });
+        if let Some(place) = frame_strip(ui, &table, index, &range, accent) {
+            if ui.input(|i| i.modifiers.shift) {
+                let from = self.chosen.map_or(index, |(from, _)| from);
+                self.chosen = Some((from, place));
+            } else {
+                self.chosen = None;
+                if place != index {
+                    self.go_to(access, place, last);
+                }
+            }
+        }
+        self.formula_line(ui, access, &table, &range);
+    }
+
+    /// What can be done with the chosen frames.
+    fn frame_tools(
+        &mut self,
+        ui: &mut Ui,
+        access: &Access,
+        table: &OwnTable,
+        range: &RangeInclusive<usize>,
+    ) {
+        let last = table.frames().len() - 1;
+        let all = ui.add_enabled(last > 0, egui::Button::new("Choose all").small());
+        let hint = "Shift + click below chooses several frames";
+        if all.on_hover_text(hint).clicked() {
+            self.chosen = Some((0, last));
+        }
+        for (arrow, hint, forward, possible) in [
+            ("⏴", "Move one place back", false, *range.start() > 0),
+            ("⏵", "Move one place on", true, *range.end() < last),
+        ] {
+            let button = ui.add_enabled(possible, egui::Button::new(arrow).small());
+            if button.on_hover_text(hint).clicked() {
+                self.replace(access, table.with_moved(range.clone(), forward));
+                let (first, end) = if forward {
+                    (range.start() + 1, range.end() + 1)
+                } else {
+                    (range.start() - 1, range.end() - 1)
+                };
+                if first == end {
+                    self.go_to(access, first, last);
+                } else {
+                    self.chosen = Some((first, end));
+                }
+            }
+        }
+        ui.menu_button("Change", |ui| {
+            for (tool, name, hint) in FrameTool::ALL {
+                if ui.button(name).on_hover_text(hint).clicked() {
+                    self.replace(access, table.with_tool(range.clone(), tool));
+                    ui.close_menu();
+                }
             }
         });
-        if let Some(chosen) = frame_strip(ui, &table, index, accent) {
-            self.go_to(access, chosen, last);
+        let ways = [
+            (Morph::Spectral, "harmonics move"),
+            (Morph::Crossfade, "fade over"),
+        ];
+        ui.menu_button("Morph", |ui| {
+            let several = range.end() - range.start() > 1;
+            for (morph, way) in ways {
+                let text = format!("From the first to the last chosen: {way}");
+                let button = ui.add_enabled(several, egui::Button::new(text));
+                let button = button.on_disabled_hover_text("Choose three or more frames first");
+                if button.clicked() {
+                    self.replace(access, table.with_blend(range.clone(), morph));
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            for (morph, way) in ways {
+                for count in FILL.into_iter().filter(|c| *c > last + 1) {
+                    let text = format!("Fill up to {count} frames: {way}");
+                    if ui.button(text).clicked() {
+                        self.chosen = None;
+                        self.replace(access, table.filled_up(count, morph));
+                        ui.close_menu();
+                    }
+                }
+            }
+        });
+    }
+
+    /// The formula that draws the chosen frames.
+    fn formula_line(
+        &mut self,
+        ui: &mut Ui,
+        access: &Access,
+        table: &OwnTable,
+        range: &RangeInclusive<usize>,
+    ) {
+        let hint = "x: place in the cycle, 0 to 1; w: the same as an angle\n\
+            y: from the first chosen frame (0) to the last (1)\n\
+            s: the waveform that is there now; noise: chance\n\
+            + - * / % ^ < > ( ) pi e\n\
+            sin cos tan asin atan tanh abs sign sqrt exp log floor round fract\n\
+            min(a, b) max(a, b) pow(a, b)";
+        ui.horizontal(|ui| {
+            caption(ui, "Formula");
+            let field = egui::TextEdit::singleline(&mut self.formula)
+                .id(egui::Id::new(("formula", self.oscillator as usize)))
+                .char_limit(MAX_FORMULA)
+                .desired_width(380.0);
+            let field = ui.add(field).on_hover_text(hint);
+            if field.changed() {
+                self.mistake = None;
+            }
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.button("Draw").on_hover_text(hint).clicked() || enter {
+                match Formula::read(&self.formula) {
+                    Ok(formula) => {
+                        self.mistake = None;
+                        self.replace(access, table.with_formula(range.clone(), &formula));
+                    }
+                    Err(mistake) => self.mistake = Some(mistake),
+                }
+            }
+            ui.menu_button("Examples", |ui| {
+                for (name, formula) in FORMULAS {
+                    if ui.button(name).on_hover_text(formula).clicked() {
+                        formula.clone_into(&mut self.formula);
+                        self.mistake = None;
+                        ui.close_menu();
+                    }
+                }
+            });
+        });
+        let one = range.start() == range.end();
+        match &self.mistake {
+            Some(mistake) => {
+                ui.colored_label(theme::WARNING, format!("Formula: {mistake}"));
+            }
+            None if one && table.frames().len() > 1 => {
+                caption(ui, "Draws one frame. Choose all for a formula with y.");
+            }
+            None if one => caption(ui, "For a formula with y, first fill up with Morph."),
+            None => caption(ui, "Draws all chosen frames."),
         }
     }
 
@@ -435,10 +615,6 @@ impl TableEditor {
                     let cycle = shape(access.library, i);
                     self.replace(access, table.with_frame(index, &cycle));
                 }
-            }
-            if ui.small_button("Smooth").clicked() {
-                let cycle = smooth(&table.frames()[index]);
-                self.replace(access, table.with_frame(index, &cycle));
             }
         });
     }
@@ -598,8 +774,14 @@ fn pointer_in(ui: &Ui, response: &egui::Response, area: Rect) -> Option<(f32, f3
     Some((place.x.clamp(0.0, 1.0), 1.0 - place.y.clamp(0.0, 1.0)))
 }
 
-/// Small pictures of all frames. Returns the one that is clicked.
-fn frame_strip(ui: &mut Ui, table: &OwnTable, current: usize, accent: Color32) -> Option<usize> {
+/// Small pictures of all frames. Returns the one under the pressed mouse.
+fn frame_strip(
+    ui: &mut Ui,
+    table: &OwnTable,
+    current: usize,
+    chosen: &RangeInclusive<usize>,
+    accent: Color32,
+) -> Option<usize> {
     /// Points of a small picture.
     const POINTS: usize = 32;
     let (rect, response) = ui.allocate_exact_size(FRAMES, Sense::click_and_drag());
@@ -609,7 +791,10 @@ fn frame_strip(ui: &mut Ui, table: &OwnTable, current: usize, accent: Color32) -
     for (i, frame) in table.frames().iter().enumerate() {
         let corner = rect.min + vec2(i as f32 * width, 0.0);
         let cell = Rect::from_min_size(corner, vec2(width, rect.height())).shrink(1.0);
+        let several = chosen.start() != chosen.end() && chosen.contains(&i);
+        let ground = theme::faded(accent, if several { 0.25 } else { 0.0 });
         painter.rect_filled(cell, 2.0, theme::WELL);
+        painter.rect_filled(cell, 2.0, ground);
         let color = if i == current {
             accent
         } else {
@@ -623,8 +808,7 @@ fn frame_strip(ui: &mut Ui, table: &OwnTable, current: usize, accent: Color32) -
         }
     }
     let (x, _) = pointer_in(ui, &response, rect)?;
-    let chosen = ((x * rect.width() / width) as usize).min(count - 1);
-    (chosen != current).then_some(chosen)
+    Some(((x * rect.width() / width) as usize).min(count - 1))
 }
 
 fn caption(ui: &mut Ui, text: &str) {
@@ -663,7 +847,7 @@ fn copy_of(table: Option<&Wavetable>) -> OwnTable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Event, Modifiers, PointerButton, RawInput};
+    use egui::{Event, Id, Modifiers, PointerButton, RawInput};
     use soundify_dsp::factory_library;
     use soundify_model::ParamStore;
 
@@ -804,6 +988,41 @@ mod tests {
         assert_eq!(w.params.get(own), 1.0);
         assert_eq!(w.drawn().len(), 3, "still the own table");
         assert!(w.drawn().contains(&true));
+    }
+
+    #[test]
+    fn a_formula_draws_the_chosen_frames() {
+        let mut w = Window::with_frames(3);
+        w.editor.formula = "sin(w)".into();
+        for (chosen, drawn) in [
+            (None, [true, false, false]),
+            (Some((9, 1)), [false, true, true]),
+        ] {
+            w.load(3);
+            w.position(0.0);
+            w.picture(vec![]);
+            w.editor.chosen = chosen;
+            // Enter in the field.
+            let id = Id::new(("formula", 0_usize));
+            w.ctx.memory_mut(|m| m.request_focus(id));
+            w.picture(vec![]);
+            w.picture(vec![Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+            w.picture(vec![]);
+            assert_eq!(w.drawn(), drawn);
+        }
+    }
+
+    #[test]
+    fn all_examples_are_formulas() {
+        for (name, formula) in FORMULAS {
+            assert!(Formula::read(formula).is_ok(), "{name}");
+        }
     }
 
     #[test]

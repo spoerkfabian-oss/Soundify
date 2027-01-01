@@ -57,6 +57,14 @@ Chosen by the owner on 2026-12-27, in this order. Every finished part is release
 6. [x] Instruments of many recordings: own SFZ files, three small ones built in, 24 to download (CC0)
 - [ ] **Accepted when**: every new source and mode has an aliasing and a click test, and 16 notes with the usual settings stay below 50 % of a core
 
+## Phase 5c — Closer to Serum 2
+Chosen by the owner on 2026-12-31. The look stays as it is.
+- [x] Matrix: second source and curve for every assignment; aftertouch and a random value per note as sources
+- [x] 12 more filter types with a MORPH knob
+- [x] Random sounds and small variations (🎲)
+- [x] Wavetable editor: formulas, morphing, several frames at once
+- [x] **Accepted when**: new filters follow their calculated curves and stay stable, and older sounds are unchanged
+
 ## Phase 6 — Presets
 Built by this session now (owner, 2026-12-27), after phase 5b.
 - [x] JSON presets (parameters by key, tables, modulation, curves) with a version number

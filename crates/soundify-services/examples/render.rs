@@ -117,6 +117,10 @@ fn main() -> anyhow::Result<()> {
     measure("the same, 5 unison", three);
     three.filters = three.filters.map(|f| FilterSettings { kind: 13, ..f });
     measure("the same with vowel filters", three);
+    three.filters = three.filters.map(|f| FilterSettings { kind: 24, ..f });
+    measure("the same with dirty ladders", three);
+    three.filters = three.filters.map(|f| FilterSettings { kind: 26, ..f });
+    measure("the same with ring modulators", three);
 
     // Recordings; the engine is the same, only the sound differs.
     let recording: Vec<[f32; 2]> = (0..10 * RATE)
