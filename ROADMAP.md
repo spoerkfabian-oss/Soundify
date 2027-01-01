@@ -74,7 +74,7 @@ Chosen by the owner on 2027-01-01, to be built only when the owner says so.
 - [x] README in the layout that all of the owner's apps share, with pictures (example data only) and a German version `README.de.md`
 - [x] Knobs show live, and more clearly than the ring and dot of before, how an LFO, envelope or macro moves them
 - [x] OSC A, B, C, SUB and NOISE are visibly separated from each other
-- [ ] More room in the top bar for playing, presets and modulation (changes the look: show the owner first)
+- [x] More room in the top bar for playing, presets and modulation
 - [ ] One sentence and fitting topics for the GitHub page; the owner sees them first and says yes before they are entered
 
 ## Phase 6 — Presets

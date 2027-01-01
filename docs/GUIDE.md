@@ -13,7 +13,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 - **▶ Self-test** plays a phrase with the current sound.
 - The app's window: drag its top row to move it, double-click there for full size, drag an edge or corner to resize; everything in it grows with it. If that does not work on your system, click **⚙**, **Look** and **Title bar of the system**.
 - **⚙** opens the settings of the app. **Sound**: which output plays, sample rate, block size (small answers faster, large stutters less; Windows decides about small ones itself) and how many notes sound at a time. **MIDI**: which keyboards, one channel or all, a light or heavy touch, vibrato of the mod wheel. **Look**: 3D or 2D waves, explanations, title bar. **Files and updates**: folders of your presets and downloaded instruments, updates at the start, Timesaver. They belong to the app, not to a sound, and the plugin has none of them.
-- The plugin's window: choose its size with **🔍** beside the self-test, then close and open it.
+- The plugin's window: choose its size with **🔍** beside the name SOUNDIFY, then close and open it.
 - Live view: the waveform and the frequencies of what is playing stand beside the name. Click them for a large window; there the mouse shows frequency, key and loudness.
 
 ## Presets and random sounds

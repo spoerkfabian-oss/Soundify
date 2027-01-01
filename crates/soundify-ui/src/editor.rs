@@ -37,7 +37,7 @@ use crate::theme;
 use crate::wave_view::WaveView;
 
 /// Room in the header for one small button of the program around the screen.
-pub const FREE_PLACE: Pos2 = pos2(222.0, 13.0);
+pub const FREE_PLACE: Pos2 = pos2(118.0, 13.0);
 /// Size the screen is made for, in points.
 pub const EDITOR_SIZE: Vec2 = vec2(1180.0, 698.0);
 
@@ -51,7 +51,7 @@ const CURVE_HEIGHT: f32 = 126.0;
 const ENVELOPE_VIEW: Vec2 = vec2(96.0, 70.0);
 const ENVELOPES_WIDTH: f32 = 396.0;
 const LFO_HEIGHT: f32 = 70.0;
-const METER: Vec2 = vec2(84.0, 10.0);
+const METER_HEIGHT: f32 = 10.0;
 /// The line below the keys and the gap above it.
 const HINT_HEIGHT: f32 = 26.0;
 const KEYBOARD_HEIGHT: f32 = 72.0;
@@ -316,70 +316,74 @@ impl Editor {
         });
     }
 
+    /// Two rows: pages and presets above, what moves and what is heard below.
     fn header(&mut self, ui: &mut Ui, sound: &Sound) {
+        const ROW: f32 = 30.0;
+        const GAP: f32 = 4.0;
         let shared = sound.shared;
-        ui.horizontal(|ui| {
-            let layout = egui::Layout::top_down(egui::Align::Min);
-            ui.allocate_ui_with_layout(vec2(238.0, 74.0), layout, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
-                    self_test(ui, shared);
-                    // Beside the place for the program around the screen.
-                    ui.add_space(26.0);
+        let from_right = egui::Layout::right_to_left(egui::Align::Center);
+        ui.allocate_ui(vec2(ui.available_width(), ROW), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("SOUNDIFY").size(22.0).strong());
+                // Beside the place for the program around the screen.
+                ui.add_space(30.0);
+                self.tabs(ui, sound);
+                ui.add_space(8.0);
+                ui.with_layout(from_right, |ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
                     self.book.button(ui);
-                });
-                ui.horizontal(|ui| self.tabs(ui, sound));
-            });
-            ui.add_space(4.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                knob(ui, sound, ParamId::MASTER, theme::ACCENT_MAIN);
-                knob(ui, sound, ParamId::BEND_RANGE, theme::ACCENT_MAIN);
-                let layout = egui::Layout::top_down(egui::Align::Min);
-                ui.allocate_ui_with_layout(vec2(METER.x, 74.0), layout, |ui| {
-                    ui.add_space(20.0);
-                    self.meter.show(ui, METER, shared.take_peak());
-                    ui.label(
-                        RichText::new(format!("Voices: {}", shared.voices()))
-                            .font(theme::small_font())
-                            .color(theme::TEXT_DIM),
-                    );
-                });
-                const IN_ROW: usize = MACRO_COUNT / 2;
-                let gap = 4.0;
-                let width = IN_ROW as f32 * (macro_field::SIZE.x + gap) - gap;
-                ui.allocate_ui_with_layout(vec2(width, 74.0), layout, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(gap);
-                    for row in 0..2 {
-                        ui.horizontal(|ui| {
-                            for i in 0..IN_ROW {
-                                macro_field::macro_field(ui, sound, row * IN_ROW + i);
-                            }
-                        });
-                    }
-                });
-                ui.allocate_ui_with_layout(vec2(46.0, 74.0), layout, |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    for (source, name) in [
-                        (ModSource::Velocity, "VELO"),
-                        (ModSource::Note, "NOTE"),
-                        (ModSource::Wheel, "WHEEL"),
-                    ] {
-                        source_chip(ui, sound, source, name, false);
-                    }
-                });
-                let size = vec2(ui.available_width().max(20.0), 74.0);
-                ui.allocate_ui_with_layout(size, layout, |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    self_test(ui, shared);
+                    ui.add_space(6.0);
                     let open = self.tab == Tab::Presets;
-                    if self.presets.bar(ui, sound, open) {
-                        self.tab = if open {
-                            Tab::Oscillators
-                        } else {
-                            self.presets.open();
-                            Tab::Presets
-                        };
-                    }
-                    let size = vec2(size.x, ui.available_height().max(20.0));
+                    let size = vec2(ui.available_width(), 28.0);
+                    let layout = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(size, layout, |ui| {
+                        if self.presets.bar(ui, sound, open) {
+                            self.tab = if open {
+                                Tab::Oscillators
+                            } else {
+                                self.presets.open();
+                                Tab::Presets
+                            };
+                        }
+                    });
+                });
+            });
+        });
+        ui.allocate_ui(vec2(ui.available_width(), macro_field::SIZE.y), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                for i in 0..MACRO_COUNT {
+                    macro_field::macro_field(ui, sound, i);
+                }
+                ui.add_space(4.0);
+                for (source, name) in [
+                    (ModSource::Velocity, "VELO"),
+                    (ModSource::Note, "NOTE"),
+                    (ModSource::Wheel, "WHEEL"),
+                ] {
+                    source_chip(ui, sound, source, name, false);
+                }
+                ui.with_layout(from_right, |ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    let top_down = egui::Layout::top_down(egui::Align::Min);
+                    const FIELDS: f32 = 104.0;
+                    ui.allocate_ui_with_layout(vec2(FIELDS, macro_field::SIZE.y), top_down, |ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        number(ui, sound, ParamId::MASTER, FIELDS, theme::ACCENT_MAIN);
+                        self.meter
+                            .show(ui, vec2(FIELDS, METER_HEIGHT), shared.take_peak());
+                    });
+                    ui.allocate_ui_with_layout(vec2(70.0, macro_field::SIZE.y), top_down, |ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        number(ui, sound, ParamId::BEND_RANGE, 70.0, theme::ACCENT_MAIN);
+                        ui.label(
+                            RichText::new(format!("Voices: {}", shared.voices()))
+                                .font(theme::small_font())
+                                .color(theme::TEXT_DIM),
+                        );
+                    });
+                    let size = vec2(ui.available_width().max(20.0), macro_field::SIZE.y);
                     self.scope.show(ui, size, shared);
                 });
             });
