@@ -67,14 +67,14 @@ Die App sucht bei jedem Start nach Updates, **Check for updates** sofort.
 ## Benutzen
 
 1. Klick auf **▶ Self-test**, um den Klang zu hören.
-2. Spielen: auf die Klaviatur klicken, die Tasten A S D F G H J K am Computer nehmen oder ein MIDI-Keyboard anschließen. Gehaltene Tasten leuchten.
+2. Spielen: auf die Klaviatur klicken, die Tasten A S D F G H J K am Computer nehmen (nur in der App) oder ein MIDI-Keyboard anschließen. Gehaltene Tasten leuchten.
 3. Klick oben auf den Namen (**Presets**) und such dir einen Klang aus.
 4. Zieh einen Regler nach oben oder unten. Ein Doppelklick stellt ihn zurück.
 5. Klick auf **?** für das Lernbuch.
 
 **Im Musikprogramm:** nach der Installation nach neuen Plugins suchen lassen und Soundify wählen. Der Klang wird mit dem Projekt gespeichert.
 
-**Zu [Musiton](https://github.com/spoerkfabian-oss/Musiton):** **Send to Musiton** übergibt die zuletzt gespielte Taste als Aufnahme.
+**Zu [Musiton](https://github.com/spoerkfabian-oss/Musiton):** in der App übergibt **Send to Musiton** die zuletzt gespielte Taste als Aufnahme.
 
 Alles Weitere, auch wie Claude Code mit dir Klänge baut, steht auf Englisch in [docs/GUIDE.md](docs/GUIDE.md).
 

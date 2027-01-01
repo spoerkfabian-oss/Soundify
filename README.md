@@ -67,14 +67,14 @@ The app looks for updates at every start; **Check for updates** does it at once.
 ## Use
 
 1. Click **▶ Self-test** to hear the current sound.
-2. Play: click the piano, use the keys A S D F G H J K on your computer, or connect a MIDI keyboard. Keys that are held light up.
+2. Play: click the piano, use the keys A S D F G H J K on your computer (app only), or connect a MIDI keyboard. Keys that are held light up.
 3. Click the name at the top (**Presets**) and choose a sound.
 4. Drag a knob up or down. Double-click brings back the default.
 5. Click **?** for the learning book.
 
 **In your music program:** scan for new plugins after the installation and choose Soundify. The sound is saved with your project.
 
-**To [Musiton](https://github.com/spoerkfabian-oss/Musiton):** **Send to Musiton** hands over the last played key as a recording.
+**To [Musiton](https://github.com/spoerkfabian-oss/Musiton):** in the app, **Send to Musiton** hands over the last played key as a recording.
 
 Everything else, also how Claude Code can build sounds with you: [docs/GUIDE.md](docs/GUIDE.md).
 

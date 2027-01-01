@@ -212,6 +212,13 @@ impl Instrument {
     }
 }
 
+impl Drop for Instrument {
+    /// Without a sound device no block follows that could take the lights off the keys.
+    fn drop(&mut self) {
+        self.shared.report_notes(0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +267,8 @@ mod tests {
         shared.click_self_test();
         block(&mut i, true);
         assert_ne!(shared.sounding_keys(), 0, "a phrase lights up too");
+        drop(i);
+        assert_eq!(shared.sounding_keys(), 0, "the sound device is gone");
     }
 
     #[test]

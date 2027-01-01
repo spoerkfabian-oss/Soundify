@@ -27,7 +27,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 
 - MIDI keyboards (app): connect one and play. The **MIDI** button in the top row shows their names and switches them off, which other programs on Windows may need.
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
-- Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano. Every note that is held lights up with its name, also from a MIDI keyboard, a DAW, the arpeggiator or a pattern.
+- Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano. Every note that sounds as held lights up with its name, also from a MIDI keyboard or a DAW; with ARP or SEQ, the notes that they play.
 - **MONO** plays one note at a time, as basses and leads often need it: the newest key counts, and when you let go, the one before is back. With **LEGATO**, a key pressed before you let go of the last one only changes the pitch. **GLIDE** is the time the pitch takes from note to note, also without MONO; **ALWAYS** glides even if the last key is up.
 - **ARP** plays held keys one after the other: switch it on, hold a chord, paint the bars (loudness of every step, at the bottom a rest); the numbers below are semitones. **HOLD** goes on after you let go.
 - **SEQ** plays patterns: draw notes into the piano roll, choose one of 12 patterns, or click **IDEAS** or **IMPORT MIDI…**. A key starts the pattern at its pitch, or it runs along with the song.
