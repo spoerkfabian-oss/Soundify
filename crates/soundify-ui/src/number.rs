@@ -4,7 +4,7 @@ use egui::{pos2, vec2, Align2, Color32, Rect, Response, Sense, Stroke, StrokeKin
 use soundify_model::ParamId;
 
 use crate::knob::respond;
-use crate::sources::{assignment_menu, source_color, take_dropped, Sound};
+use crate::sources::{assignment_menu, light_up, source_color, take_dropped, Sound};
 use crate::theme;
 
 const HEIGHT: f32 = 22.0;
@@ -23,6 +23,7 @@ pub fn number(ui: &mut Ui, sound: &Sound, id: ParamId, width: f32, accent: Color
     let line = if active { accent } else { theme::LINE };
     let stroke = Stroke::new(1.0_f32, line);
     painter.rect(rect, 4.0, theme::WELL, stroke, StrokeKind::Inside);
+    light_up(ui, rect, sound, id);
     let font = theme::small_font();
     let left = rect.left_center() + vec2(5.0, 0.0);
     let name = painter.text(left, Align2::LEFT_CENTER, spec.label, font, theme::TEXT_DIM);

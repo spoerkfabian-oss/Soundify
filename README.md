@@ -37,7 +37,7 @@ sudo dnf install -y https://github.com/spoerkfabian-oss/Soundify/releases/latest
 - **Send to Musiton** in the title bar (app) renders the last played key, held for a bar, or one round of the pattern, and hands it to Musiton (build-213 or newer), which shows it as soon as it is open.
 - **?** beside the self-test opens the learning book, in English or German: 13 short chapters from the first sound to troubleshooting, with real knobs and buttons that load a sound to try. **Back to my sound** ends the lesson.
 - **▶ Self-test** plays a phrase with the current sound.
-- **🎲** beside the preset name plays a new sound by chance; right-click changes the current one a little. **⟲** goes back.
+- **🎲** beside the preset name plays a new sound by chance. Right-click it to choose **how wild**: from almost the same as now to completely new. **⟲** goes back.
 - **Edit** above a wavetable: Shift + click chooses several frames; **Formula** draws them, **Morph** fills in between, **Change** smooths, aligns, reverses.
 - Presets: **⏴** and **⏵** beside the name step through them. Click the name for the page with all of them: categories, search, **☆** for favourites; one click loads a sound. To keep your own, type a name (and a category) there and click **Save**. A `*` behind the name means that you changed something. In the presets, macro 1 (and the mod wheel) opens the filter, macro 2 is the reverb, macro 3 the delay, macro 4 the distortion.
 - **⟲** and **⟳** undo and redo up to 100 steps (app: also Ctrl+Z and Ctrl+Y). **A** / **B** keeps two sounds to compare: click to change over, right-click to copy this one to the other side.
@@ -50,7 +50,7 @@ sudo dnf install -y https://github.com/spoerkfabian-oss/Soundify/releases/latest
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano.
 - Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default.
-- Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Right-click the knob to change or remove it; the page **MATRIX** lists everything; there, **via** chooses a second source that decides how much arrives, and **Curve** bends the way. **Aftertouch** and **Random** (one value per note) are in the menus.
+- Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the dot where it is now. Point at a source, and everything it moves lights up, also the buttons that lead to knobs that are not on the screen. Right-click the knob to change or remove it; the page **MATRIX** lists everything; there, **via** chooses a second source that decides how much arrives, and **Curve** bends the way. **Aftertouch** and **Random** (one value per note) are in the menus.
 - LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. The menu beside **SYNC** has ready-made shapes, random values and chaos. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
 - **DELAY** and **RISE** let an LFO begin later and slowly, **SMOOTH** rounds its jumps. Envelopes have **DELAY**, **HOLD** and **CURVE** (how the attack rises).
 - Click a waveform to switch between 2D and 3D.

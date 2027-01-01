@@ -80,6 +80,8 @@ pub struct Presets {
     message: Option<String>,
     /// A file that would be replaced or deleted by a second click.
     asked: Option<(Question, PathBuf)>,
+    /// How far random sounds go: at 1 they are completely new, below they come from this one.
+    wildness: f32,
     /// Ctrl+Z only where no DAW wants it.
     keys: bool,
 }
@@ -109,7 +111,8 @@ enum Question {
 impl Presets {
     /// `keys`: whether Ctrl+Z and Ctrl+Y go back and forth.
     pub fn new(keys: bool) -> Self {
-        Self {
+        let mut new = Self {
+            wildness: 1.0,
             history: History::default(),
             touched: 0,
             sides: [None, None],
@@ -118,7 +121,7 @@ impl Presets {
             fresh: true,
             current: None,
             lesson: None,
-            folder: PresetFolder::usual(),
+            folder: None,
             entries: Vec::new(),
             favourites: BTreeSet::new(),
             group: Group::All,
@@ -128,7 +131,15 @@ impl Presets {
             message: None,
             asked: None,
             keys,
-        }
+        };
+        new.use_folder(PresetFolder::usual());
+        new
+    }
+
+    fn use_folder(&mut self, folder: Option<PresetFolder>) {
+        let wildness = folder.as_ref().and_then(PresetFolder::wildness);
+        self.wildness = wildness.unwrap_or(1.0);
+        self.folder = folder;
     }
 
     /// Reads which presets there are.
@@ -234,23 +245,57 @@ impl Presets {
             if side.secondary_clicked() {
                 self.sides[1 - self.side] = Some(Snapshot::take_with_instruments(params, shared));
             }
-            let dice = ui.button("🎲").on_hover_text(
-                "A new sound by chance.\nRight click: change the knobs of this one a little",
-            );
+            let dice = ui.button("🎲").on_hover_text(format!(
+                "A sound by chance: {}.\nRight click: choose how wild",
+                in_words(self.wildness)
+            ));
             if dice.clicked() {
                 self.roll(params, shared, by_chance());
             }
-            if dice.secondary_clicked() {
-                let change = |params: &dyn ParamAccess| vary(params, by_chance());
-                self.history.exchange(params, shared, change);
-            }
+            dice.context_menu(|ui| {
+                if self.choose_wildness(ui) {
+                    self.roll(params, shared, by_chance());
+                }
+            });
         });
         asked
     }
 
-    /// Plays a sound by chance. Undo brings the one before back.
+    fn keep_wildness(&self) {
+        if let Some(folder) = &self.folder {
+            // Best effort: next time it is one click away.
+            let _ = folder.keep_wildness(self.wildness);
+        }
+    }
+
+    /// The menu of the dice. Returns whether to roll.
+    fn choose_wildness(&mut self, ui: &mut Ui) -> bool {
+        ui.set_min_width(210.0);
+        ui.label("How wild");
+        let mut percent = (self.wildness * 100.0).round();
+        let slider = egui::Slider::new(&mut percent, 0.0..=100.0).suffix(" %");
+        let slider = ui.add(slider.fixed_decimals(0));
+        if slider.changed() {
+            self.wildness = percent / 100.0;
+        }
+        if slider.drag_stopped() || slider.changed() && !slider.dragged() {
+            self.keep_wildness();
+        }
+        let words = RichText::new(in_words(self.wildness)).font(theme::small_font());
+        ui.label(words.color(theme::TEXT_DIM));
+        // The menu stays open, to try again at once.
+        ui.button("🎲 Roll").clicked()
+    }
+
+    /// Plays a sound by chance, as wild as chosen. Undo brings the one before back.
     fn roll(&mut self, params: &dyn ParamAccess, shared: &SharedState, number: u32) {
         soundify_profiling::zone!("Random sound");
+        if self.wildness < 1.0 {
+            let wildness = self.wildness;
+            let change = |params: &dyn ParamAccess| vary(params, shared, number, wildness);
+            self.history.exchange(params, shared, change);
+            return;
+        }
         let sound = random_sound(number);
         let change = |params: &dyn ParamAccess| sound.apply(params, shared);
         self.history.exchange(params, shared, change);
@@ -597,6 +642,16 @@ impl Presets {
     }
 }
 
+fn in_words(wildness: f32) -> &'static str {
+    match wildness {
+        w if w < 0.15 => "almost the same as now",
+        w if w <= 0.3 => "a little different from now",
+        w if w < 0.65 => "some parts are new",
+        w if w < 1.0 => "most parts are new",
+        _ => "completely new",
+    }
+}
+
 /// A number that nobody can foresee.
 fn by_chance() -> u32 {
     let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -617,7 +672,7 @@ mod tests {
         let name = format!("soundify-panel-{}-{n}", std::process::id());
         let root = std::env::temp_dir().join(name);
         let mut presets = Presets::new(true);
-        presets.folder = Some(PresetFolder::at(&root));
+        presets.use_folder(Some(PresetFolder::at(&root)));
         presets.list();
         (presets, ParamStore::default(), SharedState::default(), root)
     }
@@ -692,6 +747,33 @@ mod tests {
         presets.history.undo(&params, &shared);
         assert_eq!(params.get(ParamId::MASTER), 0.2);
         assert_eq!(shared.preset_name(), "");
+    }
+
+    #[test]
+    fn a_tamer_roll_keeps_the_sound_and_the_choice_is_remembered() {
+        let (mut presets, params, shared, root) = setup();
+        presets.roll(&params, &shared, 7);
+        let knobs = || ParamId::all().map(|id| params.get(id)).collect::<Vec<_>>();
+        let before = knobs();
+        presets.wildness = 0.2;
+        presets.roll(&params, &shared, 8);
+        assert_eq!(
+            shared.preset_name(),
+            "Random 7",
+            "still the same one, changed"
+        );
+        assert_ne!(knobs(), before);
+        presets.history.undo(&params, &shared);
+        assert_eq!(knobs(), before);
+
+        presets.keep_wildness();
+        let mut next_time = Presets::new(true);
+        next_time.use_folder(Some(PresetFolder::at(&root)));
+        assert_eq!(next_time.wildness, 0.2);
+        std::fs::write(root.join("random_wildness.txt"), "900").unwrap();
+        next_time.use_folder(Some(PresetFolder::at(&root)));
+        assert_eq!(next_time.wildness, 1.0, "nonsense");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! The filters: their curve, knobs and the buttons that send sources through them.
 
 use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
-use soundify_dsp::{filter_gain, filter_morphs, FilterSettings, FILTER_COUNT, FILTER_SOURCES};
+use soundify_dsp::{
+    filter_gain, filter_morphs, FilterSettings, Part, FILTER_COUNT, FILTER_SOURCES,
+};
 use soundify_model::{patch, Choice, ParamAccess, ParamId};
 
 use crate::choice_menu::choice_menu;
@@ -9,7 +11,7 @@ use crate::editor::{switch, title};
 use crate::knob::{knob, respond};
 use crate::mixer::toggle;
 use crate::number::number;
-use crate::sources::Sound;
+use crate::sources::{light_up_for, Sound};
 use crate::theme;
 
 /// Colours of the sources' buttons.
@@ -47,6 +49,10 @@ impl FilterPanel {
                 let text = RichText::new(name).font(theme::title_font());
                 let text = text.color(accent(params, which));
                 let button = ui.selectable_label(self.shown == which, text);
+                if self.shown != which {
+                    let part = Some(Part::Filter(which));
+                    light_up_for(ui, button.rect, sound, |id| id.part() == part);
+                }
                 if button.on_hover_text("Show this filter").clicked() {
                     self.shown = which;
                 }

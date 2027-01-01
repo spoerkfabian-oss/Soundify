@@ -1322,6 +1322,19 @@ impl ParamId {
         }
     }
 
+    /// The effect chain that it belongs to, and the effect in it unless it is a setting of the
+    /// chain itself.
+    pub fn chain_and_effect(self) -> Option<(usize, Option<usize>)> {
+        if Self::SPLIT_HERTZ.contains(&self) {
+            return Some((0, None));
+        }
+        if let Some(chain) = self.chain_level() {
+            return Some((chain, None));
+        }
+        let (chain, row) = self.effect_row()?;
+        Some((chain, Some(row.effect)))
+    }
+
     /// FX 1 or FX 2, if it is the level of one.
     fn chain_level(self) -> Option<usize> {
         (1..CHAINS).find(|c| Self::chain_end(*c).is_some_and(|[level, _]| level == self))

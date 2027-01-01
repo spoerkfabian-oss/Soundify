@@ -21,7 +21,7 @@ pub fn macro_field(ui: &mut Ui, sound: &Sound, number: usize) {
     let (rect, _) = ui.allocate_exact_size(SIZE, Sense::hover());
     let name = Rect::from_min_size(rect.min, vec2(SIZE.x, NAME_HEIGHT));
     let source = ModSource::Macro(number);
-    chip_at(ui, name, source, spec.label, false);
+    chip_at(ui, name, sound, source, spec.label, false);
     let bar = Rect::from_min_max(pos2(rect.left(), name.bottom() + 2.0), rect.max);
     let response = ui.interact(bar, ui.id().with(id), Sense::click_and_drag());
     let delta = response.drag_delta();

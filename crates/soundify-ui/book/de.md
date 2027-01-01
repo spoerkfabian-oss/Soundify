@@ -10,7 +10,7 @@ Soundify macht Klang aus kleinen Wellen, die sich sehr schnell wiederholen. Du s
 Klick oben in der Mitte auf den Namen. Dort gibt es etwa 150 Klänge in Gruppen und eine Suche. Ein Klick lädt einen davon.
 - **MACRO 1** öffnet bei den meisten den Filter. **MACRO 2**, **3** und **4** ändern Hall, Echo und Verzerrung, wo ein Klang sie hat.
 - Einen eigenen Klang behältst du so: auf dieser Seite einen Namen eintippen und auf **Save** klicken.
-- **🎲** würfelt einen neuen Klang. Mit der rechten Maustaste ändert es die Regler des jetzigen nur ein wenig.
+- **🎲** würfelt einen neuen Klang. Die rechte Maustaste öffnet einen Regler dafür, wie wild es wird: Links ändert sich der jetzige Klang nur ein wenig, rechts ist alles neu.
 - Der Pfeil **⟲** oben macht alles rückgängig, auch das, was dieses Buch lädt.
 
 # Oszillatoren und Wellen
@@ -85,6 +85,7 @@ Eine Hüllkurve ist das, was nach dem Tastendruck passiert. **ENV 1** ist die La
 Modulation heißt: Ein Regler bewegt sich von selbst. Das macht einen Klang lebendig.
 - Nimm **LFO 1** mit der Maus und lass ihn auf einem Regler los. Der Ring um den Regler zeigt, wie weit er sich bewegt.
 - Mit der rechten Maustaste auf dem Regler änderst oder entfernst du das wieder.
+- Zeig mit der Maus auf eine Quelle: Alle Regler, die sie bewegt, leuchten auf. Leuchtet auch ein Knopf wie **FX** oder **ENV 1**, sind dahinter noch welche.
 - Die Seite **MATRIX** zeigt alle zusammen. Mit **via** bestimmt dort eine zweite Quelle, wie viel ankommt: zum Beispiel das **WHEEL**, das einen LFO erst hereinholt. **Curve** biegt den Weg.
 > Ein wackelnder Bass | a_position 67 %; a_octave -1; f_type Low 24; f_cutoff 300 Hz; f_resonance 25 %; lfo_1_sync_rate 1/8; lfo_1 > f_cutoff 40 %
 = lfo_1_sync_rate filter_cutoff

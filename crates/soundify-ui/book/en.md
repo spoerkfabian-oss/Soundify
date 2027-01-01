@@ -10,7 +10,7 @@ Soundify makes sound out of small waves that repeat very fast. You choose the wa
 Click the name at the top, in the middle. There are about 150 sounds in groups, with a search. One click loads one.
 - **MACRO 1** opens the filter in most of them. **MACRO 2**, **3** and **4** change reverb, echo and distortion where a sound has them.
 - To keep a sound of your own, type a name on that page and click **Save**.
-- **🎲** rolls a new sound. With the right mouse button it changes the knobs of this one only a little.
+- **🎲** rolls a new sound. The right mouse button opens a slider for how wild it gets: on the left this sound changes only a little, on the right everything is new.
 - The arrow **⟲** at the top undoes everything, also what this book loads.
 
 # Oscillators and waves
@@ -85,6 +85,7 @@ An envelope is what happens after you press a key. **ENV 1** is the volume of ev
 Modulation means: a knob moves by itself. That is what brings a sound to life.
 - Take **LFO 1** with the mouse and drop it onto a knob. The ring around the knob shows how far it moves.
 - Click the knob with the right mouse button to change or remove that.
+- Point at a source with the mouse: every knob it moves lights up. If a button like **FX** or **ENV 1** lights up too, there are more behind it.
 - The page **MATRIX** lists all of them. There, **via** lets a second source decide how much arrives: for example the **WHEEL** that brings an LFO in. **Curve** bends the way.
 > A wobbling bass | a_position 67 %; a_octave -1; f_type Low 24; f_cutoff 300 Hz; f_resonance 25 %; lfo_1_sync_rate 1/8; lfo_1 > f_cutoff 40 %
 = lfo_1_sync_rate filter_cutoff

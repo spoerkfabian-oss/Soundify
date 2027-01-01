@@ -4,8 +4,8 @@ use egui::{pos2, vec2, Color32, Frame, Margin, Pos2, RichText, Ui, Vec2};
 use std::sync::Arc;
 
 use soundify_dsp::{
-    LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS, LFO_SHAPES,
-    LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
+    LfoShape, ModSource, Part, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS,
+    LFO_SHAPES, LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
 };
 use soundify_files::Downloads;
 use soundify_model::{
@@ -31,7 +31,7 @@ use crate::number::number;
 use crate::preset_panel::Presets;
 use crate::sample_panel::SamplePanel;
 use crate::scope_view::ScopeView;
-use crate::sources::{source_chip, Sound};
+use crate::sources::{light_up_for, source_chip, Sound};
 use crate::table_editor::TableEditor;
 use crate::theme;
 use crate::wave_view::WaveView;
@@ -259,7 +259,7 @@ impl Editor {
     }
 
     /// Chooses what the large area in the middle shows.
-    fn tabs(&mut self, ui: &mut Ui) {
+    fn tabs(&mut self, ui: &mut Ui, sound: &Sound) {
         ui.spacing_mut().item_spacing.x = 4.0;
         for (tab, name, hint) in [
             (Tab::Oscillators, "OSC", "Oscillators and filters"),
@@ -285,7 +285,12 @@ impl Editor {
             let button = egui::Button::new(text)
                 .selected(self.tab == tab)
                 .min_size(vec2(40.0, 28.0));
-            if ui.add(button).on_hover_text(hint).clicked() {
+            let button = ui.add(button);
+            // Some of what a source moves may be on another page.
+            light_up_for(ui, button.rect, sound, |id| {
+                page_to_open(id, self.tab) == Some(tab)
+            });
+            if button.on_hover_text(hint).clicked() {
                 self.tab = tab;
             }
         }
@@ -323,7 +328,7 @@ impl Editor {
                     ui.add_space(26.0);
                     self.book.button(ui);
                 });
-                ui.horizontal(|ui| self.tabs(ui));
+                ui.horizontal(|ui| self.tabs(ui, sound));
             });
             ui.add_space(4.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -359,7 +364,7 @@ impl Editor {
                         (ModSource::Note, "NOTE"),
                         (ModSource::Wheel, "WHEEL"),
                     ] {
-                        source_chip(ui, source, name, false);
+                        source_chip(ui, sound, source, name, false);
                     }
                 });
                 let size = vec2(ui.available_width().max(20.0), 74.0);
@@ -386,7 +391,7 @@ impl Editor {
         section(ui, |ui| {
             ui.horizontal(|ui| {
                 let sources = (0..=EXTRA_ENVELOPES).map(ModSource::Envelope);
-                choose(ui, "ENV", sources, &mut self.envelope);
+                choose(ui, sound, "ENV", sources, &mut self.envelope);
                 if self.envelope == 0 {
                     ui.label(
                         RichText::new("Volume")
@@ -418,7 +423,7 @@ impl Editor {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     let sources = (0..LFO_COUNT).map(ModSource::Lfo);
-                    choose(ui, "LFO", sources, &mut self.lfo);
+                    choose(ui, sound, "LFO", sources, &mut self.lfo);
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
@@ -519,14 +524,37 @@ fn self_test(ui: &mut Ui, shared: &SharedState) {
     }
 }
 
+/// The page with a knob that sources can move, if `open` does not show it.
+fn page_to_open(id: ParamId, open: Tab) -> Option<Tab> {
+    let page = match id.part()? {
+        Part::Oscillator(_) | Part::Filter(_) => Tab::Oscillators,
+        Part::Effects => Tab::Effects,
+        // On every page.
+        Part::Sub | Part::Noise | Part::Amp | Part::Master => return None,
+    };
+    let here = page == open || open == Tab::Mixer && crate::mixer::shows(id);
+    (!here).then_some(page)
+}
+
 /// Names of sources of the same kind: a click shows one, dragging assigns it.
-fn choose(ui: &mut Ui, kind: &str, sources: impl Iterator<Item = ModSource>, chosen: &mut usize) {
+fn choose(
+    ui: &mut Ui,
+    sound: &Sound,
+    kind: &str,
+    sources: impl Iterator<Item = ModSource>,
+    chosen: &mut usize,
+) {
     for (i, source) in sources.enumerate() {
         let name = match i {
             0 => format!("{kind} 1"),
             i => (i + 1).to_string(),
         };
-        if source_chip(ui, source, &name, i == *chosen).clicked() {
+        let chip = source_chip(ui, sound, source, &name, i == *chosen);
+        // Only the knobs of the first envelope can be moved.
+        if source == ModSource::Envelope(0) && *chosen != 0 {
+            light_up_for(ui, chip.rect, sound, |id| id.part() == Some(Part::Amp));
+        }
+        if chip.clicked() {
             *chosen = i;
         }
     }
@@ -762,6 +790,29 @@ mod tests {
     use egui::{Context, RawInput, Rect};
     use soundify_dsp::factory_library;
     use soundify_model::ParamStore;
+
+    #[test]
+    fn a_page_lights_up_only_for_what_the_open_one_lacks() {
+        let position = ParamId::osc(Oscillator::A, OscParam::Position);
+        let level = ParamId::osc(Oscillator::A, OscParam::Level);
+        let size = ParamId::effect(1, 7).find(|id| id.part().is_some());
+        let size = size.expect("a knob of an effect");
+        for (id, open, page) in [
+            (position, Tab::Oscillators, None),
+            (position, Tab::Mixer, Some(Tab::Oscillators)),
+            (level, Tab::Mixer, None),
+            (ParamId::FILTER_CUTOFF, Tab::Mixer, None),
+            (level, Tab::Effects, Some(Tab::Oscillators)),
+            (size, Tab::Oscillators, Some(Tab::Effects)),
+            (size, Tab::Effects, None),
+            (ParamId::SUB_LEVEL, Tab::Matrix, None),
+            (ParamId::MASTER, Tab::Matrix, None),
+        ] {
+            assert_eq!(page_to_open(id, open), page, "{}", id.spec().key);
+        }
+        assert_eq!(size.chain_and_effect(), Some((1, Some(7))));
+        assert_eq!(position.chain_and_effect(), None);
+    }
 
     #[test]
     fn the_screen_can_be_drawn_in_any_size() {

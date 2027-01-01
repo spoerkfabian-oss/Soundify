@@ -53,6 +53,12 @@ fn strips() -> [Strip; 5] {
     ]
 }
 
+/// Whether the mixer has a knob for this.
+pub fn shows(id: ParamId) -> bool {
+    let of_strip = |s: &Strip| s.level == id || s.pan == Some(id);
+    strips().iter().any(of_strip) || (0..FILTER_COUNT).any(|f| ParamId::filter(f).cutoff == id)
+}
+
 /// Draws all strips with a fixed height.
 pub fn mixer(ui: &mut Ui, sound: &Sound, height: f32) {
     let strips = strips();

@@ -1,6 +1,6 @@
 //! Modulation sources that can be dragged onto knobs, and what knobs show of them.
 
-use egui::{vec2, Align2, Color32, DragAndDrop, DragValue, LayerId, Order, Pos2, Rect};
+use egui::{vec2, Align2, Color32, Context, DragAndDrop, DragValue, LayerId, Order, Pos2, Rect};
 use egui::{Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use soundify_dsp::{ModSource, MAX_ROUTES};
 use soundify_model::{
@@ -26,6 +26,13 @@ impl Sound<'_> {
         let all = self.assignments.iter().enumerate();
         all.filter(move |(_, a)| a.target == id)
     }
+
+    /// What a source moves, also where it only decides how much of another one arrives.
+    pub fn moved_by(&self, source: ModSource) -> impl Iterator<Item = ParamId> + '_ {
+        let all = self.assignments.iter();
+        all.filter(move |a| a.enabled && (a.source == source || a.via == Some(source)))
+            .map(|a| a.target)
+    }
 }
 
 /// Colour of a source and everything it moves.
@@ -42,22 +49,69 @@ pub fn source_color(source: ModSource) -> Color32 {
     }
 }
 
+/// Where the source under the mouse is kept, with the number of the picture.
+fn pointed_place() -> egui::Id {
+    egui::Id::new("source under the mouse")
+}
+
+/// The source that the mouse points at. Knobs can be drawn before the sources, so the
+/// picture before counts too.
+pub fn pointed_source(ctx: &Context) -> Option<ModSource> {
+    let (source, picture) = ctx.data(|d| d.get_temp::<(ModSource, u64)>(pointed_place()))?;
+    (picture + 1 >= ctx.cumulative_pass_nr()).then_some(source)
+}
+
+/// Lights a control up while the mouse points at a source that moves it.
+pub fn light_up(ui: &Ui, rect: Rect, sound: &Sound, id: ParamId) {
+    light_up_for(ui, rect, sound, |target| target == id);
+}
+
+/// The same for a button that leads to some controls: `leads_to` tells which.
+pub fn light_up_for(ui: &Ui, rect: Rect, sound: &Sound, leads_to: impl Fn(ParamId) -> bool) {
+    let Some(source) = pointed_source(ui.ctx()) else {
+        return;
+    };
+    if !sound.moved_by(source).any(leads_to) {
+        return;
+    }
+    let color = source_color(source);
+    let (fill, line) = (theme::faded(color, 0.18), Stroke::new(1.5_f32, color));
+    ui.painter().rect(rect, 6.0, fill, line, StrokeKind::Inside);
+}
+
 /// A small label that can be dragged onto a knob, as wide as its text.
-pub fn source_chip(ui: &mut Ui, source: ModSource, text: &str, chosen: bool) -> Response {
+pub fn source_chip(
+    ui: &mut Ui,
+    sound: &Sound,
+    source: ModSource,
+    text: &str,
+    chosen: bool,
+) -> Response {
     let font = theme::small_font();
     let galley = ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, Color32::WHITE));
     let size = vec2(galley.size().x + 12.0, 20.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    chip_at(ui, rect, source, text, chosen)
+    chip_at(ui, rect, sound, source, text, chosen)
 }
 
 /// The same at a fixed place.
-pub fn chip_at(ui: &Ui, rect: Rect, source: ModSource, text: &str, chosen: bool) -> Response {
+pub fn chip_at(
+    ui: &Ui,
+    rect: Rect,
+    sound: &Sound,
+    source: ModSource,
+    text: &str,
+    chosen: bool,
+) -> Response {
     let id = ui.id().with(("source", source));
     let response = ui.interact(rect, id, Sense::click_and_drag());
     response.dnd_set_drag_payload(source);
     let color = source_color(source);
     let active = response.hovered() || response.dragged();
+    if response.hovered() && !response.dragged() {
+        let now = (source, ui.ctx().cumulative_pass_nr());
+        ui.data_mut(|d| d.insert_temp(pointed_place(), now));
+    }
     let fill = match (chosen, active) {
         (true, _) => theme::faded(color, 0.45),
         (_, true) => theme::LINE,
@@ -80,7 +134,34 @@ pub fn chip_at(ui: &Ui, rect: Rect, source: ModSource, text: &str, chosen: bool)
     let name = source_name(source);
     response
         .on_hover_cursor(egui::CursorIcon::Grab)
-        .on_hover_text(format!("{name}: drag it onto a knob to move that knob"))
+        .on_hover_ui(|ui| {
+            let moved = moved_names(sound, source);
+            ui.label(format!(
+                "{name}: drag it onto a knob to move that knob{moved}"
+            ));
+        })
+}
+
+/// What a source moves, as further lines for its hint: some of it may be on another page.
+fn moved_names(sound: &Sound, source: ModSource) -> String {
+    /// More would cover the knobs.
+    const SHOWN: usize = 6;
+    let mut names: Vec<&str> = Vec::new();
+    for id in sound.moved_by(source) {
+        let name = id.spec().name.as_str();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let mut text = String::new();
+    for name in names.iter().take(SHOWN) {
+        text += "\n• ";
+        text += name;
+    }
+    if names.len() > SHOWN {
+        text += &format!("\n… and {} more", names.len() - SHOWN);
+    }
+    text
 }
 
 /// The name of the source beside the mouse.
@@ -307,5 +388,94 @@ mod tests {
         assert!(follows_newest_note(&params, position));
         assert!(!follows_newest_note(&params, other));
         assert!(follows_newest_note(&params, ParamId::MASTER));
+    }
+
+    const LFO: ModSource = ModSource::Lfo(0);
+
+    #[test]
+    fn a_source_moves_what_it_is_assigned_to_or_lets_through() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let mut through = Assignment::new(ModSource::Wheel, ParamId::FILTER_RESONANCE);
+        through.via = Some(LFO);
+        let mut off = Assignment::new(LFO, ParamId::MASTER);
+        off.enabled = false;
+        let assignments = [
+            Assignment::new(LFO, ParamId::FILTER_CUTOFF),
+            through,
+            off,
+            Assignment::new(ModSource::Note, ParamId::SUB_LEVEL),
+        ];
+        let sound = Sound {
+            params: &params,
+            shared: &shared,
+            assignments: &assignments,
+        };
+        let moved: Vec<_> = sound.moved_by(LFO).collect();
+        assert_eq!(moved, [ParamId::FILTER_CUTOFF, ParamId::FILTER_RESONANCE]);
+        let names = moved_names(&sound, LFO);
+        assert_eq!(names.matches('\n').count(), 2, "{names}");
+        assert_eq!(moved_names(&sound, ModSource::Random), "");
+    }
+
+    #[test]
+    fn a_moved_knob_glows_and_others_do_not() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let sound = Sound {
+            params: &params,
+            shared: &shared,
+            assignments: &[Assignment::new(LFO, ParamId::FILTER_CUTOFF)],
+        };
+        let shapes = |id: ParamId, pointed: bool| {
+            let ctx = Context::default();
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                if pointed {
+                    let now = (LFO, ctx.cumulative_pass_nr());
+                    ctx.data_mut(|d| d.insert_temp(pointed_place(), now));
+                }
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::knob::knob(ui, &sound, id, theme::ACCENT_A);
+                    crate::number::number(ui, &sound, id, 80.0, theme::ACCENT_A);
+                });
+            });
+            output.shapes.len()
+        };
+        let cutoff = ParamId::FILTER_CUTOFF;
+        // One frame around the knob, one around the field.
+        assert_eq!(shapes(cutoff, true), shapes(cutoff, false) + 2);
+        let other = ParamId::FILTER_RESONANCE;
+        assert_eq!(shapes(other, true), shapes(other, false));
+    }
+
+    #[test]
+    fn only_the_source_under_the_mouse_lights_knobs_up() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let sound = Sound {
+            params: &params,
+            shared: &shared,
+            assignments: &[],
+        };
+        let ctx = Context::default();
+        let chip = Rect::from_min_size(Pos2::new(50.0, 50.0), vec2(40.0, 20.0));
+        let pointed = |mouse: Pos2| {
+            let mut seen = None;
+            // A control knows that the mouse is over it one picture later.
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0))),
+                    events: vec![egui::Event::PointerMoved(mouse)],
+                    ..egui::RawInput::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        seen = pointed_source(ctx);
+                        chip_at(ui, chip, &sound, LFO, "LFO 1", false);
+                    });
+                });
+            }
+            seen
+        };
+        assert_eq!(pointed(Pos2::new(5.0, 5.0)), None);
+        assert_eq!(pointed(chip.center()), Some(LFO));
+        assert_eq!(pointed(Pos2::new(5.0, 5.0)), None);
     }
 }
