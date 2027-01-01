@@ -85,7 +85,8 @@ fn list() -> Result<String, String> {
     for (library, own) in libraries.values().zip(&files) {
         let chosen = match chosen(&library.licence, own) {
             found if !found.is_empty() => found,
-            _ => vec![usual(library, &files)?],
+            // Git may have changed the ends of the lines in our own copies on Windows.
+            _ => vec![usual(library, &files)?.replace('\r', "")],
         };
         for text in chosen {
             texts.entry(text).or_default().insert(&library.name);
