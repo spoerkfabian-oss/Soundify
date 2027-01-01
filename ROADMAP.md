@@ -65,6 +65,14 @@ Chosen by the owner on 2026-12-31. The look stays as it is.
 - [x] Wavetable editor: formulas, morphing, several frames at once
 - [x] **Accepted when**: new filters follow their calculated curves and stay stable, and older sounds are unchanged
 
+## Phase 5d — Wishes
+Chosen by the owner on 2027-01-01, to be built only when the owner says so.
+- [ ] How far random sounds (🎲) go, from almost the same to completely new
+- [ ] Pointing at an LFO, envelope or macro lights up all knobs it moves
+- [ ] The exact value right beside a knob while it is turned
+- [ ] Pressed keys of the on-screen keyboard light up more clearly
+- [ ] README in the layout that all of the owner's apps share, with pictures (example data only) and a German version `README.de.md`
+
 ## Phase 6 — Presets
 Built by this session now (owner, 2026-12-27), after phase 5b.
 - [x] JSON presets (parameters by key, tables, modulation, curves) with a version number
