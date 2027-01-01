@@ -13,6 +13,12 @@ const WHITE_KEYS: [u8; 7] = [0, 2, 4, 5, 7, 9, 11];
 const BLACK_KEYS: [(u8, u8); 5] = [(1, 0), (3, 1), (6, 3), (8, 4), (10, 5)];
 const BLACK_HEIGHT: f32 = 0.62;
 const BLACK_WIDTH: f32 = 0.6;
+/// Colour of a key that is down, and how far its light reaches.
+const LIT: Color32 = Color32::from_rgb(0x1f, 0x8b, 0xff);
+const GLOW: f32 = 7.0;
+const NOTE_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 /// Computer keys and the semitones they play: the middle letter row is the white keys, the
 /// row above the black ones. Y and Z share a note, because they are swapped between
@@ -63,8 +69,9 @@ impl Keyboard {
         }
     }
 
-    /// Draws the piano. Returns the notes held now and those pressed since the last call.
-    pub fn show(&mut self, ui: &mut Ui, size: Vec2) -> (Keys, Keys) {
+    /// Draws the piano, with the notes lit that are held here or are `sounding`. Returns the
+    /// notes held here now and those pressed since the last call.
+    pub fn show(&mut self, ui: &mut Ui, size: Vec2, sounding: Keys) -> (Keys, Keys) {
         let (rect, response) = ui.allocate_exact_size(size, Sense::drag());
         let mouse = response
             .is_pointer_button_down_on()
@@ -82,7 +89,7 @@ impl Keyboard {
             .fold(0, |keys: Keys, note| keys | 1 << note);
         let pressed = held & !self.last;
         self.last = held;
-        self.paint(ui, rect, held);
+        self.paint(ui, rect, held | sounding);
         (held, pressed)
     }
 
@@ -109,24 +116,34 @@ impl Keyboard {
         });
     }
 
-    fn paint(&self, ui: &Ui, rect: Rect, held: Keys) {
+    fn paint(&self, ui: &Ui, rect: Rect, lit: Keys) {
         let painter = ui.painter();
         let border = Stroke::new(1.0_f32, theme::WELL);
-        let key = |area: Rect, note: u8, color: Color32| {
-            let lit = held >> note & 1 == 1;
-            let color = if lit { theme::ACCENT_MAIN } else { color };
+        let is_lit = |note: u8| lit >> note & 1 == 1;
+        let key = |area: Rect, color: Color32| {
             painter.rect(area, 2.0, color, border, StrokeKind::Inside);
         };
-        for (note, area) in white_keys(rect) {
-            key(area, note, theme::TEXT);
+        for (_, area) in white_keys(rect) {
+            key(area, theme::TEXT);
         }
-        for (note, area) in black_keys(rect) {
-            key(area, note, theme::BACKGROUND);
+        // Light falls on the white keys beside, never on the black ones in front.
+        for (note, area) in white_keys(rect).filter(|(note, _)| is_lit(*note)) {
+            lit_key(ui, rect, area, note);
+        }
+        for (_, area) in black_keys(rect) {
+            key(area, theme::BACKGROUND);
+        }
+        for (note, area) in black_keys(rect).filter(|(note, _)| is_lit(*note)) {
+            lit_key(ui, rect, area, note);
         }
         for octave in 0..OCTAVES {
             let Some((note, area)) = white_keys(rect).nth(usize::from(octave) * 7) else {
                 continue;
             };
+            if is_lit(note) {
+                // Its name stands there already.
+                continue;
+            }
             // The octave the computer keys play is marked.
             let (text, color) = if self.computer_keys && octave == self.octave {
                 (format!("C{} A", note / 12 - 1), theme::BACKGROUND)
@@ -137,6 +154,24 @@ impl Keyboard {
             painter.text(at, Align2::LEFT_BOTTOM, text, theme::small_font(), color);
         }
     }
+}
+
+/// A key that is down: coloured, with a light around it and its name.
+fn lit_key(ui: &Ui, piano: Rect, area: Rect, note: u8) {
+    let painter = ui.painter().with_clip_rect(piano);
+    let glow = egui::epaint::Shadow {
+        offset: [0, 0],
+        blur: 2 * GLOW as u8,
+        spread: 2,
+        color: LIT.gamma_multiply(0.7),
+    };
+    painter.add(glow.as_shape(area, 2.0));
+    let rim = Stroke::new(1.5_f32, theme::ACCENT_MAIN);
+    painter.rect(area, 2.0, LIT, rim, StrokeKind::Inside);
+    let name = NOTE_NAMES[usize::from(note % 12)];
+    let at = area.center_bottom() - vec2(0.0, 3.0);
+    let font = theme::small_font();
+    painter.text(at, Align2::CENTER_BOTTOM, name, font, Color32::WHITE);
 }
 
 fn white_width(rect: Rect) -> f32 {
@@ -215,7 +250,7 @@ mod tests {
         };
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                out = k.show(ui, vec2(840.0, 60.0));
+                out = k.show(ui, vec2(840.0, 60.0), 0);
             });
         });
         out
@@ -280,7 +315,7 @@ mod tests {
         let mut held = 1;
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                held = k.show(ui, vec2(840.0, 60.0)).0;
+                held = k.show(ui, vec2(840.0, 60.0), 0).0;
             });
         });
         assert_eq!(held, 0);

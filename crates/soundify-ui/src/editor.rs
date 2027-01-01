@@ -249,7 +249,7 @@ impl Editor {
         let spare = ui.available_height() - HINT_HEIGHT;
         let height = spare.clamp(KEYBOARD_HEIGHT, 3.0 * KEYBOARD_HEIGHT);
         let size = vec2(ui.available_width(), height);
-        let (held, pressed) = self.keyboard.show(ui, size);
+        let (held, pressed) = self.keyboard.show(ui, size, shared.sounding_keys());
         shared.set_keys(held, pressed);
         ui.label(
             RichText::new(self.hint)
