@@ -63,16 +63,17 @@ pub fn pointed_source(ctx: &Context) -> Option<ModSource> {
 
 /// Lights a control up while the mouse points at a source that moves it.
 pub fn light_up(ui: &Ui, rect: Rect, sound: &Sound, id: ParamId) {
+    light_up_for(ui, rect, sound, |target| target == id);
+}
+
+/// The same for a button that leads to some controls: `leads_to` tells which.
+pub fn light_up_for(ui: &Ui, rect: Rect, sound: &Sound, leads_to: impl Fn(ParamId) -> bool) {
     let Some(source) = pointed_source(ui.ctx()) else {
         return;
     };
-    if sound.moved_by(source).any(|target| target == id) {
-        paint_light(ui, rect, source);
+    if !sound.moved_by(source).any(leads_to) {
+        return;
     }
-}
-
-/// A glowing frame in the colour of a source.
-pub fn paint_light(ui: &Ui, rect: Rect, source: ModSource) {
     let color = source_color(source);
     let (fill, line) = (theme::faded(color, 0.18), Stroke::new(1.5_f32, color));
     ui.painter().rect(rect, 6.0, fill, line, StrokeKind::Inside);
@@ -133,10 +134,12 @@ pub fn chip_at(
     let name = source_name(source);
     response
         .on_hover_cursor(egui::CursorIcon::Grab)
-        .on_hover_text(format!(
-            "{name}: drag it onto a knob to move that knob{}",
-            moved_names(sound, source)
-        ))
+        .on_hover_ui(|ui| {
+            let moved = moved_names(sound, source);
+            ui.label(format!(
+                "{name}: drag it onto a knob to move that knob{moved}"
+            ));
+        })
 }
 
 /// What a source moves, as further lines for its hint: some of it may be on another page.
@@ -412,6 +415,35 @@ mod tests {
         let names = moved_names(&sound, LFO);
         assert_eq!(names.matches('\n').count(), 2, "{names}");
         assert_eq!(moved_names(&sound, ModSource::Random), "");
+    }
+
+    #[test]
+    fn a_moved_knob_glows_and_others_do_not() {
+        let (params, shared) = (ParamStore::default(), SharedState::default());
+        let sound = Sound {
+            params: &params,
+            shared: &shared,
+            assignments: &[Assignment::new(LFO, ParamId::FILTER_CUTOFF)],
+        };
+        let shapes = |id: ParamId, pointed: bool| {
+            let ctx = Context::default();
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                if pointed {
+                    let now = (LFO, ctx.cumulative_pass_nr());
+                    ctx.data_mut(|d| d.insert_temp(pointed_place(), now));
+                }
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::knob::knob(ui, &sound, id, theme::ACCENT_A);
+                    crate::number::number(ui, &sound, id, 80.0, theme::ACCENT_A);
+                });
+            });
+            output.shapes.len()
+        };
+        let cutoff = ParamId::FILTER_CUTOFF;
+        // One frame around the knob, one around the field.
+        assert_eq!(shapes(cutoff, true), shapes(cutoff, false) + 2);
+        let other = ParamId::FILTER_RESONANCE;
+        assert_eq!(shapes(other, true), shapes(other, false));
     }
 
     #[test]

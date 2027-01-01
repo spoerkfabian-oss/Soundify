@@ -85,7 +85,7 @@ An envelope is what happens after you press a key. **ENV 1** is the volume of ev
 Modulation means: a knob moves by itself. That is what brings a sound to life.
 - Take **LFO 1** with the mouse and drop it onto a knob. The ring around the knob shows how far it moves.
 - Click the knob with the right mouse button to change or remove that.
-- Point at a source with the mouse: every knob it moves lights up. If a page button lights up too, there are more on that page.
+- Point at a source with the mouse: every knob it moves lights up. If a button like **FX** or **ENV 1** lights up too, there are more behind it.
 - The page **MATRIX** lists all of them. There, **via** lets a second source decide how much arrives: for example the **WHEEL** that brings an LFO in. **Curve** bends the way.
 > A wobbling bass | a_position 67 %; a_octave -1; f_type Low 24; f_cutoff 300 Hz; f_resonance 25 %; lfo_1_sync_rate 1/8; lfo_1 > f_cutoff 40 %
 = lfo_1_sync_rate filter_cutoff

@@ -85,7 +85,7 @@ Eine Hüllkurve ist das, was nach dem Tastendruck passiert. **ENV 1** ist die La
 Modulation heißt: Ein Regler bewegt sich von selbst. Das macht einen Klang lebendig.
 - Nimm **LFO 1** mit der Maus und lass ihn auf einem Regler los. Der Ring um den Regler zeigt, wie weit er sich bewegt.
 - Mit der rechten Maustaste auf dem Regler änderst oder entfernst du das wieder.
-- Zeig mit der Maus auf eine Quelle: Alle Regler, die sie bewegt, leuchten auf. Leuchtet auch der Knopf einer anderen Seite, sind dort noch welche.
+- Zeig mit der Maus auf eine Quelle: Alle Regler, die sie bewegt, leuchten auf. Leuchtet auch ein Knopf wie **FX** oder **ENV 1**, sind dahinter noch welche.
 - Die Seite **MATRIX** zeigt alle zusammen. Mit **via** bestimmt dort eine zweite Quelle, wie viel ankommt: zum Beispiel das **WHEEL**, das einen LFO erst hereinholt. **Curve** biegt den Weg.
 > Ein wackelnder Bass | a_position 67 %; a_octave -1; f_type Low 24; f_cutoff 300 Hz; f_resonance 25 %; lfo_1_sync_rate 1/8; lfo_1 > f_cutoff 40 %
 = lfo_1_sync_rate filter_cutoff

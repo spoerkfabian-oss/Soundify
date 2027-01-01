@@ -7,7 +7,7 @@ use soundify_model::{patch, Format, ParamAccess, ParamId, SharedState};
 use crate::knob::{knob, KNOB_WIDTH};
 use crate::number::number;
 use crate::room_menu::RoomMenu;
-use crate::sources::Sound;
+use crate::sources::{light_up_for, Sound};
 use crate::theme;
 
 const LIST_WIDTH: f32 = 176.0;
@@ -64,9 +64,9 @@ impl EffectsPanel {
             let layout = egui::Layout::top_down(egui::Align::Min);
             ui.allocate_ui_with_layout(vec2(LIST_WIDTH, height), layout, |ui| {
                 ui.spacing_mut().item_spacing = vec2(CHAIN_GAP, CHAIN_GAP);
-                self.chains(ui);
+                self.chains(ui, sound);
                 let rest = height - CHAIN_HEIGHT - CHAIN_GAP;
-                self.list(ui, sound.params, &effects, rest);
+                self.list(ui, sound, &effects, rest);
             });
             let size = vec2(ui.available_width(), height);
             let layout = egui::Layout::top_down(egui::Align::Min);
@@ -86,7 +86,7 @@ impl EffectsPanel {
     }
 
     /// The buttons that choose the chain.
-    fn chains(&mut self, ui: &mut Ui) {
+    fn chains(&mut self, ui: &mut Ui, sound: &Sound) {
         ui.horizontal(|ui| {
             for (chain, name) in CHAIN_NAMES.iter().enumerate() {
                 let chosen = self.chain == chain;
@@ -101,7 +101,13 @@ impl EffectsPanel {
                     "Effects of their own, for sources that the page MIX sends here, or \
                      for parts of the main sound (SPLIT)"
                 };
-                if ui.add(button).on_hover_text(hint).clicked() {
+                let button = ui.add(button);
+                if !chosen {
+                    light_up_for(ui, button.rect, sound, |id| {
+                        id.chain_and_effect().is_some_and(|(c, _)| c == chain)
+                    });
+                }
+                if button.on_hover_text(hint).clicked() {
                     self.chain = chain;
                     self.dragged = None;
                 }
@@ -110,14 +116,8 @@ impl EffectsPanel {
     }
 
     /// The effects from the first to the last. Dragging changes the order.
-    fn list(
-        &mut self,
-        ui: &mut Ui,
-        params: &dyn ParamAccess,
-        effects: &EffectSettings,
-        height: f32,
-    ) {
-        let chain = self.chain;
+    fn list(&mut self, ui: &mut Ui, sound: &Sound, effects: &EffectSettings, height: f32) {
+        let (params, chain) = (sound.params, self.chain);
         let (rect, _) = ui.allocate_exact_size(vec2(LIST_WIDTH, height), Sense::hover());
         let count = EFFECTS as f32;
         let row_height = (height + ROW_GAP) / count - ROW_GAP;
@@ -148,6 +148,12 @@ impl EffectsPanel {
                 on,
                 held || response.hovered(),
             );
+            if !on {
+                // Its knobs only come when it is switched on.
+                light_up_for(ui, rect, sound, |id| {
+                    id.chain_and_effect() == Some((chain, Some(which)))
+                });
+            }
             response
                 .on_hover_cursor(CursorIcon::Grab)
                 .on_hover_text("Click: on or off\nDrag up or down: change the order");
