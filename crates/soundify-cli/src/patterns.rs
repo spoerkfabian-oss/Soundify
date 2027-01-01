@@ -25,8 +25,9 @@ pub fn describe(sound: &Sound) -> Result<Value> {
             let notes = clip.notes().iter().map(|n| {
                 json!({
                     "key": n.note,
-                    "start": short(n.start),
-                    "length": short(n.length),
+                    // Exact, or the shortest note would come out as too short.
+                    "start": n.start,
+                    "length": n.length,
                     "velocity": short(n.velocity),
                     "chance": short(n.chance),
                 })

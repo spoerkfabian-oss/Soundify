@@ -153,8 +153,8 @@ pub const COMMANDS: &[Command] = &[
         name: "set_patterns",
         description: "Writes patterns for the sequencer: melodies, basslines, chords. Patterns that are \
             not given stay as they are. Returns all patterns before and now. To hear one, set the \
-            parameters seq_enabled and seq_pattern; then a key plays it, C4 as written and other \
-            keys higher or lower.",
+            parameters seq_enabled and seq_pattern; then, with seq_start at Key, a key plays it, C4 as \
+            written and other keys higher or lower.",
         read_only: false,
         arguments: &[needed("patterns", "object", patterns::PATTERNS)],
         action: set_patterns,
@@ -417,7 +417,8 @@ fn get_sound(session: &mut Session, arguments: &Value) -> Result<Done> {
         "in": if session.app_is_open() { "the open app" } else { "this session" },
         "parameters": parameters,
         "modulation": modulation::describe(&sound)?,
-        "patterns": patterns::describe(&sound)?,
+        // Those of a newer version must not hide the rest of the sound.
+        "patterns": patterns::describe(&sound).unwrap_or_else(|e| json!(format!("{e:#}"))),
     });
     for (which, name) in ["own_wavetable_a", "own_wavetable_b", "own_wavetable_c"]
         .iter()
@@ -871,7 +872,7 @@ mod tests {
         let silent = run(s, "render", render.clone()).unwrap();
         let bass = json!({"beats": 2, "notes": [
             {"key": "A2", "start": 0, "length": 0.5},
-            {"key": 47, "start": 1.5, "length": 0.25, "velocity": 0.5, "chance": 0.25},
+            {"key": 47, "start": 1.5, "length": 0.015625, "velocity": 0.5, "chance": 0.25},
         ]});
         let given = json!({"patterns": {"3": bass, "12": bass}});
         let first = run(s, "set_patterns", given).unwrap();
@@ -906,6 +907,20 @@ mod tests {
             assert!(format!("{problem:#}").contains(hint), "{problem:#}");
         }
         assert_eq!(run(s, "get_sound", json!({})).unwrap()["patterns"], kept);
+    }
+
+    #[test]
+    fn patterns_of_a_newer_version_are_kept_and_hide_nothing_else() {
+        let s = &mut session();
+        // The connection refuses them, so only the app can have them.
+        let mut sound = s.sound().unwrap();
+        sound.clips = Some(r#"{"format":99}"#.into());
+        assert!(patterns::describe(&sound).is_err());
+        assert!(patterns::read(&sound, &json!({"1": null})).is_err());
+        let notes = phrase::read(&Value::Null).unwrap();
+        assert!(render::render(&sound, &notes, 0.1).is_ok());
+        sound.positions[ParamId::sequencer().enabled.index()] = 1.0;
+        assert!(render::render(&sound, &notes, 0.1).is_err());
     }
 
     #[test]
