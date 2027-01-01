@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use egui::{pos2, vec2, Align2, Color32, Pos2, Response, Sense, Shape, Stroke, Ui};
 use soundify_model::{ParamAccess, ParamId, ParamSpec};
 
-use crate::sources::{assignment_menu, paint_movement, take_dropped, Sound};
+use crate::sources::{assignment_menu, light_up, paint_movement, take_dropped, Sound};
 use crate::theme;
 
 /// Width of a knob with its texts.
@@ -33,6 +33,7 @@ pub fn knob(ui: &mut Ui, sound: &Sound, id: ParamId, accent: Color32) -> Respons
     let movement = -response.drag_delta().y / DRAG_POINTS;
     respond(ui, &response, params, id, movement);
 
+    light_up(ui, rect, sound, id);
     let active = response.hovered() || response.dragged();
     let shown = params.get(id);
     paint(

@@ -4,8 +4,8 @@ use egui::{pos2, vec2, Color32, Frame, Margin, Pos2, RichText, Ui, Vec2};
 use std::sync::Arc;
 
 use soundify_dsp::{
-    LfoShape, ModSource, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS, LFO_SHAPES,
-    LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
+    LfoShape, ModSource, Part, Tables, Wavetable, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS,
+    LFO_SHAPES, LOOP_MODES, MACRO_COUNT, OSCILLATOR_COUNT, OSCILLATOR_KINDS,
 };
 use soundify_files::Downloads;
 use soundify_model::{
@@ -31,7 +31,7 @@ use crate::number::number;
 use crate::preset_panel::Presets;
 use crate::sample_panel::SamplePanel;
 use crate::scope_view::ScopeView;
-use crate::sources::{source_chip, Sound};
+use crate::sources::{paint_light, pointed_source, source_chip, Sound};
 use crate::table_editor::TableEditor;
 use crate::theme;
 use crate::wave_view::WaveView;
@@ -259,7 +259,8 @@ impl Editor {
     }
 
     /// Chooses what the large area in the middle shows.
-    fn tabs(&mut self, ui: &mut Ui) {
+    fn tabs(&mut self, ui: &mut Ui, sound: &Sound) {
+        let pointed = pointed_source(ui.ctx());
         ui.spacing_mut().item_spacing.x = 4.0;
         for (tab, name, hint) in [
             (Tab::Oscillators, "OSC", "Oscillators and filters"),
@@ -285,7 +286,14 @@ impl Editor {
             let button = egui::Button::new(text)
                 .selected(self.tab == tab)
                 .min_size(vec2(40.0, 28.0));
-            if ui.add(button).on_hover_text(hint).clicked() {
+            let button = ui.add(button);
+            // Some of what a source moves may be on another page.
+            if let Some(source) = pointed.filter(|_| self.tab != tab) {
+                if sound.moved_by(source).any(|id| tab_of(id) == Some(tab)) {
+                    paint_light(ui, button.rect, source);
+                }
+            }
+            if button.on_hover_text(hint).clicked() {
                 self.tab = tab;
             }
         }
@@ -323,7 +331,7 @@ impl Editor {
                     ui.add_space(26.0);
                     self.book.button(ui);
                 });
-                ui.horizontal(|ui| self.tabs(ui));
+                ui.horizontal(|ui| self.tabs(ui, sound));
             });
             ui.add_space(4.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -359,7 +367,7 @@ impl Editor {
                         (ModSource::Note, "NOTE"),
                         (ModSource::Wheel, "WHEEL"),
                     ] {
-                        source_chip(ui, source, name, false);
+                        source_chip(ui, sound, source, name, false);
                     }
                 });
                 let size = vec2(ui.available_width().max(20.0), 74.0);
@@ -386,7 +394,7 @@ impl Editor {
         section(ui, |ui| {
             ui.horizontal(|ui| {
                 let sources = (0..=EXTRA_ENVELOPES).map(ModSource::Envelope);
-                choose(ui, "ENV", sources, &mut self.envelope);
+                choose(ui, sound, "ENV", sources, &mut self.envelope);
                 if self.envelope == 0 {
                     ui.label(
                         RichText::new("Volume")
@@ -418,7 +426,7 @@ impl Editor {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     let sources = (0..LFO_COUNT).map(ModSource::Lfo);
-                    choose(ui, "LFO", sources, &mut self.lfo);
+                    choose(ui, sound, "LFO", sources, &mut self.lfo);
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
@@ -519,14 +527,29 @@ fn self_test(ui: &mut Ui, shared: &SharedState) {
     }
 }
 
+/// The page with a knob that sources can move. None for those that all pages show.
+fn tab_of(id: ParamId) -> Option<Tab> {
+    match id.part()? {
+        Part::Oscillator(_) | Part::Filter(_) => Some(Tab::Oscillators),
+        Part::Effects => Some(Tab::Effects),
+        Part::Sub | Part::Noise | Part::Amp | Part::Master => None,
+    }
+}
+
 /// Names of sources of the same kind: a click shows one, dragging assigns it.
-fn choose(ui: &mut Ui, kind: &str, sources: impl Iterator<Item = ModSource>, chosen: &mut usize) {
+fn choose(
+    ui: &mut Ui,
+    sound: &Sound,
+    kind: &str,
+    sources: impl Iterator<Item = ModSource>,
+    chosen: &mut usize,
+) {
     for (i, source) in sources.enumerate() {
         let name = match i {
             0 => format!("{kind} 1"),
             i => (i + 1).to_string(),
         };
-        if source_chip(ui, source, &name, i == *chosen).clicked() {
+        if source_chip(ui, sound, source, &name, i == *chosen).clicked() {
             *chosen = i;
         }
     }
