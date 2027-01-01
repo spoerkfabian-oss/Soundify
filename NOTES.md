@@ -122,6 +122,7 @@
 | 2027-01-01 | Right click on 🎲 opens the slider for its wildness instead of changing the sound at once. From 30 % on, whole parts come from a random sound; below 100 % the assignments, patterns and macros stay (the settings of ENV 2, LFO 1 and LFO 2 can change) | one place for everything between "the same" and "new"; whole parts fit together better than single knobs far away |
 | 2027-01-01 | The piano lights every note that the engine holds, also from MIDI, a DAW or a pattern, in its own stronger blue with the note's name | owner's wish for clearer keys; before, only keys played on the screen were lit |
 | 2027-01-01 | README in the shared layout, in English and German; the long manual is `docs/GUIDE.md`, in English only | owner's wish; the learning book inside the program is there in both languages. Pictures: the window at 2360 x 1450 with a fresh settings folder, made 1600 wide |
+| 2027-01-01 | Each sound source has a panel in its own colour, grey while it is off; on a knob, a coloured arc leads from its place to the value that sounds | owner's wish, after seeing a picture of it |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.

@@ -575,6 +575,33 @@ pub(crate) fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// A panel in the colour of its sound source, so that sources are easy to tell apart. Grey and
+/// flat while the source is off.
+fn source_panel(ui: &mut Ui, accent: Color32, on: bool, content: impl FnOnce(&mut Ui)) {
+    let (fill, edge) = if on {
+        let fill = theme::tinted(theme::PANEL, accent, 0.07);
+        (fill, theme::tinted(theme::PANEL, accent, 0.45))
+    } else {
+        let fill = theme::tinted(theme::PANEL, theme::BACKGROUND, 0.5);
+        (fill, theme::tinted(theme::PANEL, theme::LINE, 0.6))
+    };
+    let frame = panel()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0_f32, edge))
+        // One less than other panels, for the line around it.
+        .inner_margin(Margin::same(9));
+    let rect = frame.show(ui, content).response.rect;
+    if on {
+        let top = egui::Rect::from_min_size(rect.min, vec2(rect.width(), 3.0));
+        let round = egui::CornerRadius {
+            nw: 6,
+            ne: 6,
+            ..egui::CornerRadius::ZERO
+        };
+        ui.painter().rect_filled(top, round, accent);
+    }
+}
+
 pub(crate) fn title(ui: &mut Ui, text: &str, color: Color32) {
     ui.label(
         RichText::new(text)
@@ -604,7 +631,8 @@ fn oscillator(
     let accent = if on { accent } else { theme::TEXT_DIM };
     let oscillators = patch(|id| params.get(id)).oscillators;
     let kind = oscillators[which as usize].kind;
-    section(ui, |ui| {
+    source_panel(ui, accent, on, |ui| {
+        ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             switch(ui, params, id(OscParam::Enabled));
             kind_menu(ui, sound, which, kind, name, accent);
@@ -769,7 +797,7 @@ fn small_source(
     let params = sound.params;
     let on = params.get(enabled) >= 0.5;
     let accent = if on { accent } else { theme::TEXT_DIM };
-    panel().show(ui, |ui| {
+    source_panel(ui, accent, on, |ui| {
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 switch(ui, params, enabled);
