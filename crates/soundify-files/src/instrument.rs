@@ -140,22 +140,28 @@ fn read_file(path: &Path, most: u64) -> Option<Vec<u8>> {
 /// not read just anything. Many come from systems that do not tell capitals apart.
 fn find(folder: &Path, name: &str) -> Option<PathBuf> {
     let mut place = folder.to_owned();
-    let mut depth = 0;
+    // Folders entered, and whether the way went out of `folder`.
+    let (mut entered, mut outside) = (0, false);
     let parts = name.split(['/', '\\']);
     for part in parts.filter(|p| !p.is_empty() && *p != ".") {
         if part == ".." {
-            depth -= 1;
-            if depth < -1 {
+            if entered > 0 {
+                // Back to where the name was found, also if it is a link.
+                entered -= 1;
+                place.pop();
+            } else if outside {
                 return None;
+            } else {
+                outside = true;
+                place.push(part);
             }
-            place.push(part);
             continue;
         }
         // The name of a drive would lead away from the folder.
         if cfg!(windows) && part.contains(':') {
             return None;
         }
-        depth += 1;
+        entered += 1;
         let next = place.join(part);
         if next.exists() {
             place = next;
@@ -340,6 +346,14 @@ mod tests {
             &far,
         ] {
             assert!(!found(name), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(all.join("Disk/Deep")).unwrap();
+            std::fs::write(all.join("Disk/Deep/c.wav"), "x").unwrap();
+            std::os::unix::fs::symlink(all.join("Disk/Deep"), folder.join("Link")).unwrap();
+            assert!(found("Link/c.wav"));
+            assert!(!found("Link/../../far.wav") && !found("../Programs/Link/../../far.wav"));
         }
         std::fs::remove_dir_all(&all).unwrap();
     }
