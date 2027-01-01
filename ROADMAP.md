@@ -69,7 +69,7 @@ Chosen by the owner on 2026-12-31. The look stays as it is.
 Chosen by the owner on 2027-01-01, to be built only when the owner says so.
 - [x] How far random sounds (🎲) go, from almost the same to completely new
 - [x] Pointing at an LFO, envelope or macro lights up all knobs it moves
-- [ ] The exact value right beside a knob while it is turned
+- [x] The exact value right beside a knob while it is turned
 - [ ] Pressed keys of the on-screen keyboard light up more clearly
 - [ ] README in the layout that all of the owner's apps share, with pictures (example data only) and a German version `README.de.md`
 - [ ] Knobs show live, and more clearly than the ring and dot of today, how an LFO, envelope or macro moves them (ask the owner what is missing)
