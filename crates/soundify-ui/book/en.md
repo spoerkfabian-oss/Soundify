@@ -10,6 +10,7 @@ Soundify makes sound out of small waves that repeat very fast. You choose the wa
 Click the name at the top, in the middle. There are about 150 sounds in groups, with a search. One click loads one.
 - **MACRO 1** opens the filter in most of them. **MACRO 2**, **3** and **4** change reverb, echo and distortion where a sound has them.
 - To keep a sound of your own, type a name on that page and click **Save**.
+- **🎲** rolls a new sound. With the right mouse button it changes the knobs of this one only a little.
 - The arrow **⟲** at the top undoes everything, also what this book loads.
 
 # Oscillators and waves
@@ -26,6 +27,10 @@ Turn **WT POS** while you hold a key. The picture of the wave follows. With **�
 ## Two at once
 Switch **OSC B** on with the little box beside its name. Another octave or a few cents of **FINE** make the sound richer.
 > Two oscillators | a_position 67 %; b_position 67 %; b_octave -1; b_fine 7; sub_level -6 dB
+## Waves of your own
+**Edit** above the picture opens the workshop: draw with the mouse, load a file or write a **Formula**. At the bottom are all pictures of the row; Shift + click chooses several.
+- **Examples** has ready-made formulas. **Choose all**, then **Draw**: the whole row is drawn.
+- **Morph** fills the row up with pictures in between, **Change** smooths, turns around and makes louder.
 
 # Warps
 A warp bends the wave itself. Each oscillator has two of them: the two menus below the picture, and the knobs **WARP 1** and **WARP 2**.
@@ -60,6 +65,8 @@ A filter takes a part of the sound away. **Low** lets the deep part through, **H
 > A filter that speaks | a_position 67 %; f_type Vowel; f_cutoff 600 Hz; f_resonance 60 %
 Load one of them, then turn:
 = filter_cutoff filter_resonance filter_drive
+Some types have one more knob, **MORPH**. With **Morph Band** it goes from low over band to high, with **Two Peaks** it moves the second peak away.
+> Two peaks on a walk | a_position 67 %; a_unison 5; f_type Two Peaks; f_cutoff 500 Hz; f_resonance 90 %; lfo_1_sync_rate 1 bar; lfo_1 > f_morph 80 % one way
 The coloured buttons **A B C SUB NOISE** choose what goes through the filter. With **2** you reach the second filter.
 
 # Envelopes
@@ -78,7 +85,7 @@ An envelope is what happens after you press a key. **ENV 1** is the volume of ev
 Modulation means: a knob moves by itself. That is what brings a sound to life.
 - Take **LFO 1** with the mouse and drop it onto a knob. The ring around the knob shows how far it moves.
 - Click the knob with the right mouse button to change or remove that.
-- The page **MATRIX** lists all of them.
+- The page **MATRIX** lists all of them. There, **via** lets a second source decide how much arrives: for example the **WHEEL** that brings an LFO in. **Curve** bends the way.
 > A wobbling bass | a_position 67 %; a_octave -1; f_type Low 24; f_cutoff 300 Hz; f_resonance 25 %; lfo_1_sync_rate 1/8; lfo_1 > f_cutoff 40 %
 = lfo_1_sync_rate filter_cutoff
 ## What can move a knob
@@ -86,6 +93,7 @@ Modulation means: a knob moves by itself. That is what brings a sound to life.
 - An **ENV** runs once for every note.
 - A **MACRO** is a knob for your hand. Drop it onto several knobs, and one turn moves them all.
 - **VELO** is how hard you press a key, **NOTE** which key it is, **WHEEL** the wheel of a MIDI keyboard.
+- **Aftertouch** is how hard you go on pressing, **Random** one value by chance for every note. Both are in the menu of the right mouse button on a knob and in the **MATRIX**.
 > A slow, breathing pad | a_position 30 %; a_table Harmonic Sweep; a_unison 5; amp_attack 600 ms; amp_release 1.2 s; f_type Low 12; f_cutoff 1.5 kHz; lfo_1_sync Off; lfo_1_rate 0.15 Hz; lfo_1 > a_position 25 %; rev_mix 30 %
 
 # Effects

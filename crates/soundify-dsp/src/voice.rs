@@ -5,7 +5,7 @@ use crate::controls::{ControlInput, Controls, OwnControls};
 use crate::envelope::{Envelope, EnvelopeRates};
 use crate::filter::{pass_on, route, send, Filter, FilterBlock, Way};
 use crate::modulation::{
-    BlockTime, FreeLfos, Modulation, ModulationState, NoteInput, NoteModulation,
+    BlockTime, FreeLfos, Hands, Modulation, ModulationState, NoteInput, NoteModulation,
 };
 use crate::noise::{Noise, NoiseBlock};
 use crate::oscillator::{Oscillator, OscillatorBlock, StereoBlock, Waves};
@@ -188,7 +188,7 @@ impl Voice {
         &mut self,
         modulation: &Modulation,
         free: &FreeLfos,
-        wheel: f32,
+        hands: Hands,
         time: &BlockTime,
         patch: &mut Patch,
     ) -> Option<ModulationState> {
@@ -198,25 +198,25 @@ impl Voice {
         if !modulation.is_used() && !self.controls.is_used() {
             return None;
         }
-        let input = self.note_input(wheel);
+        let input = self.note_input(hands);
         Some(
             self.modulation
                 .advance(modulation, free, &input, time, patch),
         )
     }
 
-    fn note_input(&self, wheel: f32) -> NoteInput {
+    fn note_input(&self, hands: Hands) -> NoteInput {
         NoteInput {
             amp: self.envelope.level(),
             velocity: self.velocity,
             note: self.note,
-            wheel,
+            hands,
         }
     }
 
     /// The envelopes and LFOs of this note, to go on with them after its end.
-    pub fn modulation(&self, wheel: f32) -> (NoteModulation, NoteInput) {
-        (self.modulation, self.note_input(wheel))
+    pub fn modulation(&self, hands: Hands) -> (NoteModulation, NoteInput) {
+        (self.modulation, self.note_input(hands))
     }
 
     /// What this note does during a block if it is modulated. `before` are the controls of

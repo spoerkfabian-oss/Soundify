@@ -152,6 +152,7 @@ fn everything_on_the_audio_thread_is_free_of_allocations() {
             resonance: (i % 11) as f32 / 10.0,
             drive: (i % 4) as f32 / 3.0,
             key_tracking: (i % 3) as f32 / 2.0,
+            morph: (i % 7) as f32 / 6.0,
             sources: std::array::from_fn(|s| (i / 6 + f) % 6 != s),
         });
         patch.filters_in_series = i / 8 % 2 == 0;

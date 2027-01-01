@@ -28,6 +28,7 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
         for status in [0x90, 0x80, 0xE0] {
             keyboard.receive(&[status, byte, (i % 128) as u8]);
         }
+        keyboard.receive(&[0xD0, byte]);
         for controller in [1, 64, 121, 123] {
             if i % u32::from(controller) == 0 {
                 keyboard.receive(&[0xB0, controller, byte]);
@@ -46,6 +47,12 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
             for (target, source) in targets.zip(sources) {
                 shared.matrix().assign(source, *target);
             }
+            shared.matrix().edit(|all| {
+                for (a, via) in all.iter_mut().zip(ModSource::all().cycle().skip(3)) {
+                    a.via = (a.source != via).then_some(via);
+                    a.curve = f32::from(byte) / 64.0 - 1.0;
+                }
+            });
         }
         // Every pattern changes while it plays, and every tenth has no notes.
         let notes = (0..i * 7 % 10).map(|n| ClipNote {
@@ -76,6 +83,7 @@ fn midi_modulation_and_effects_are_free_of_allocations() {
             );
             instrument.note_on(byte, 1.0);
             instrument.midi(MidiMessage::PitchBend(value));
+            instrument.midi(MidiMessage::Pressure(value));
             // Seldom enough for the notes to be heard.
             for controller in [1, 64, 121, 123].into_iter().filter(|c| i % c == 0) {
                 if let Some(m) = MidiMessage::from_controller(controller as u8, value) {

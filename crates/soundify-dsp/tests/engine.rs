@@ -161,6 +161,8 @@ fn a_note_raised_by_modulation_has_no_audible_aliasing() {
             ..Modulation::default()
         };
         modulation.routes[0] = Some(Route {
+            via: None,
+            curve: 0.0,
             source: ModSource::Velocity,
             target: 0,
             part: Part::Oscillator(0),
@@ -1191,7 +1193,12 @@ fn every_filter_type_has_the_calculated_curve() {
     let db = |gain: f32| 20.0 * gain.max(1.0e-4).log10();
     for kind in FILTER_TYPES {
         for (cutoff, resonance) in [(300.0, 0.0), (1_000.0, 0.5), (4_000.0, 1.0)] {
-            let p = filtered(kind, cutoff, resonance);
+            let mut p = filtered(kind, cutoff, resonance);
+            // The start, the middle and the end.
+            p.filters[0].morph = resonance;
+            if kind.starts_with("Dirty") {
+                p.oscillators[0].level = 0.004;
+            }
             for note in (24..=128).step_by(8).filter(|n| *n < 128) {
                 let measured = db(measured_gain(p, note));
                 let wanted = db(filter_gain(&p.filters[0], hz(note), RATE));
@@ -1226,6 +1233,70 @@ fn slopes_and_cutoff_are_as_named() {
     }
     for kind in ["Notch 12", "Notch 24"] {
         assert!(db(kind, 1_000.0) < -60.0);
+    }
+}
+
+#[test]
+fn morph_goes_from_low_over_band_or_notch_to_high_and_moves_the_second_cutoff() {
+    let db = |kind: &str, morph: f32, hz: f32| {
+        let mut p = filtered(kind, 1_000.0, 0.0);
+        p.filters[0].morph = morph;
+        20.0 * filter_gain(&p.filters[0], hz, RATE).log10()
+    };
+    for slope in [12, 24] {
+        for (morph, plain) in [(0.0, "Low"), (0.5, "Band"), (1.0, "High")] {
+            for hz in [100.0, 1_000.0, 6_000.0] {
+                let wanted = db(&format!("{plain} {slope}"), 0.0, hz);
+                let found = db(&format!("Morph Band {slope}"), morph, hz);
+                // The two stages differ, those of the plain band do not: 3 dB beside the top.
+                let most = if (plain, slope) == ("Band", 24) {
+                    3.1
+                } else {
+                    0.1
+                };
+                assert!(
+                    (found - wanted).abs() < most,
+                    "{plain} {slope} {hz}: {found}"
+                );
+            }
+        }
+        let notch = format!("Morph Notch {slope}");
+        assert!(db(&notch, 0.5, 1_000.0) < -60.0 && db(&notch, 0.5, 50.0) > -0.5);
+        assert!(db(&notch, 0.0, 50.0) > -0.5 && db(&notch, 1.0, 50.0) < -20.0);
+    }
+    assert!(db("Two Notches", 0.4, 1_000.0) < -60.0);
+    assert!(db("Two Notches", 0.4, 4_000.0) < -30.0);
+    assert!(db("Two Notches", 0.0, 4_000.0) > -3.0);
+    assert!(db("Wide Band", 0.6, 4_000.0) > -1.0 && db("Wide Band", 0.0, 8_000.0) < -20.0);
+}
+
+#[test]
+fn a_ring_modulator_makes_sum_and_difference() {
+    let mut p = filtered("Ring Mod", 1_000.0, 0.0);
+    p.oscillators[0].position = 0.0; // sine
+    let mut e = engine(p);
+    e.note_on(81, 1.0); // 880 Hz
+    render(&mut e, 4_800);
+    let (l, _) = render(&mut e, 48_000);
+    let tone = |hz: f32| {
+        let turn = |i: usize| std::f32::consts::TAU * (hz * i as f32 / RATE).fract();
+        let sum = |f: fn(f32) -> f32| l.iter().enumerate().map(|(i, s)| s * f(turn(i))).sum();
+        let (a, b): (f32, f32) = (sum(f32::sin), sum(f32::cos));
+        a.hypot(b)
+    };
+    let (difference, sum, plain) = (tone(120.0), tone(1_880.0), tone(880.0));
+    assert!((difference / sum - 1.0).abs() < 0.05, "{difference} {sum}");
+    assert!(plain < 0.01 * sum, "{plain} {sum}");
+}
+
+#[test]
+fn distorted_filters_have_no_audible_aliasing() {
+    for kind in ["Dirty 12", "Dirty 24"] {
+        for (note, resonance) in [(45, 0.6), (81, 0.6), (93, 0.3)] {
+            let p = filtered(kind, 3_000.0, resonance);
+            let db = worst_alias_db(p, note);
+            assert!(db < -60.0, "{kind}, note {note}: alias at {db:.1} dB");
+        }
     }
 }
 
@@ -1308,6 +1379,7 @@ fn fast_sweeps_at_full_resonance_stay_stable() {
         let mut worst = 0.0_f32;
         for i in 0..3_000 {
             p.filters[0].cutoff_hz = if i % 2 == 0 { 20.0 } else { 20_000.0 };
+            p.filters[0].morph = (i % 3) as f32 / 2.0;
             e.set_patch(p);
             let (l, _) = render(&mut e, 1 + i % 90);
             assert!(l.iter().all(|s| s.is_finite()));

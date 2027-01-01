@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use soundify_dsp::{LfoPoint, LfoShape, ModSource, Transport, MAX_ROUTES};
-use soundify_model::{Assignment, Instrument, OscParam, Oscillator, ParamId, SharedState};
+use soundify_model::{
+    Assignment, Instrument, MidiMessage, OscParam, Oscillator, ParamId, SharedState,
+};
 
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 240;
@@ -347,4 +349,73 @@ fn the_fourth_envelope_and_the_last_macro_move_knobs() {
         let position = s.shared.modulated_position(LEVEL).unwrap();
         assert!((position - 0.35).abs() < 0.01, "{source:?}: {position}");
     }
+}
+
+#[test]
+fn a_second_source_and_a_curve_decide_how_far_a_knob_moves() {
+    let moved = |a: Assignment, wheel: f32, macro_1: f32| {
+        let mut s = Setup::new(&[a]);
+        s.turn(LEVEL, 0.2);
+        s.turn(ParamId::macro_knob(0), macro_1);
+        s.instrument.midi(MidiMessage::ModWheel(wheel));
+        s.instrument.note_on(69, 1.0);
+        s.play(2);
+        s.shared.modulated_position(LEVEL).unwrap() - 0.2
+    };
+    let mut a = assign(ModSource::Macro(0), LEVEL, 0.5);
+    a.via = Some(ModSource::Wheel);
+    for (wheel, macro_1, way) in [(0.0, 1.0, 0.0), (0.5, 1.0, 0.25), (1.0, 0.5, 0.25)] {
+        let now = moved(a, wheel, macro_1);
+        assert!((now - way).abs() < 1.0e-4, "{wheel} {macro_1}: {now}");
+    }
+    a.via = None;
+    a.curve = 1.0;
+    let slow = moved(a, 0.0, 0.5);
+    a.curve = -1.0;
+    let fast = moved(a, 0.0, 0.5);
+    assert!(slow < 0.1 && fast > 0.4, "{slow} {fast}");
+    a.curve = 1.0;
+    assert!((moved(a, 0.0, 1.0) - 0.5).abs() < 1.0e-4, "the end stays");
+    a.bipolar = true;
+    a.depth = 0.2;
+    assert!(moved(a, 0.0, 0.5).abs() < 1.0e-4, "the middle stays");
+}
+
+#[test]
+fn a_second_source_runs_even_if_it_moves_nothing_else() {
+    let mut a = assign(ModSource::Macro(0), LEVEL, 0.5);
+    a.via = Some(ModSource::Lfo(2));
+    let mut s = Setup::new(&[a]);
+    s.turn(LEVEL, 0.0);
+    s.turn(ParamId::macro_knob(0), 1.0);
+    s.instrument.note_on(69, 1.0);
+    let loudness: Vec<f32> = s.play(100).chunks(2_400).map(peak).collect();
+    let loudest = peak(&loudness);
+    assert!(loudness.iter().any(|l| *l < 0.2 * loudest), "{loudness:?}");
+}
+
+#[test]
+fn aftertouch_moves_all_notes_and_chance_every_note_differently() {
+    let mut s = Setup::new(&[assign(ModSource::Pressure, LEVEL, 0.5)]);
+    s.turn(LEVEL, 0.2);
+    s.instrument.note_on(69, 1.0);
+    let position = |s: &mut Setup| {
+        s.play(2);
+        s.shared.modulated_position(LEVEL).unwrap()
+    };
+    assert!((position(&mut s) - 0.2).abs() < 1.0e-4);
+    s.instrument.midi(MidiMessage::Pressure(1.0));
+    assert!((position(&mut s) - 0.7).abs() < 1.0e-4);
+
+    let mut s = Setup::new(&[assign(ModSource::Random, LEVEL, 1.0)]);
+    s.turn(LEVEL, 0.0);
+    let mut seen = Vec::new();
+    for note in 40..52 {
+        s.instrument.note_on(note, 1.0);
+        let first = position(&mut s);
+        assert_eq!(position(&mut s), first, "a note keeps its value");
+        seen.push(first);
+    }
+    let low = seen.iter().copied().fold(1.0, f32::min);
+    assert!(low < 0.35 && peak(&seen) > 0.65, "{seen:?}");
 }

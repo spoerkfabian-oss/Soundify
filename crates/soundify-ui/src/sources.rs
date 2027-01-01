@@ -34,7 +34,11 @@ pub fn source_color(source: ModSource) -> Color32 {
         ModSource::Envelope(_) => theme::ACCENT_ENV,
         ModSource::Lfo(_) => theme::ACCENT_LFO,
         ModSource::Macro(_) => theme::ACCENT_MACRO,
-        ModSource::Velocity | ModSource::Note | ModSource::Wheel => theme::ACCENT_MAIN,
+        ModSource::Velocity
+        | ModSource::Note
+        | ModSource::Wheel
+        | ModSource::Pressure
+        | ModSource::Random => theme::ACCENT_MAIN,
     }
 }
 
@@ -215,6 +219,45 @@ pub fn edit_assignment(ui: &mut Ui, a: &mut Assignment) -> bool {
         a.depth = -a.depth;
     }
     *a != before
+}
+
+/// Curve and second source of an assignment.
+pub fn edit_details(ui: &mut Ui, a: &mut Assignment) {
+    percent(
+        ui,
+        &mut a.curve,
+        "Curve",
+        "Bends the way of the source: above 0 it starts slowly, below 0 fast. Drag sideways, or click to type",
+    );
+    let name = a
+        .via
+        .map_or("via …".to_owned(), |v| format!("via {}", source_name(v)));
+    let color = a.via.map_or(theme::TEXT_DIM, source_color);
+    let menu = egui::ComboBox::from_id_salt("via")
+        .width(112.0)
+        .selected_text(RichText::new(name).color(color))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut a.via, None, "Nothing");
+            for source in ModSource::all() {
+                ui.selectable_value(&mut a.via, Some(source), source_name(source));
+            }
+        });
+    let hint = "A second source that decides how much of this one arrives. For example: the mod \
+        wheel brings an LFO in";
+    menu.response.on_hover_text(hint);
+}
+
+fn percent(ui: &mut Ui, value: &mut f32, name: &str, hint: &str) {
+    let mut percent = *value * 100.0;
+    let field = DragValue::new(&mut percent)
+        .range(-100.0..=100.0)
+        .speed(0.5)
+        .fixed_decimals(0)
+        .prefix(format!("{name} "));
+    let response = ui.add_sized(vec2(76.0, 18.0), field);
+    if response.on_hover_text(hint).changed() {
+        *value = percent / 100.0;
+    }
 }
 
 fn depth(ui: &mut Ui, depth: &mut f32) {

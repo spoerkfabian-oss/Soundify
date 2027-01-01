@@ -5,7 +5,7 @@ use soundify_dsp::{ModSource, CHAIN_NAMES, MAX_ROUTES};
 use soundify_model::{source_name, ParamId};
 
 use crate::editor::section;
-use crate::sources::{edit_assignment, remove, replace, Sound};
+use crate::sources::{edit_assignment, edit_details, remove, replace, Sound};
 
 /// The modulation matrix.
 #[derive(Debug, Default)]
@@ -33,21 +33,24 @@ impl MatrixPanel {
             .show(ui, |ui| {
                 for (place, a) in sound.assignments.iter().enumerate() {
                     let mut new = *a;
-                    ui.horizontal(|ui| {
-                        edit_assignment(ui, &mut new);
-                        if ui.button("✖").on_hover_text("Remove").clicked() {
-                            matrix.edit(|all| remove(all, place));
-                            return;
-                        }
-                        choose_target(ui, place, &mut new.target);
-                        // The same pair twice would only add up.
-                        let taken = new.target != a.target
-                            && sound
-                                .assigned(new.target)
-                                .any(|(_, other)| other.source == new.source);
-                        if new != *a && !taken {
-                            matrix.edit(|all| replace(all, place, new));
-                        }
+                    ui.push_id(place, |ui| {
+                        ui.horizontal(|ui| {
+                            edit_assignment(ui, &mut new);
+                            edit_details(ui, &mut new);
+                            if ui.button("✖").on_hover_text("Remove").clicked() {
+                                matrix.edit(|all| remove(all, place));
+                                return;
+                            }
+                            choose_target(ui, place, &mut new.target);
+                            // The same pair twice would only add up.
+                            let taken = new.target != a.target
+                                && sound
+                                    .assigned(new.target)
+                                    .any(|(_, other)| other.source == new.source);
+                            if new != *a && !taken {
+                                matrix.edit(|all| replace(all, place, new));
+                            }
+                        });
                     });
                 }
             });

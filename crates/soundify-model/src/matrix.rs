@@ -20,6 +20,10 @@ const FORMAT: u64 = 1;
 pub struct Assignment {
     /// What moves the knob.
     pub source: ModSource,
+    /// A second source that decides how much of the way is gone: at 0 nothing moves.
+    pub via: Option<ModSource>,
+    /// Bends the way of the source, -1 to 1: above 0 it starts slowly, below 0 fast.
+    pub curve: f32,
     /// The knob.
     pub target: ParamId,
     /// How far it moves at most, as a part of the whole way: -1 to 1.
@@ -35,9 +39,14 @@ impl Assignment {
     pub fn new(source: ModSource, target: ParamId) -> Self {
         Self {
             source,
+            via: None,
+            curve: 0.0,
             target,
             depth: 0.25,
-            bipolar: matches!(source, ModSource::Lfo(_) | ModSource::Note),
+            bipolar: matches!(
+                source,
+                ModSource::Lfo(_) | ModSource::Note | ModSource::Random
+            ),
             enabled: true,
         }
     }
@@ -62,6 +71,8 @@ pub fn source_key(source: ModSource) -> String {
         ModSource::Velocity => "velocity".into(),
         ModSource::Note => "note".into(),
         ModSource::Wheel => "mod_wheel".into(),
+        ModSource::Pressure => "aftertouch".into(),
+        ModSource::Random => "random".into(),
         ModSource::Macro(i) => format!("macro_{}", i + 1),
     }
 }
@@ -74,6 +85,8 @@ pub fn source_name(source: ModSource) -> String {
         ModSource::Velocity => "Velocity".into(),
         ModSource::Note => "Note".into(),
         ModSource::Wheel => "Mod Wheel".into(),
+        ModSource::Pressure => "Aftertouch".into(),
+        ModSource::Random => "Random".into(),
         ModSource::Macro(i) => format!("Macro {}", i + 1),
     }
 }
@@ -102,6 +115,8 @@ impl Assigned {
             let p = position(a.target);
             Some(Route {
                 source: a.source,
+                via: a.via,
+                curve: a.curve,
                 target: a.target.index(),
                 part: a.target.part()?,
                 position: if p.is_finite() {
@@ -189,11 +204,13 @@ impl ModMatrix {
         state.assignments.retain(|a| a.target.part().is_some());
         state.assignments.truncate(MAX_ROUTES);
         for a in &mut state.assignments {
-            a.depth = if a.depth.is_finite() {
-                a.depth.clamp(-1.0, 1.0)
-            } else {
-                0.0
-            };
+            for value in [&mut a.depth, &mut a.curve] {
+                *value = if value.is_finite() {
+                    value.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+            }
         }
         state.unreadable = None;
         state.publish();
@@ -242,13 +259,21 @@ impl ModMatrix {
             return None;
         }
         let known = state.assignments.iter().map(|a| {
-            json!({
+            let mut entry = json!({
                 "source": source_key(a.source),
                 "target": a.target.spec().key,
                 "depth": a.depth,
                 "bipolar": a.bipolar,
                 "on": a.enabled,
-            })
+            });
+            // Only if used, so that older sounds stay as they were saved.
+            if let Some(via) = a.via {
+                entry["via"] = source_key(via).into();
+            }
+            if a.curve != 0.0 {
+                entry["curve"] = a.curve.into();
+            }
+            entry
         });
         let shape = |s: &LfoShape| -> Vec<[f32; 3]> {
             s.points().iter().map(|p| [p.x, p.y, p.bend]).collect()
@@ -330,8 +355,18 @@ fn assignment(value: &Value) -> Option<Assignment> {
     let source = value["source"].as_str()?;
     let target = value["target"].as_str()?;
     let depth = value["depth"].as_f64()? as f32;
+    let find = |key: &str| ModSource::all().find(|s| source_key(*s) == key);
+    let via = &value["via"];
+    let curve = value["curve"].as_f64().unwrap_or_default() as f32;
     Some(Assignment {
-        source: ModSource::all().find(|s| source_key(*s) == source)?,
+        source: find(source)?,
+        via: if via.is_null() {
+            None
+        } else {
+            // Without it, the knob would move further than it should.
+            Some(find(via.as_str()?)?)
+        },
+        curve: curve.clamp(-1.0, 1.0),
         target: ParamId::all().find(|t| t.part().is_some() && t.spec().key == target)?,
         depth: depth.clamp(-1.0, 1.0),
         bipolar: value["bipolar"].as_bool()?,
@@ -355,6 +390,8 @@ mod tests {
         m.edit(|all| {
             all[1].depth = -0.7;
             all[2].enabled = false;
+            all[3].via = Some(ModSource::Wheel);
+            all[4].curve = -0.5;
         });
         m.set_shape(3, LfoShape::ready_made(4));
         let text = m.save().unwrap();
@@ -371,7 +408,7 @@ mod tests {
     fn names_in_saved_sounds_stay() {
         let keys: Vec<_> = ModSource::all().map(source_key).collect();
         let all = "env_1 env_2 env_3 env_4 lfo_1 lfo_2 lfo_3 lfo_4 lfo_5 lfo_6 lfo_7 lfo_8 \
-                   lfo_9 lfo_10 velocity note mod_wheel macro_1 macro_2 macro_3 macro_4 macro_5 \
+                   lfo_9 lfo_10 velocity note mod_wheel aftertouch random macro_1 macro_2 macro_3 macro_4 macro_5 \
                    macro_6 macro_7 macro_8";
         assert_eq!(keys.join(" "), all);
     }
@@ -387,11 +424,13 @@ mod tests {
 
         let text = r#"{"format":1,"lfo_shapes":[],"assignments":[
             {"source":"dice","target":"filter_cutoff","depth":1,"bipolar":true,"on":true},
+            {"source":"note","via":"foot","target":"filter_cutoff","depth":1,"bipolar":true,"on":true},
             {"source":"note","target":"filter_cutoff","depth":9,"bipolar":true,"on":true}]}"#;
         assert_eq!(m.load(Some(text)), Ok(()));
         assert_eq!(m.assignments().len(), 1);
         assert_eq!(m.assignments()[0].depth, 1.0);
-        assert!(m.save().unwrap().contains("dice"));
+        let saved = m.save().unwrap();
+        assert!(saved.contains("dice") && saved.contains("foot"));
         for damaged in ["", "[]", "{}", r#"{"format":1}"#] {
             assert_eq!(m.load(Some(damaged)), Err(LoadError::Damaged));
         }

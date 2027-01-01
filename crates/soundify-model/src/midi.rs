@@ -32,11 +32,13 @@ pub enum MidiMessage {
     PitchBend(f32),
     /// 0 to 1.
     ModWheel(f32),
+    /// Aftertouch of the whole keyboard, 0 to 1.
+    Pressure(f32),
     /// The sustain pedal is down.
     Sustain(bool),
     /// Everything must become silent.
     AllNotesOff,
-    /// Pitch bend, mod wheel and pedal go to their rest positions.
+    /// Pitch bend, mod wheel, aftertouch and pedal go to their rest positions.
     ResetControllers,
 }
 
@@ -44,6 +46,9 @@ impl MidiMessage {
     /// Reads one message as a device sends it. Broken ones and those that mean nothing to
     /// Soundify give `None`.
     pub fn parse(bytes: &[u8]) -> Option<Self> {
+        if let [0xD0..=0xDF, pressure @ 0..=127, ..] = bytes {
+            return Some(Self::Pressure(f32::from(*pressure) / 127.0));
+        }
         let &[status, first, second] = bytes.first_chunk::<3>()?;
         if first > 127 || second > 127 {
             return None;
@@ -96,6 +101,8 @@ pub(crate) struct MidiState {
     bend: AtomicU32,
     /// `f32` bits.
     wheel: AtomicU32,
+    /// `f32` bits.
+    pressure: AtomicU32,
 }
 
 impl Default for MidiState {
@@ -105,6 +112,7 @@ impl Default for MidiState {
             pedal: AtomicU32::new(0),
             bend: AtomicU32::new(0),
             wheel: AtomicU32::new(0),
+            pressure: AtomicU32::new(0),
         }
     }
 }
@@ -168,9 +176,10 @@ pub struct MidiSource {
     shared: Arc<SharedState>,
     held: Keys,
     pedal: bool,
-    /// It has moved pitch bend or mod wheel away from rest.
+    /// It has moved pitch bend, mod wheel or aftertouch away from rest.
     bent: bool,
     wheeled: bool,
+    pressed: bool,
     /// The only channel it listened to at the last message.
     channel: Option<u8>,
 }
@@ -185,6 +194,7 @@ impl MidiSource {
             pedal: false,
             bent: false,
             wheeled: false,
+            pressed: false,
         }
     }
 
@@ -215,6 +225,7 @@ impl MidiSource {
             MidiMessage::NoteOff { note } => self.release(1 << note),
             MidiMessage::PitchBend(bend) => self.bend(bend),
             MidiMessage::ModWheel(wheel) => self.wheel(wheel),
+            MidiMessage::Pressure(pressure) => self.pressure(pressure),
             MidiMessage::Sustain(down) => self.pedal(down),
             MidiMessage::AllNotesOff => {
                 self.release(Keys::MAX);
@@ -256,6 +267,13 @@ impl MidiSource {
         self.shared.midi().wheel.store(wheel, Ordering::Release);
     }
 
+    fn pressure(&mut self, pressure: f32) {
+        self.pressed = pressure != 0.0;
+        let pressure = pressure.to_bits();
+        let state = self.shared.midi();
+        state.pressure.store(pressure, Ordering::Release);
+    }
+
     /// Lets go of everything but the keys. What another keyboard has moved stays.
     fn rest(&mut self) {
         self.pedal(false);
@@ -264,6 +282,9 @@ impl MidiSource {
         }
         if self.wheeled {
             self.wheel(0.0);
+        }
+        if self.pressed {
+            self.pressure(0.0);
         }
     }
 }
@@ -285,6 +306,7 @@ pub(crate) struct MidiFollower {
     pedal: bool,
     bend: u32,
     wheel: u32,
+    pressure: u32,
 }
 
 impl MidiFollower {
@@ -297,6 +319,7 @@ impl MidiFollower {
             pedal: false,
             bend: 0,
             wheel: 0,
+            pressure: 0,
         }
     }
 
@@ -306,6 +329,7 @@ impl MidiFollower {
         self.pedal = false;
         self.bend = 0;
         self.wheel = 0;
+        self.pressure = 0;
     }
 
     /// Call before every block. Without a MIDI keyboard this does nothing, so what a DAW
@@ -349,6 +373,10 @@ impl MidiFollower {
         if std::mem::replace(&mut self.wheel, wheel) != wheel {
             engine.set_mod_wheel(f32::from_bits(wheel));
         }
+        let pressure = state.pressure.load(Ordering::Acquire);
+        if std::mem::replace(&mut self.pressure, pressure) != pressure {
+            engine.set_pressure(f32::from_bits(pressure));
+        }
     }
 }
 
@@ -377,6 +405,9 @@ mod tests {
             (&[0xB0, 7, 100], None),
             (&[0xF8], None),
             (&[0xC0, 5], None),
+            (&[0xD3, 127], Some(Pressure(1.0))),
+            (&[0xD0, 200], None),
+            (&[0xD0], None),
             (&[0x90, 60], None),
             (&[0x90, 200, 100], None),
             (&[60, 100, 1], None),
@@ -457,10 +488,12 @@ mod tests {
         k.receive(&[0x90, 64, 100]);
         k.receive(&[0x80, 64, 0]);
         k.receive(&[0xE0, 0, 0]);
+        k.receive(&[0xD0, 90]);
         assert_eq!(s.blocks(LONG), 2, "one by its key, one by the pedal");
         drop(k);
         assert_eq!(s.blocks(LONG), 0);
         assert_eq!(s.shared.midi().bend.load(Ordering::Relaxed), 0);
+        assert_eq!(s.shared.midi().pressure.load(Ordering::Relaxed), 0);
     }
 
     #[test]

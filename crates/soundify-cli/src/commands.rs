@@ -150,14 +150,18 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "make_wavetable",
-        description: "Gives an oscillator an own wavetable from harmonics or drawn cycles. It \
+        description: "Gives an oscillator an own wavetable from harmonics, drawn cycles or a formula. It \
             replaces the oscillator's own wavetable. The knob osc_a_position (or b, c) moves through the frames.",
         read_only: false,
         arguments: &[
             OSCILLATOR,
-            needed("frames", "array", "1 to 64 frames, each {\"harmonics\": [levels, the fundamental first]} \
+            optional("frames", "array", "Needed without a formula: 1 to 64 frames, each {\"harmonics\": [levels, the fundamental first]} \
                 or {\"samples\": [one cycle from -1 to 1]}"),
-            optional("morph_to", "integer", "Fill up to this many frames (at most 64) that change evenly from one to the next"),
+            optional("morph_to", "integer", "Fill up to this many frames (at most 64) that change evenly from one to the next; with a formula the number of frames (32)"),
+            optional("morph", "string", "How frames change into each other: crossfade (default) or spectral (every harmonic moves in level and phase)"),
+            optional("formula", "string", "Draws every frame, for example sin(w + 6 * y * sin(2 * w)). x: place in the cycle 0 to 1, \
+                w: 2 pi x, y: 0 (first frame) to 1 (last), noise: chance -1 to 1; + - * / % ^ < > pi e; sin cos tan asin atan tanh abs \
+                sign sqrt exp log floor round fract min(a, b) max(a, b) pow(a, b)"),
             optional("name", "string", "Shown in the app"),
         ],
         action: make_wavetable,

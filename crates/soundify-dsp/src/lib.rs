@@ -50,7 +50,7 @@ pub use effects::{
 pub use engine::{Engine, MAX_VOICES};
 pub use envelope::EnvelopeSettings;
 pub use factory::{factory_library, FACTORY_NAMES};
-pub use filter::{filter_gain, FILTER_TYPES};
+pub use filter::{filter_gain, filter_morphs, FILTER_TYPES};
 pub use modulation::{
     LfoKind, LfoMode, LfoPoint, LfoRate, LfoSettings, LfoShape, ModSource, Modulation,
     ModulationState, Part, Route, Transport, EXTRA_ENVELOPES, LFO_COUNT, LFO_KINDS, LFO_SHAPES,

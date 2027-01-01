@@ -1,13 +1,14 @@
 //! The filters: their curve, knobs and the buttons that send sources through them.
 
 use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
-use soundify_dsp::{filter_gain, FilterSettings, FILTER_COUNT, FILTER_SOURCES};
+use soundify_dsp::{filter_gain, filter_morphs, FilterSettings, FILTER_COUNT, FILTER_SOURCES};
 use soundify_model::{patch, Choice, ParamAccess, ParamId};
 
 use crate::choice_menu::choice_menu;
 use crate::editor::{switch, title};
 use crate::knob::{knob, respond};
 use crate::mixer::toggle;
+use crate::number::number;
 use crate::sources::Sound;
 use crate::theme;
 
@@ -75,7 +76,13 @@ impl FilterPanel {
                         }
                     });
                 }
-                ui.horizontal(|ui| series_button(ui, params));
+                ui.horizontal(|ui| {
+                    series_button(ui, params);
+                    let kind = Choice::filter(self.shown).get(|id| params.get(id));
+                    if filter_morphs(kind) {
+                        number(ui, sound, p.morph, 82.0, accent);
+                    }
+                });
             });
         });
     }
@@ -143,7 +150,7 @@ fn curve(ui: &mut Ui, sound: &Sound, size: Vec2, which: usize) {
     }
     painter.hline(rect.x_range(), y_of(rect, 0.0), line);
     // Where the newest note has the filter now.
-    let knobs = [cutoff, p.resonance, p.key_tracking];
+    let knobs = [cutoff, p.resonance, p.key_tracking, p.morph];
     let moved = |id: ParamId| {
         let now = sound.shared.modulated_position(id);
         now.filter(|_| sound.assigned(id).any(|(_, a)| a.enabled))
@@ -200,11 +207,12 @@ mod tests {
         let rect = Rect::from_min_size(pos2(7.0, 9.0), vec2(230.0, 128.0));
         for kind in 0..soundify_dsp::FILTER_TYPES.len() {
             for cutoff_hz in [20.0, 700.0, 20_000.0] {
-                for resonance in [0.0, 1.0] {
+                for (resonance, morph) in [(0.0, 0.0), (1.0, 0.0), (1.0, 0.3), (0.0, 1.0)] {
                     let settings = FilterSettings {
                         kind,
                         cutoff_hz,
                         resonance,
+                        morph,
                         ..FilterSettings::default()
                     };
                     let points = shape(&settings, rect);

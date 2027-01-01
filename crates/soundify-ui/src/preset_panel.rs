@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use egui::{vec2, Align2, Color32, Key, Modifiers, RichText, Sense, Ui, Vec2};
 use soundify_files::{read_preset, write_whole, PresetFile, PresetFolder};
-use soundify_model::{factory_presets, History, ParamAccess, Preset, SharedState, Snapshot};
+use soundify_model::{factory_presets, random_sound, vary};
+use soundify_model::{History, ParamAccess, Preset, SharedState, Snapshot, RANDOM_SOUNDS};
 
 use crate::editor::section;
 use crate::keyboard::is_typing;
@@ -197,7 +198,7 @@ impl Presets {
             if ui.button("⏴").on_hover_text("Previous preset").clicked() {
                 self.go(params, shared, -1);
             }
-            let rest = 4.0 * 27.0 + 6.0;
+            let rest = 5.0 * 27.0 + 6.0;
             let name = shared.preset_name();
             let changed = self.is_changed(params, shared);
             let name = match (name.is_empty(), changed) {
@@ -232,8 +233,27 @@ impl Presets {
             if side.secondary_clicked() {
                 self.sides[1 - self.side] = Some(Snapshot::take_with_instruments(params, shared));
             }
+            let dice = ui.button("🎲").on_hover_text(
+                "A new sound by chance.\nRight click: change the knobs of this one a little",
+            );
+            if dice.clicked() {
+                self.roll(params, shared, by_chance());
+            }
+            if dice.secondary_clicked() {
+                let change = |params: &dyn ParamAccess| vary(params, by_chance());
+                self.history.exchange(params, shared, change);
+            }
         });
         asked
+    }
+
+    /// Plays a sound by chance. Undo brings the one before back.
+    fn roll(&mut self, params: &dyn ParamAccess, shared: &SharedState, number: u32) {
+        let sound = random_sound(number);
+        let change = |params: &dyn ParamAccess| sound.apply(params, shared);
+        self.history.exchange(params, shared, change);
+        (self.fresh, self.current, self.message) = (true, None, None);
+        sound.name().clone_into(&mut self.name);
     }
 
     fn change_side(&mut self, params: &dyn ParamAccess, shared: &SharedState) {
@@ -573,6 +593,15 @@ impl Presets {
     }
 }
 
+/// A number that nobody can foresee.
+fn by_chance() -> u32 {
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let time = time.unwrap_or_default();
+    // The last digits of a clock can always be the same.
+    let mixed = (time.as_micros() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+    mixed as u32 % RANDOM_SOUNDS
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,6 +676,18 @@ mod tests {
         }
         assert_eq!(params.get(ParamId::MASTER), 0.1);
         assert!(presets.history.can_undo());
+    }
+
+    #[test]
+    fn a_sound_by_chance_can_be_undone() {
+        let (mut presets, params, shared, _) = setup();
+        params.change(ParamId::MASTER, 0.2);
+        presets.roll(&params, &shared, 7);
+        assert_eq!(shared.preset_name(), "Random 7");
+        assert_eq!(presets.name, "Random 7");
+        presets.history.undo(&params, &shared);
+        assert_eq!(params.get(ParamId::MASTER), 0.2);
+        assert_eq!(shared.preset_name(), "");
     }
 
     #[test]
