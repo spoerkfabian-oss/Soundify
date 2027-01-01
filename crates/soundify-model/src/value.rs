@@ -166,6 +166,7 @@ impl Format {
             Format::Seconds if value < 0.99995 => format!("{:.1} ms", value * 1000.0),
             Format::Seconds => format!("{value:.3} s"),
             Format::Ratio => format!("{value:.2} : 1"),
+            Format::Pitch => format!("{:+.3} st", rounded(value, 1000.0)),
             _ => self.text(value),
         }
     }
@@ -235,6 +236,7 @@ mod tests {
             (Format::Seconds, 0.0123, "12.3 ms"),
             (Format::Seconds, 1.2341, "1.234 s"),
             (Format::Semitones, 7.0, "+7 st"),
+            (Format::Pitch, -0.0001, "+0.000 st"),
         ] {
             assert_eq!(format.exact(value), text);
         }
