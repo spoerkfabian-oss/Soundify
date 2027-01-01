@@ -219,6 +219,8 @@ impl InstrumentStore {
         drop(state);
         let shared = self.0.clone();
         std::thread::spawn(move || {
+            soundify_profiling::register_thread("Instrument");
+            soundify_profiling::zone!("Load instrument");
             // Files come from anywhere. Whatever happens, the interface must not wait for ever.
             let loaded = catch_unwind(AssertUnwindSafe(|| loader(&source)));
             let loaded = loaded.unwrap_or_else(|_| Err("the instrument is damaged".into()));

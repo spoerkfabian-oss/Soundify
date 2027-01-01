@@ -53,16 +53,40 @@ pub struct Updater {
     state: State,
 }
 
+/// What the updater does in the background. Timesaver shows it.
+#[derive(Clone, Copy)]
+enum Step {
+    Look,
+    Download,
+    Install,
+}
+
 /// Runs `work` on its own thread and wakes the window when it is done.
 fn in_background<T: Send + 'static>(
     ctx: &egui::Context,
+    step: Step,
     work: impl FnOnce() -> Result<T, UpdateError> + Send + 'static,
 ) -> Pending<T> {
     let (sender, receiver) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
+        soundify_profiling::register_thread("Update");
+        let result = match step {
+            Step::Look => {
+                soundify_profiling::zone!("Look for updates");
+                work()
+            }
+            Step::Download => {
+                soundify_profiling::zone!("Download update");
+                work()
+            }
+            Step::Install => {
+                soundify_profiling::zone!("Install update");
+                work()
+            }
+        };
         // Fails only when the app has closed meanwhile; then nobody needs the result.
-        let _ = sender.send(work());
+        let _ = sender.send(result);
         ctx.request_repaint();
     });
     receiver
@@ -98,7 +122,7 @@ impl Updater {
 
     fn check(&mut self, ctx: &egui::Context, asked: bool) {
         self.state = State::Checking {
-            answer: in_background(ctx, update::newest),
+            answer: in_background(ctx, Step::Look, update::newest),
             asked,
         };
     }
@@ -203,9 +227,11 @@ impl Updater {
                 ui.horizontal(|ui| {
                     if ui.button("Install now").clicked() {
                         let setup = setup.clone();
-                        next = Some(State::Installing(in_background(ctx, move || {
-                            update::install(&setup)
-                        })));
+                        next = Some(State::Installing(in_background(
+                            ctx,
+                            Step::Install,
+                            move || update::install(&setup),
+                        )));
                     }
                     if ui.button("Later").clicked() {
                         next = Some(State::Idle);
@@ -236,7 +262,9 @@ fn start_download(ctx: &egui::Context, release: Release) -> State {
     let progress = Arc::new(Progress::default());
     let shared = progress.clone();
     State::Downloading {
-        file: in_background(ctx, move || update::download(&release, &shared)),
+        file: in_background(ctx, Step::Download, move || {
+            update::download(&release, &shared)
+        }),
         progress,
     }
 }

@@ -208,10 +208,14 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        {
+            soundify_profiling::zone!("Close");
+            self.settings.save();
+            self.last_sound.finish(&*self.params, &self.shared);
+            self.send.finish();
+        }
+        // Last, so that a crash until here is recorded too.
         self.monitor.finish();
-        self.settings.save();
-        self.last_sound.finish(&*self.params, &self.shared);
-        self.send.finish();
     }
 }
 

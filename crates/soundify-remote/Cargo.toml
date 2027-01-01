@@ -13,6 +13,7 @@ soundify-dsp.workspace = true
 getrandom = "0.4"
 serde_json.workspace = true
 soundify-model.workspace = true
+soundify-profiling.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

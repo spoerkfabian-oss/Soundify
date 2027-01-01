@@ -262,6 +262,7 @@ impl TableEditor {
     }
 
     fn play(&mut self, access: &Access, table: Arc<OwnTable>) {
+        soundify_profiling::zone!("Change wavetable");
         self.seen = Some(table.clone());
         let own_tables = access.shared.own_tables();
         own_tables.set(self.oscillator as usize, Some(table));

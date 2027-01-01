@@ -130,7 +130,11 @@ impl SettingsWindow {
         let (sender, receiver) = channel();
         self.looking = Some(receiver);
         // Some systems take a second.
-        std::thread::spawn(move || sender.send(output_devices()));
+        std::thread::spawn(move || {
+            soundify_profiling::register_thread("Sound outputs");
+            soundify_profiling::zone!("List sound outputs");
+            sender.send(output_devices())
+        });
     }
 
     /// Draws the window if it is open.
@@ -437,16 +441,9 @@ impl SettingsWindow {
         }
         hint(
             ui,
-            "Shows in Timesaver how long sound and window take. Nothing leaves the computer.",
+            "Timesaver finds stutters and crashes. If it is installed, it measures in the background. Soundify keeps the measurements on this computer.",
         );
-        hint(
-            ui,
-            match (self.settings.timesaver, parts.monitor.is_watched()) {
-                (false, _) => "Off",
-                (true, false) => "Timesaver is not open",
-                (true, true) => "Timesaver is watching",
-            },
-        );
+        hint(ui, parts.monitor.state());
     }
 }
 

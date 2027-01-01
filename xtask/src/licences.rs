@@ -50,15 +50,28 @@ pub fn run(only_check: bool) -> Result<(), String> {
     let list = list()?;
     // Git may have changed the ends of the lines on Windows.
     let old = std::fs::read_to_string(FILE).map(|t| t.replace('\r', ""));
-    if old.is_ok_and(|old| old == list) {
+    let Some(difference) = first_difference(&old.unwrap_or_default(), &list) else {
         return Ok(());
-    }
+    };
     if only_check {
         return Err(format!(
-            "{FILE} is out of date: run `cargo xtask licences` and look at what changed"
+            "{FILE} is out of date: run `cargo xtask licences` and look at what changed.\n\
+             {difference}"
         ));
     }
     std::fs::write(FILE, list).map_err(|e| format!("cannot write {FILE}: {e}"))
+}
+
+/// Where two texts part, or `None` if they are the same.
+fn first_difference(old: &str, new: &str) -> Option<String> {
+    if old == new {
+        return None;
+    }
+    let mut lines = (1..).zip(old.split('\n').zip(new.split('\n')));
+    Some(match lines.find(|(_, (old, new))| old != new) {
+        Some((i, (old, new))) => format!("First in line {i}:\n- {old:?}\n+ {new:?}"),
+        None => "One of them ends earlier.".to_owned(),
+    })
 }
 
 fn list() -> Result<String, String> {
@@ -72,7 +85,8 @@ fn list() -> Result<String, String> {
     for (library, own) in libraries.values().zip(&files) {
         let chosen = match chosen(&library.licence, own) {
             found if !found.is_empty() => found,
-            _ => vec![usual(library, &files)?],
+            // Git may have changed the ends of the lines in our own copies on Windows.
+            _ => vec![usual(library, &files)?.replace('\r', "")],
         };
         for text in chosen {
             texts.entry(text).or_default().insert(&library.name);
@@ -276,6 +290,14 @@ fn usual(library: &Library, files: &[Vec<(String, String)>]) -> Result<String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_difference_is_shown_with_its_line() {
+        assert_eq!(first_difference("a\nb", "a\nb"), None);
+        let found = first_difference("a\nb", "a\nc").unwrap();
+        assert_eq!(found, "First in line 2:\n- \"b\"\n+ \"c\"");
+        assert!(first_difference("a", "a\nb").is_some());
+    }
 
     #[test]
     fn the_short_licence_is_taken_only_if_there_is_a_choice() {
