@@ -251,6 +251,7 @@ impl Editor {
         let size = vec2(ui.available_width(), height);
         let (held, pressed) = self.keyboard.show(ui, size, shared.sounding_keys());
         shared.set_keys(held, pressed);
+        shared.midi_knobs().end_picture();
         ui.label(
             RichText::new(self.hint)
                 .font(theme::small_font())

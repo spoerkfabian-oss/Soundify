@@ -273,8 +273,14 @@ impl Engine {
     }
 
     /// Presses a key. `velocity` is 0 to 1. The sequencer gets the key if keys start its
-    /// pattern, else the arpeggiator if it is on, else the voices.
+    /// pattern, else the arpeggiator if it is on, else the voices. Nonsense is silence.
     pub fn note_on(&mut self, note: u8, velocity: f32) {
+        // `clamp` lets through what is not a number, and the output would be none either.
+        let velocity = if velocity.is_finite() {
+            velocity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self.last_key = Some(note.min(127));
         if self.sequencer.takes_keys() {
             self.sequencer.press(note, velocity);

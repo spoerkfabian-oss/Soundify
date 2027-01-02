@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use eframe::egui;
-use soundify_model::{MidiSource, SharedState};
+use soundify_model::{MidiSource, ParamAccess, ParamStore, SharedState};
 use soundify_services::midi::{MidiDevices, MidiInputs};
 use soundify_ui::theme;
 
 /// The MIDI keyboards and their button.
 pub struct MidiButton {
+    params: Arc<ParamStore>,
     shared: Arc<SharedState>,
     /// None while switched off, so that other programs can use the keyboards.
     inputs: Option<MidiInputs>,
@@ -18,8 +19,14 @@ pub struct MidiButton {
 
 impl MidiButton {
     /// Starts to listen to all keyboards but those named in `off`.
-    pub fn new(shared: Arc<SharedState>, on: bool, off: Vec<String>) -> Self {
+    pub fn new(
+        params: Arc<ParamStore>,
+        shared: Arc<SharedState>,
+        on: bool,
+        off: Vec<String>,
+    ) -> Self {
         let mut button = Self {
+            params,
             shared,
             inputs: None,
             off,
@@ -51,11 +58,19 @@ impl MidiButton {
 
     /// Starts or stops to listen.
     pub fn switch(&mut self, on: bool) {
+        if !on {
+            self.shared.midi_knobs().wait_for(None);
+        }
         self.inputs = on.then(|| {
-            let shared = self.shared.clone();
+            let (params, shared) = (self.params.clone(), self.shared.clone());
             MidiInputs::start(self.off.clone(), move || {
                 let mut keyboard = MidiSource::new(shared.clone());
-                move |bytes: &[u8]| keyboard.receive(bytes)
+                let params = params.clone();
+                move |bytes: &[u8]| {
+                    if let Some((knob, position)) = keyboard.receive(bytes) {
+                        params.change(knob, position);
+                    }
+                }
             })
         });
     }

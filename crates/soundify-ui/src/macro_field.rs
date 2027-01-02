@@ -5,6 +5,7 @@ use soundify_dsp::ModSource;
 use soundify_model::ParamId;
 
 use crate::knob::respond;
+use crate::knob_menu::{knob_menu, menu_hint};
 use crate::sources::{chip_at, Sound};
 use crate::theme;
 
@@ -46,8 +47,10 @@ pub fn macro_field(ui: &mut Ui, sound: &Sound, number: usize) {
     painter.rect_stroke(bar, 3.0, Stroke::new(1.0_f32, line), StrokeKind::Inside);
     let (font, text) = (theme::small_font(), spec.text(shown));
     painter.text(bar.center(), Align2::CENTER_CENTER, text, font, theme::TEXT);
+    knob_menu(ui, &response, sound, id);
     response.on_hover_text(format!(
-        "{}\nDrag, Shift = fine, double-click = default\nDrag its name onto a knob to move that knob",
-        spec.name
+        "{}\nDrag, Shift = fine, double-click = default\nDrag its name onto a knob to move that knob\n{}",
+        spec.name,
+        menu_hint(sound, id)
     ));
 }

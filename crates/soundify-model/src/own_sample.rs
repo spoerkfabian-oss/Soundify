@@ -4,6 +4,7 @@ use base64::prelude::{Engine as _, BASE64_STANDARD};
 use soundify_dsp::{Sample, MAX_SAMPLE_SECONDS};
 
 use crate::own_table::{LoadError, FULL_SCALE, MAX_NAME};
+use crate::saved_json::read_json;
 
 /// Number of the format that [`OwnSample::to_text`] writes.
 const FORMAT: u64 = 1;
@@ -98,8 +99,7 @@ impl OwnSample {
 
     /// Reads what [`OwnSample::to_text`] wrote.
     pub fn from_text(text: &str) -> Result<Self, LoadError> {
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
+        let value: serde_json::Value = read_json(text)?;
         if value["format"].as_u64().ok_or(LoadError::Damaged)? > FORMAT {
             return Err(LoadError::TooNew);
         }

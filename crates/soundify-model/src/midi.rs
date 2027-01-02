@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use soundify_dsp::Engine;
 
+use crate::params::ParamId;
 use crate::shared::{Keys, SharedState};
 
 const NOTES: usize = 128;
@@ -198,11 +199,17 @@ impl MidiSource {
         }
     }
 
-    /// Takes in one message as the device sent it.
-    pub fn receive(&mut self, bytes: &[u8]) {
-        let Some(message) = MidiMessage::parse(bytes) else {
-            return;
+    /// Takes in one message as the device sent it. Returns the new position of a knob that is
+    /// connected with the moved control.
+    pub fn receive(&mut self, bytes: &[u8]) -> Option<(ParamId, f32)> {
+        let control = match bytes {
+            [0xB0..=0xBF, cc @ 0..=127, value @ 0..=127, ..] => Some((*cc, *value)),
+            _ => None,
         };
+        let message = MidiMessage::parse(bytes);
+        if message.is_none() && control.is_none() {
+            return None;
+        }
         let channel = self.shared.rules().channel();
         if channel != self.channel {
             // What the channel of before still holds would never end.
@@ -212,10 +219,19 @@ impl MidiSource {
         }
         let from = bytes.first().map(|status| (status & 0x0F) + 1);
         if channel.is_some() && channel != from {
-            return;
+            return None;
+        }
+        if let Some((cc, value)) = control {
+            if let Some(id) = self.shared.midi_knobs().moved(cc) {
+                if cc == 1 && self.wheeled {
+                    // It makes no vibrato any more.
+                    self.wheel(0.0);
+                }
+                return Some((id, id.spec().nearest(f32::from(value) / 127.0)));
+            }
         }
         let state = self.shared.midi();
-        match message {
+        match message? {
             MidiMessage::NoteOn { note, velocity } => {
                 let key = 1 << note;
                 let velocity = self.shared.rules().touch().apply(velocity);
@@ -233,6 +249,7 @@ impl MidiSource {
             }
             MidiMessage::ResetControllers => self.rest(),
         }
+        None
     }
 
     fn release(&mut self, keys: Keys) {
@@ -444,6 +461,36 @@ mod tests {
             }
             self.shared.voices()
         }
+    }
+
+    #[test]
+    fn a_connected_control_turns_its_knob_and_nothing_else() {
+        let s = Setup::new();
+        let mut k = s.keyboard();
+        let wheel = || f32::from_bits(s.shared.midi().wheel.load(Ordering::Acquire));
+        let knobs = s.shared.midi_knobs();
+        assert_eq!(k.receive(&[0xB0, 74, 127]), None);
+        k.receive(&[0xB0, 1, 127]);
+        assert_eq!(wheel(), 1.0);
+        knobs.wait_for(Some(ParamId::FILTER_CUTOFF));
+        // Keys play on meanwhile, and other channels do not count.
+        s.shared.rules().set_channel(Some(1));
+        assert_eq!(k.receive(&[0x90, 60, 100]), None);
+        assert_eq!(k.receive(&[0xB1, 74, 1]), None);
+        let moved = k.receive(&[0xB0, 1, 127]);
+        assert_eq!(moved, Some((ParamId::FILTER_CUTOFF, 1.0)));
+        assert_eq!(wheel(), 0.0);
+        k.receive(&[0xB0, 1, 64]);
+        assert_eq!(wheel(), 0.0);
+        // Broken messages move nothing.
+        assert_eq!(k.receive(&[0xB0, 1]), None);
+        assert_eq!(k.receive(&[0xB0, 1, 200]), None);
+        // A knob with steps only stands on one of them.
+        let octave = ParamId::osc(crate::Oscillator::A, crate::OscParam::Octave);
+        knobs.wait_for(Some(octave));
+        let (_, position) = k.receive(&[0xB0, 20, 70]).unwrap();
+        assert_eq!(position, octave.spec().nearest(position));
+        assert_ne!(position, 70.0 / 127.0);
     }
 
     /// Longer than a release.

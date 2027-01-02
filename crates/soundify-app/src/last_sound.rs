@@ -1,7 +1,7 @@
 //! The sound stays as it was when the app is opened again.
 
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,17 @@ use soundify_model::{ParamAccess, Preset, SharedState, Snapshot};
 
 /// The sound is looked at so often, and saved once it stays the same that long.
 const PAUSE: Duration = Duration::from_secs(2);
+
+/// Where a file that cannot be read goes, without replacing one from before.
+fn aside(file: &Path) -> PathBuf {
+    /// Nobody needs more; then the last one is replaced.
+    const MOST: u32 = 20;
+    let first = file.with_extension("unreadable");
+    let more = (2..=MOST).map(|n| file.with_extension(format!("unreadable-{n}")));
+    let mut names = std::iter::once(first).chain(more);
+    let free = names.find(|name| name.symlink_metadata().is_err());
+    free.unwrap_or_else(|| file.with_extension(format!("unreadable-{MOST}")))
+}
 
 /// Saves the current sound after changes.
 pub struct LastSound {
@@ -45,7 +56,7 @@ impl LastSound {
             (Some(Err(e)), _) if e.kind() == ErrorKind::NotFound => {}
             // Damaged or from a newer version: the app starts, and the file is not lost.
             (Some(_), Some(file)) => {
-                if let Err(e) = std::fs::rename(file, file.with_extension("unreadable")) {
+                if let Err(e) = std::fs::rename(file, aside(file)) {
                     eprintln!("last sound: {e}");
                 }
             }
@@ -151,6 +162,13 @@ mod tests {
         );
         let aside = file.with_extension("unreadable");
         assert_eq!(std::fs::read(&aside).unwrap(), b"{");
+        // The next one does not replace it.
+        std::fs::write(&file, "[").unwrap();
+        open();
+        let second = file.with_extension("unreadable-2");
+        assert_eq!(std::fs::read(&aside).unwrap(), b"{");
+        assert_eq!(std::fs::read(&second).unwrap(), b"[");
+        std::fs::remove_file(&second).unwrap();
         std::fs::remove_file(&aside).unwrap();
         // Where nothing can be written, it is tried again later.
         let (_, params, shared) = open();

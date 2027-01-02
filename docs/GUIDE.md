@@ -26,6 +26,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 ## Play
 
 - MIDI keyboards (app): connect one and play. The **MIDI** button in the top row shows their names and switches them off, which other programs on Windows may need.
+- Knobs and sliders of your MIDI keyboard can turn the knobs of Soundify (app; in a DAW, the DAW does it): right-click a knob, a macro or a small number field, choose **Learn MIDI control** and move the control on your keyboard. Esc or another page stops waiting. The app remembers it for all sounds; **⚙**, **MIDI** lists all connections and removes them. The pedal stays the pedal; a mod wheel that turns a knob makes no vibrato any more.
 - Pitch wheel (range: **BEND** beside MASTER), mod wheel (vibrato) and sustain pedal work in the app and in a DAW.
 - Keys (app only; in a DAW use its MIDI): A S D F G H J K L for white, W E T Y/Z U O P for black keys, arrow left/right for the octave. Or click the piano. Every note that sounds as held lights up with its name, also from a MIDI keyboard or a DAW; with ARP or SEQ, the notes that they play.
 - **MONO** plays one note at a time, as basses and leads often need it: the newest key counts, and when you let go, the one before is back. With **LEGATO**, a key pressed before you let go of the last one only changes the pitch. **GLIDE** is the time the pitch takes from note to note, also without MONO; **ALWAYS** glides even if the last key is up.
@@ -34,7 +35,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 
 ## Knobs and modulation
 
-- Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default. While you turn one, its exact value is shown beside it.
+- Knobs: drag up/down, Shift for fine steps, mouse wheel, double-click for the default. While you turn one, its exact value is shown beside it. To type a value, right-click the knob, type (`1.2 kHz`, `-6,5`) and press Enter.
 - Small number fields (OCT, SEMI, FINE, PITCH, UNISON) work like knobs: drag up/down. OCT and SEMI move in steps; PITCH glides, for example with an envelope for a kick drum.
 - Modulation: drag **ENV**, **LFO**, a **MACRO** or **VELO / NOTE / WHEEL** onto a knob. The ring shows how far it moves, the coloured arc and its dot where it is now. Point at a source, and everything it moves lights up, also the buttons that lead to knobs that are not on the screen. Right-click the knob to change or remove it; the page **MATRIX** lists everything; there, **via** chooses a second source that decides how much arrives, and **Curve** bends the way. **Aftertouch** and **Random** (one value per note) are in the menus.
 - LFO shape: double-click adds or removes a point, drag points, drag a line up or down to bend it. The menu beside **SYNC** has ready-made shapes, random values and chaos. **SYNC** follows the tempo (app: the BPM field; plugin: the DAW).
@@ -45,7 +46,7 @@ Three wavetable oscillators with up to 16 unison voices and two warps each from 
 - Click a waveform to switch between 2D and 3D.
 - **Edit** above a wavetable: Shift + click chooses several frames; **Formula** draws them, **Morph** fills in between, **Change** smooths, aligns, reverses.
 - Spectral: click the name of an oscillator, for example **OSC A**, choose **Spectral** and import a recording. SCAN is its speed; at 0 it stands still, and START (the line in the picture) chooses where. STRETCH and SHIFT bend the tones, from bells to metal; SMEAR lets them hang on; CLEAN keeps only the loud ones.
-- Instruments: click the name of an oscillator and choose **Instrument**. The menu beside it holds three that are built in, 24 to download (⬇ with their size; one click, then they are there for app and plugin), and **Open SFZ file…** for your own. SFZ files need their recordings beside them, and a DAW project only remembers where they are. An SFZ file finds its recordings in its own folder and in the folders beside it (`../Samples`); others count as missing.
+- Instruments: click the name of an oscillator and choose **Instrument**. The menu beside it holds three that are built in, 24 to download (⬇ with their size; one click, then they are there for app and plugin), and **Open SFZ file…** for your own. SFZ files need their recordings beside them, and a DAW project only remembers where they are. An SFZ file finds its recordings in its own folder and in the folders beside it (`../Samples`); others count as missing. On Windows, instruments in a network need a drive letter (**Map network drive** in the Explorer).
 
 ## Filters, mixer and effects
 

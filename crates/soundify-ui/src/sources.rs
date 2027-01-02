@@ -255,9 +255,7 @@ pub fn paint_movement(
 
 /// Menu of a knob: its assignments, and a list of sources to add.
 pub fn assignment_menu(ui: &mut Ui, sound: &Sound, id: ParamId) {
-    ui.set_min_width(210.0);
     let matrix = sound.shared.matrix();
-    ui.label(RichText::new(&id.spec().name).strong());
     for (place, a) in sound.assigned(id) {
         let mut new = *a;
         ui.horizontal(|ui| {

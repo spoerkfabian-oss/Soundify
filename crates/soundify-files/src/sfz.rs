@@ -1,7 +1,7 @@
 //! Reading SFZ files: text that says which recording of an instrument is played when. Files
 //! come from anywhere, so nothing in them is trusted.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use soundify_dsp::{Zone, MAX_ZONES};
 
@@ -17,6 +17,14 @@ const MAX_VALUE: usize = 1_000;
 const MAX_GROWTH: usize = 100_000;
 /// Opcodes of one header. There are far fewer different ones.
 const MAX_OPCODES: usize = 300;
+/// Large libraries define some hundred names.
+const MAX_DEFINES: usize = 10_000;
+/// Longest name that can be defined.
+const MAX_NAME: usize = 100;
+/// How often a name is looked up, all in all: a few seconds. Real files need far less.
+const MAX_LOOKUPS: usize = 100_000_000;
+/// Values can contain names, and these again.
+const MAX_NESTED: usize = 8;
 
 /// A zone and the recording it plays.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,7 +56,9 @@ type Opcodes = HashMap<String, String>;
 pub fn parse_sfz(text: &str, include: &dyn Fn(&str) -> Option<String>) -> Vec<Region> {
     let mut reader = Reader {
         include,
-        defines: Vec::new(),
+        defines: HashMap::new(),
+        lengths: BTreeSet::new(),
+        lookups: 0,
         used: 0,
         includes: 0,
         out: Vec::new(),
@@ -62,8 +72,11 @@ type Section = (String, Vec<(String, String)>);
 
 struct Reader<'a> {
     include: &'a dyn Fn(&str) -> Option<String>,
-    /// Names with `$` and what they stand for, the longest first.
-    defines: Vec<(String, String)>,
+    /// Names with `$` and what they stand for.
+    defines: HashMap<String, String>,
+    /// How long these names are.
+    lengths: BTreeSet<usize>,
+    lookups: usize,
     /// Characters read so far, of all files.
     used: usize,
     includes: usize,
@@ -80,7 +93,8 @@ impl Reader<'_> {
                 let name = rest.trim().trim_matches('"').replace('\\', "/");
                 self.includes += 1;
                 if depth < MAX_DEPTH && self.includes <= MAX_INCLUDES && self.used < MAX_TEXT {
-                    if let Some(text) = (self.include)(&self.replaced(&name)) {
+                    let name = self.replaced(&name);
+                    if let Some(text) = (self.include)(&name) {
                         self.read(&text, depth + 1);
                     }
                 }
@@ -89,11 +103,13 @@ impl Reader<'_> {
             if let Some(rest) = line.strip_prefix("#define") {
                 let mut words = rest.split_whitespace();
                 if let (Some(name), Some(value)) = (words.next(), words.next()) {
-                    if name.len() > 1 && name.starts_with('$') && value.len() <= MAX_VALUE {
-                        self.defines.retain(|(n, _)| n != name);
-                        self.defines.push((name.to_owned(), value.to_owned()));
-                        self.defines
-                            .sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+                    let fits = name.starts_with('$')
+                        && (2..=MAX_NAME).contains(&name.len())
+                        && value.len() <= MAX_VALUE;
+                    let room = self.defines.len() < MAX_DEFINES || self.defines.contains_key(name);
+                    if fits && room {
+                        self.lengths.insert(name.len());
+                        self.defines.insert(name.to_owned(), value.to_owned());
                     }
                 }
                 continue;
@@ -107,18 +123,46 @@ impl Reader<'_> {
         }
     }
 
-    fn replaced(&self, line: &str) -> String {
-        let most = line.len() + MAX_GROWTH;
-        let mut line = line.to_owned();
-        if line.contains('$') {
-            for (name, value) in &self.defines {
-                if line.len() + line.matches(name.as_str()).count() * value.len() > most {
-                    break;
-                }
-                line = line.replace(name, value);
+    /// The line with values instead of names.
+    fn replaced(&mut self, line: &str) -> String {
+        let mut out = String::with_capacity(line.len());
+        self.replace(line, 0, line.len() + MAX_GROWTH, &mut out);
+        out
+    }
+
+    /// Adds `text` to `out`, and stops to replace when that has `most` letters.
+    fn replace(&mut self, text: &str, depth: usize, most: usize, out: &mut String) {
+        let mut rest = text;
+        while let Some(at) = rest.find('$') {
+            let (before, name) = rest.split_at(at);
+            out.push_str(before);
+            let known = (depth < MAX_NESTED && out.len() < most)
+                .then(|| self.longest(name))
+                .flatten();
+            if let Some((len, value)) = known {
+                self.replace(&value, depth + 1, most, out);
+                rest = &name[len..];
+            } else {
+                out.push('$');
+                rest = &name[1..];
             }
         }
-        line
+        out.push_str(rest);
+    }
+
+    /// The longest defined name that `text` begins with: its length and its value.
+    fn longest(&mut self, text: &str) -> Option<(usize, String)> {
+        for len in self.lengths.iter().rev() {
+            self.lookups += 1;
+            if self.lookups > MAX_LOOKUPS {
+                return None;
+            }
+            let value = text.get(..*len).and_then(|name| self.defines.get(name));
+            if let Some(value) = value {
+                return Some((*len, value.clone()));
+            }
+        }
+        None
     }
 
     fn line(&mut self, mut line: &str) {
@@ -142,8 +186,11 @@ impl Reader<'_> {
             let name = name.split_whitespace().last().unwrap_or_default();
             let end = value_end(rest);
             if let Some((_, opcodes)) = self.out.last_mut() {
-                if opcodes.len() < MAX_OPCODES {
-                    opcodes.push((name.to_ascii_lowercase(), rest[..end].trim().to_owned()));
+                let value = rest[..end].trim();
+                // Regions copy them from above, so long ones would add up.
+                let fits = name.len() <= MAX_VALUE && value.len() <= MAX_VALUE;
+                if opcodes.len() < MAX_OPCODES && fits {
+                    opcodes.push((name.to_ascii_lowercase(), value.to_owned()));
                 }
             }
             line = &rest[end..];
@@ -179,29 +226,24 @@ fn value_end(text: &str) -> usize {
     text.len()
 }
 
+/// Without `// to the end of the line` and `/* anything */`. What begins first counts.
 fn without_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find("/*") {
-        // `//*` is an ordinary comment to the end of the line.
-        out.push_str(&rest[..start]);
-        let line = out.rfind('\n').map_or(0, |i| i + 1);
-        if out[line..].contains("//") || out.ends_with('/') {
-            out.push_str("/*");
-            rest = &rest[start + 2..];
-            continue;
-        }
-        rest = rest[start..]
-            .split_once("*/")
-            .map_or("", |(_, after)| after);
+    while let Some(slash) = rest.find('/') {
+        let (before, comment) = rest.split_at(slash);
+        out.push_str(before);
+        rest = if comment.starts_with("//") {
+            comment.find('\n').map_or("", |end| &comment[end..])
+        } else if let Some(inside) = comment.strip_prefix("/*") {
+            inside.split_once("*/").map_or("", |(_, after)| after)
+        } else {
+            out.push('/');
+            &comment[1..]
+        };
     }
     out.push_str(rest);
-    let line = |l: &str| {
-        l.split_once("//")
-            .map_or(l, |(before, _)| before)
-            .to_owned()
-    };
-    out.lines().map(line).collect::<Vec<_>>().join("\n")
+    out
 }
 
 /// Puts what headers say together with what those above them say.
@@ -490,6 +532,70 @@ mod tests {
         for text in ["", "h4", "c", "c#", "é4", "c99999999999", "c2147483647"] {
             assert_eq!(key(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn comments_end_where_they_should() {
+        for (text, kept) in [
+            ("a // b /* c\nd */ e", "a \nd */ e"),
+            ("a //* b\nc", "a \nc"),
+            ("a/b /* c // d\n e */f//", "a/b f"),
+            ("a /* b", "a "),
+            ("/", "/"),
+            ("a/* *//b", "a/b"),
+        ] {
+            assert_eq!(without_comments(text), kept, "{text}");
+        }
+    }
+
+    #[test]
+    fn defined_names_can_stand_for_each_other() {
+        let sample = |text: &str| read(text)[0].sample.clone();
+        let order = "#define $B1 $A1\n#define $A1 piano\n<region> sample=$B1.wav";
+        assert_eq!(sample(order), "piano.wav");
+        let longest = "#define $A 1\n#define $AB 2\n<region> sample=$ABC$AC$D$.wav";
+        assert_eq!(sample(longest), "2C1C$D$.wav");
+        // Later ones count from there on.
+        let again = "#define $A 1\n#define $A 2\n<region> sample=$A.wav";
+        assert_eq!(sample(again), "2.wav");
+        // One that stands for itself ends somewhere.
+        assert!(sample("#define $A $A$A\n<region> sample=$A.wav").len() < 1000);
+    }
+
+    #[test]
+    fn a_large_library_keeps_all_its_recordings() {
+        let defines: String = (0..500)
+            .map(|i| format!("#define $NAME{i} v{i}\n"))
+            .collect();
+        let lines = "sample=a_long_name_of_a_recording_$NAME7.wav key=$NAME8\n".repeat(100_000);
+        let text = format!("{defines}<group>\n{lines}<region> sample=$NAME499.wav");
+        assert_eq!(read(&text)[0].sample, "v499.wav");
+    }
+
+    /// Each of these took minutes or hours.
+    #[test]
+    fn hostile_texts_do_not_take_forever() {
+        let end = "\n<region> sample=a.wav\n";
+        let many: String = (0..200_000).map(|i| format!("#define $a{i} 1\n")).collect();
+        let some: String = (0..9_000).map(|i| format!("#define $a{i} 1\n")).collect();
+        let start = std::time::Instant::now();
+        for (text, found) in [
+            (format!("//{}{end}", "/*".repeat(2_000_000)), 1),
+            (format!("{}{end}", "/*a*/b".repeat(1_000_000)), 1),
+            (format!("{many}{end}"), 1),
+            (format!("{end}{some}{}", "$b\n".repeat(2_000_000)), 1),
+            (
+                format!(
+                    "<control> default_path={}\n{}",
+                    "x".repeat(5_000_000),
+                    end.repeat(8_000)
+                ),
+                8_000,
+            ),
+        ] {
+            assert_eq!(read(&text).len(), found);
+        }
+        assert!(start.elapsed().as_secs() < 30);
     }
 
     #[test]

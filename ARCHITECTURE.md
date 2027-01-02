@@ -64,6 +64,8 @@ Effect parameters have one table row each in `effect_params.rs`: key, range, tex
 
 **Mono and glide** (`voicing.rs`). `HeldKeys` remembers the held keys in their order while only one note may sound; `Engine::play_alone` keeps it in one slot, so nothing clicks. A `Glide` belongs to a voice and is an offset in semitones that runs to 0. Keys, sequencer, arpeggiator and self-test all go through `start_note` and `release`, so it works the same for all of them.
 
+**MIDI controls.** `MidiKnobs` in `SharedState` knows which control turns which parameter, and which knob waits for the next one. `MidiSource::receive` returns the new position, and the app puts it into its `ParamStore`. It contains a lock, so the audio thread must not touch it. The app saves it in `settings.json` by the keys of the parameters.
+
 **Settings of the app.** `SettingsWindow` owns the `Settings` and writes `settings.json` at every change. What concerns playing goes to `PlayerRules` in `SharedState`, a few atomics that MIDI keyboards and the audio thread read; the plugin leaves them at rest. `AudioOutput::open` takes an `OutputWish` and falls back step by step: the wanted device as wished, the same with its own settings, the one of the system.
 
 **Learning book.** The chapters are text (`soundify-ui/book/en.md` and `de.md`, format in its `README.md`) and are built in. Knobs in it are the usual ones, and "try" buttons use the language of the factory sounds (`sound_from_text`). A test makes sure that both languages have the same chapters, sounds and knobs, and that every name in them exists.
@@ -111,7 +113,7 @@ Formulas (`formula.rs`) and the tools for several frames (`table_tools.rs`) give
 
 `soundify-cli` and its MCP server (`soundify-cli mcp`, JSON-RPC on standard input and output) share one list of commands: `soundify-cli/src/commands.rs`. Parameters come from the list in `soundify-model`, so new ones appear by themselves.
 
-The app listens on a random port that only this computer can reach. Port and a random token stand in `remote.json` in the user's own folder (`~/.cache/soundify`, `%LOCALAPPDATA%\soundify`). A connection sends one line of JSON and gets one back. The app knows seven small commands (`get`, `set`, `set_table`, `set_modulation`, `set_clips`, `play`, `stop`); they use the same atomics, own wavetables and matrix as the interface, so the audio thread notices no difference. `play` acts like one more MIDI keyboard. Reading and writing files and rendering happen in `soundify-cli`, with the same engine.
+The app listens on a random port that only this computer can reach. Port and a random token stand in `remote.json` in the user's own folder (`~/.cache/soundify`, `%LOCALAPPDATA%\soundify`). A connection sends one line of JSON and gets one back. Each has its own thread, so one that says nothing does not make others wait; at most 64 are open, and their commands run one after the other. The app knows seven small commands (`get`, `set`, `set_table`, `set_modulation`, `set_clips`, `play`, `stop`); they use the same atomics, own wavetables and matrix as the interface, so the audio thread notices no difference. `play` acts like one more MIDI keyboard. Reading and writing files and rendering happen in `soundify-cli`, with the same engine.
 
 Without the app, a single command can only render; the MCP server keeps a sound of its own and hands it over when it opens the app.
 

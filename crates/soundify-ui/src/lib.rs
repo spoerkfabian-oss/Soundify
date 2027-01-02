@@ -15,6 +15,7 @@ mod filter_panel;
 mod instrument_panel;
 mod keyboard;
 mod knob;
+mod knob_menu;
 mod lfo_view;
 mod macro_field;
 mod matrix_panel;

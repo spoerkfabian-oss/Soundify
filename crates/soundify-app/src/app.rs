@@ -79,7 +79,7 @@ impl App {
             // First: the sound starts with these rules.
             settings: SettingsWindow::new(ctx, settings, &shared),
             monitor,
-            midi: MidiButton::new(shared.clone(), midi, off),
+            midi: MidiButton::new(params.clone(), shared.clone(), midi, off),
             send: SendButton::default(),
             sound: Sound::new(params.clone(), shared.clone(), output),
             // After the sound: notes played before it is ready would stay silent.
@@ -200,6 +200,7 @@ impl eframe::App for App {
                 shared: &self.shared,
             },
         );
+        self.settings.keep_midi_knobs(&self.shared);
         self.last_sound.keep(&*self.params, &self.shared);
         self.updater.show(ctx);
         // The meter and the voice count move by themselves.

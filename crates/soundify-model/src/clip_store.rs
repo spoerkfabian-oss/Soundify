@@ -8,6 +8,7 @@ use soundify_dsp::{Clip, ClipNote, CLIP_COUNT};
 use triple_buffer::{Input, Output, TripleBuffer};
 
 use crate::own_table::LoadError;
+use crate::saved_json::read_json;
 
 /// Number of the format that [`ClipStore::save`] writes.
 const FORMAT: u64 = 1;
@@ -151,7 +152,7 @@ impl ClipStore {
 }
 
 fn read(text: &str) -> Result<Clips, LoadError> {
-    let value: Value = serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
+    let value: Value = read_json(text)?;
     if value["format"].as_u64().ok_or(LoadError::Damaged)? > FORMAT {
         return Err(LoadError::TooNew);
     }

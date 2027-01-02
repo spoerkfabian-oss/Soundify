@@ -11,6 +11,7 @@ use soundify_dsp::{Multisample, OwnInstruments, OSCILLATOR_COUNT};
 use triple_buffer::{Input, Output, TripleBuffer};
 
 use crate::own_table::{LoadError, MAX_NAME};
+use crate::saved_json::read_json;
 
 /// Number of the format that [`InstrumentChoice::to_text`] writes.
 const FORMAT: u64 = 1;
@@ -50,8 +51,7 @@ impl InstrumentChoice {
 
     /// Reads what [`InstrumentChoice::to_text`] wrote.
     pub fn from_text(text: &str) -> Result<Self, LoadError> {
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
+        let value: serde_json::Value = read_json(text)?;
         if value["format"].as_u64().ok_or(LoadError::Damaged)? > FORMAT {
             return Err(LoadError::TooNew);
         }

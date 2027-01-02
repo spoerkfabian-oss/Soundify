@@ -11,6 +11,7 @@ use triple_buffer::{Input, Output, TripleBuffer};
 
 use crate::own_sample::OwnSample;
 use crate::own_table::LoadError;
+use crate::saved_json::read_json;
 
 /// Number of the format that [`OwnRoom::to_text`] writes.
 const FORMAT: u64 = 1;
@@ -74,8 +75,7 @@ impl OwnRoom {
 
     /// Reads what `to_text` wrote.
     fn from_text(text: &str) -> Result<Self, LoadError> {
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
+        let value: serde_json::Value = read_json(text)?;
         if value["format"].as_u64().ok_or(LoadError::Damaged)? > FORMAT {
             return Err(LoadError::TooNew);
         }

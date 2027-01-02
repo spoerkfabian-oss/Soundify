@@ -1,6 +1,7 @@
 //! A wavetable made by the user: imported, drawn or built from harmonics. Every edit gives a
 //! new table, so undo is keeping the old one.
 
+use crate::saved_json::read_json;
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use soundify_dsp::{cycle_of, spectrum_of, Wavetable};
 
@@ -168,8 +169,7 @@ impl OwnTable {
 
     /// Reads what [`OwnTable::to_text`] wrote.
     pub fn from_text(text: &str) -> Result<Self, LoadError> {
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
+        let value: serde_json::Value = read_json(text)?;
         let format = value["format"].as_u64().ok_or(LoadError::Damaged)?;
         if format > FORMAT {
             return Err(LoadError::TooNew);
