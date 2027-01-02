@@ -133,6 +133,8 @@
 | 2027-01-02 | Controls of MIDI keyboards turn knobs (**Learn MIDI control**); saved in the settings of the app, not in sounds | the same keyboard fits every sound; a DAW connects knobs itself, so the plugin does not offer it. A knob jumps to the control's position (the engine smooths it). The MIDI thread writes the value, never the audio thread |
 | 2027-01-02 | Limits found by attacking the app with hostile files: entries of saved texts (`read_json`), comments and `#define` in SFZ files, the rate a WAV file claims, tracks of a MIDI file | files of a few MB took hours or gigabytes |
 | 2027-01-02 | Windows: SFZ files on `\\\\server\\...` are refused, a drive letter works | a preset from a stranger could name a server of theirs, and Windows would log in there by itself |
+| 2027-01-02 | More limits found by attacking: a velocity that is no number is silence; the window never reads pipes or endless files and waits for a busy favourites file 2 s at most; updates are never stored in the common temporary folder on Linux | such a note put out values that are no numbers, a pipe froze the window, and another user of the computer could have exchanged the package |
+| 2027-01-02 | Up to 20 damaged files of the last sound are kept (`.unreadable`, `.unreadable-2`, ...) | the next one replaced the first, which could have held a sound worth saving |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.

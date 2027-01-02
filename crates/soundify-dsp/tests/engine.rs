@@ -1694,3 +1694,21 @@ fn keys_and_the_sequencer_can_hold_the_same_note() {
     play(&mut e, 5.0);
     assert_eq!((e.arpeggiator_step(), e.active_voices()), (None, 0));
 }
+
+#[test]
+fn a_velocity_that_is_no_number_spoils_nothing() {
+    for nonsense in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mut e = engine(patch());
+        e.note_on(60, 0.8);
+        render(&mut e, 1000);
+        // The same key again, while it still sounds.
+        e.note_on(60, nonsense);
+        let (l, r) = render(&mut e, 5000);
+        assert!(l.iter().chain(&r).all(|s| s.is_finite()), "{nonsense}");
+        e.note_off(60);
+        render(&mut e, 20_000);
+        e.note_on(64, 0.8);
+        let (l, _) = render(&mut e, 5000);
+        assert!(l.iter().all(|s| s.is_finite()) && peak(&l) > 0.05);
+    }
+}

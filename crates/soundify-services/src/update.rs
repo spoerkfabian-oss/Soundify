@@ -1,6 +1,7 @@
 //! Finds and downloads new builds. Every build from the main branch is a GitHub release
 //! `build-<n>`; the same scheme as in Musiton, from whose updater this is adapted.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -167,21 +168,21 @@ pub fn can_install(program: &Path) -> bool {
     }
 }
 
-/// Folder for downloads. On Linux the temporary folder is shared by all users, and another
-/// one could swap the package before it is installed as administrator; so it is the user's
-/// own cache there.
-fn download_folder() -> PathBuf {
-    let cache = if cfg!(windows) {
-        None
-    } else {
-        std::env::var_os("XDG_CACHE_HOME")
+/// Where downloads go. On Linux only below the user's own folder: others could prepare one in the
+/// common folder for temporary files and exchange the package before the system installs it.
+/// On Windows that folder belongs to the user.
+fn download_folder(variable: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let folder = |name| {
+        variable(name)
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))
     };
-    cache
-        .unwrap_or_else(std::env::temp_dir)
-        .join("soundify-update")
+    let cache = if cfg!(windows) {
+        Some(std::env::temp_dir())
+    } else {
+        folder("XDG_CACHE_HOME").or_else(|| folder("HOME").map(|home| home.join(".cache")))
+    };
+    Some(cache?.join("soundify-update"))
 }
 
 pub(crate) fn agent() -> ureq::Agent {
@@ -252,7 +253,8 @@ fn remove_old(folder: &Path, age: Duration) {
 
 /// Downloads and checks the installer. Blocks: call it on a thread of its own.
 pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, UpdateError> {
-    let folder = download_folder();
+    let folder = download_folder(|name| std::env::var_os(name));
+    let folder = folder.ok_or_else(|| std::io::Error::other("there is no folder for it"))?;
     std::fs::create_dir_all(&folder)?;
     remove_old(&folder, OLD);
     let mut response = agent().get(&release.setup.url).call()?;
@@ -379,6 +381,23 @@ mod tests {
         assert_eq!(parse(&ANSWER.replace("build-42", "v1.0"), "SETUP"), None);
         assert_eq!(parse(ANSWER, "Soundify-setup.exe"), None);
         assert_eq!(parse(&ANSWER.replace("digest", "other"), "SETUP"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn downloads_never_go_where_others_can_exchange_them() {
+        let place = |set: &[(&str, &str)]| {
+            let value = |name: &str| set.iter().find(|(n, _)| *n == name).map(|(_, v)| v.into());
+            download_folder(value)
+        };
+        let usual = Some(PathBuf::from("/home/me/.cache/soundify-update"));
+        assert_eq!(place(&[("HOME", "/home/me")]), usual);
+        assert_eq!(
+            place(&[("HOME", "/home/me"), ("XDG_CACHE_HOME", "x")]),
+            usual
+        );
+        assert_eq!(place(&[]), None);
+        assert_eq!(place(&[("HOME", "")]), None);
     }
 
     #[test]

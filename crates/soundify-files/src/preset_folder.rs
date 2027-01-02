@@ -1,10 +1,11 @@
 //! Presets of the user as files: one folder for each category.
 
 use std::collections::BTreeSet;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::dialog::file_name;
 use crate::folder::settings_folder;
@@ -88,7 +89,7 @@ impl PresetFolder {
 
     /// Names of the favourites. An error if there are some that cannot be read.
     pub fn favourites(&self) -> io::Result<BTreeSet<String>> {
-        let text = match std::fs::read_to_string(self.0.join("favourites.txt")) {
+        let text = match read_text(&self.0.join("favourites.txt")) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             text => text?,
         };
@@ -99,16 +100,10 @@ impl PresetFolder {
     /// Adds a favourite, or takes it away. Reads the file again before: app and plugin may
     /// both be open. Returns all of them.
     pub fn toggle_favourite(&self, name: &str) -> io::Result<BTreeSet<String>> {
-        // Nobody else may read and write in between, or one of the two changes is lost. Where
-        // the system cannot lock files, this is rather risked than favourites refused.
+        // Nobody else may read and write in between, or one of the two changes is lost.
         std::fs::create_dir_all(&self.0)?;
-        let lock = std::fs::File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.0.join("favourites.lock"));
         // Held until the end of this function.
-        let _lock = lock.and_then(|file| file.lock().map(|()| file));
+        let _lock = lock(&self.0.join("favourites.lock"))?;
         let mut all = self.favourites()?;
         if !all.remove(name) {
             all.insert(name.to_owned());
@@ -124,7 +119,7 @@ impl PresetFolder {
 
     /// How far random sounds go, 0 to 1, as it was chosen last. App and plugin share it.
     pub fn wildness(&self) -> Option<f32> {
-        let text = std::fs::read_to_string(self.wildness_file()).ok()?;
+        let text = read_text(&self.wildness_file()).ok()?;
         let percent: u8 = text.trim().parse().ok()?;
         (percent <= 100).then(|| f32::from(percent) / 100.0)
     }
@@ -150,6 +145,43 @@ pub fn read_preset(path: &Path) -> io::Result<String> {
     let bytes = read_within(path, MAX_FILE)?;
     let bytes = bytes.ok_or_else(|| io::Error::other("the file is too large"))?;
     String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Reads one of the small files. Never waits, unlike `read_to_string` at a pipe: the window
+/// would stand still.
+fn read_text(path: &Path) -> io::Result<String> {
+    /// Far more than all favourites of a full folder.
+    const LARGEST: u64 = 10_000_000;
+    let bytes = read_within(path, LARGEST)?;
+    let bytes = bytes.ok_or_else(|| io::Error::other("the file is too large"))?;
+    String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Locks the file until the result is dropped. Waits a moment for other programs; one that
+/// hangs must not stop this window for good. None where the system cannot lock files: a change
+/// that is lost once is better than no favourites.
+fn lock(path: &Path) -> io::Result<Option<File>> {
+    const PATIENCE: Duration = Duration::from_secs(2);
+    // Opening a pipe would wait for somebody who reads.
+    if std::fs::metadata(path).is_ok_and(|about| !about.is_file()) {
+        return Ok(None);
+    }
+    let mut options = File::options();
+    let options = options.create(true).truncate(false).write(true);
+    let Ok(file) = options.open(path) else {
+        return Ok(None);
+    };
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::Error(_)) => return Ok(None),
+            Err(TryLockError::WouldBlock) if start.elapsed() >= PATIENCE => {
+                return Err(io::Error::other("another program is busy with them"));
+            }
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
+        }
+    }
 }
 
 /// Writes a file so that it is either complete or as before, whatever happens.
@@ -226,6 +258,41 @@ mod tests {
             }
         });
         assert_eq!(PresetFolder::at(&root).favourites().unwrap().len(), 40);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_program_that_hangs_does_not_stop_the_favourites() {
+        let root = std::env::temp_dir().join(format!("soundify-hang-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let other = File::create(root.join("favourites.lock")).unwrap();
+        other.lock().unwrap();
+        let (sender, done) = std::sync::mpsc::channel();
+        let folder = PresetFolder::at(&root);
+        std::thread::spawn(move || sender.send(folder.toggle_favourite("a").is_err()));
+        assert_eq!(done.recv_timeout(Duration::from_secs(10)), Ok(true));
+        drop(other);
+        let folder = PresetFolder::at(&root);
+        assert_eq!(folder.toggle_favourite("a").unwrap().len(), 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pipes_instead_of_files_do_not_stop_the_window() {
+        let root = std::env::temp_dir().join(format!("soundify-pipes-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        for name in ["favourites.txt", "random_wildness.txt", "favourites.lock"] {
+            let made = std::process::Command::new("mkfifo")
+                .arg(root.join(name))
+                .status();
+            assert!(made.unwrap().success());
+        }
+        let (sender, done) = std::sync::mpsc::channel();
+        let folder = PresetFolder::at(&root);
+        std::thread::spawn(move || sender.send((folder.favourites().is_err(), folder.wildness())));
+        let seen = done.recv_timeout(Duration::from_secs(10));
+        assert_eq!(seen, Ok((true, None)));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

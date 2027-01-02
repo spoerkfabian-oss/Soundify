@@ -62,6 +62,10 @@ pub fn default_file() -> PathBuf {
 impl Endpoint {
     /// The app that has written `file`, if there is one.
     pub fn read(file: &Path) -> Option<Self> {
+        // Opening a pipe would wait for somebody who writes.
+        if !std::fs::metadata(file).ok()?.is_file() {
+            return None;
+        }
         let value: Value = {
             let file = std::fs::File::open(file).ok()?;
             serde_json::from_reader(BufReader::new(file.take(MAX_LINE))).ok()?
@@ -108,5 +112,22 @@ pub fn send(file: &Path, mut command: Value) -> Result<Value, RemoteError> {
     match answer["error"].as_str() {
         Some(problem) => Err(RemoteError::Refused(problem.into())),
         None => Ok(answer),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pipe_instead_of_the_file_is_not_waited_for() {
+        let pipe = std::env::temp_dir().join(format!("soundify-endpoint-{}", std::process::id()));
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let (sender, done) = std::sync::mpsc::channel();
+        let file = pipe.clone();
+        std::thread::spawn(move || sender.send(Endpoint::read(&file)));
+        assert_eq!(done.recv_timeout(Duration::from_secs(10)), Ok(None));
+        std::fs::remove_file(&pipe).unwrap();
     }
 }
