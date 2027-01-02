@@ -11,6 +11,7 @@ use triple_buffer::{Input, Output, TripleBuffer};
 
 use crate::own_table::LoadError;
 use crate::params::ParamId;
+use crate::saved_json::read_json;
 
 /// Number of the format that [`ModMatrix::save`] writes.
 const FORMAT: u64 = 1;
@@ -320,7 +321,7 @@ impl ModMatrix {
 }
 
 fn read(text: &str) -> Result<State, LoadError> {
-    let value: Value = serde_json::from_str(text).map_err(|_| LoadError::Damaged)?;
+    let value: Value = read_json(text)?;
     let format = value["format"].as_u64().ok_or(LoadError::Damaged)?;
     if format > FORMAT {
         return Err(LoadError::TooNew);

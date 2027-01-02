@@ -19,6 +19,7 @@ mod own_table;
 mod params;
 mod player_rules;
 mod preset;
+mod saved_json;
 mod scope;
 mod shared;
 mod store;

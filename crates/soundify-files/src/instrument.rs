@@ -32,6 +32,9 @@ pub enum InstrumentError {
     /// The file is gone or cannot be opened.
     #[error("cannot open {0}")]
     NoFile(String),
+    /// See [`is_network`].
+    #[error("instruments in a network need a drive letter (Windows: Map network drive)")]
+    Network,
     /// Text without anything to play.
     #[error("no recordings are named in this file")]
     Empty,
@@ -62,6 +65,10 @@ pub fn load_instrument(source: &InstrumentSource) -> Result<LoadedInstrument, St
 
 /// Loads an SFZ file. Slow. One that is still in use somewhere is not loaded again.
 fn load_sfz(path: &Path) -> Result<LoadedInstrument, InstrumentError> {
+    // Before anything touches the path.
+    if cfg!(windows) && is_network(&path.to_string_lossy()) {
+        return Err(InstrumentError::Network);
+    }
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     let place = path.canonicalize().unwrap_or_else(|_| path.to_owned());
     // One that was changed is read again.
@@ -132,6 +139,12 @@ fn shared(
     let playable = Arc::downgrade(&loaded.playable);
     *entry = Some((loaded.name.clone(), playable, loaded.missing));
     Ok(loaded)
+}
+
+/// Whether a path of Windows leads to another computer (`\\server\folder`) or a device. A sound
+/// from a stranger can name one, and Windows would log in there by itself.
+fn is_network(path: &str) -> bool {
+    path.starts_with(['/', '\\']) && path[1..].starts_with(['/', '\\'])
 }
 
 fn read_file(path: &Path, most: u64) -> Option<Vec<u8>> {
@@ -291,6 +304,30 @@ fn prepare(sound: &WavRecording, wanted: &Wanted) -> Recording {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paths_to_other_computers_are_recognised() {
+        for other in [
+            r"\\evil\a.sfz",
+            "//evil/a.sfz",
+            r"/\evil\a",
+            r"\\?\UNC\evil\a",
+            r"\\.\COM1",
+        ] {
+            assert!(is_network(other), "{other}");
+        }
+        for own in [
+            r"C:\a.sfz",
+            r"Z:\Music\a.sfz",
+            "/home/me/a.sfz",
+            r"\a",
+            "",
+            "/",
+            "ä",
+        ] {
+            assert!(!is_network(own), "{own}");
+        }
+    }
     use crate::wav::write;
 
     #[test]

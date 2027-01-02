@@ -1,7 +1,8 @@
 //! Reading SFZ files: text that says which recording of an instrument is played when. Files
 //! come from anywhere, so nothing in them is trusted.
 
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
 
 use soundify_dsp::{Zone, MAX_ZONES};
 
@@ -17,6 +18,10 @@ const MAX_VALUE: usize = 1_000;
 const MAX_GROWTH: usize = 100_000;
 /// Opcodes of one header. There are far fewer different ones.
 const MAX_OPCODES: usize = 300;
+/// Large libraries define some hundred names.
+const MAX_DEFINES: usize = 10_000;
+/// Letters compared with defined names; about a second. Later names stay as they are.
+const MAX_COMPARED: usize = 2_000_000_000;
 
 /// A zone and the recording it plays.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,7 +53,8 @@ type Opcodes = HashMap<String, String>;
 pub fn parse_sfz(text: &str, include: &dyn Fn(&str) -> Option<String>) -> Vec<Region> {
     let mut reader = Reader {
         include,
-        defines: Vec::new(),
+        defines: BTreeMap::new(),
+        compared: 0,
         used: 0,
         includes: 0,
         out: Vec::new(),
@@ -63,7 +69,9 @@ type Section = (String, Vec<(String, String)>);
 struct Reader<'a> {
     include: &'a dyn Fn(&str) -> Option<String>,
     /// Names with `$` and what they stand for, the longest first.
-    defines: Vec<(String, String)>,
+    defines: BTreeMap<(Reverse<usize>, String), String>,
+    /// Letters compared with names so far.
+    compared: usize,
     /// Characters read so far, of all files.
     used: usize,
     includes: usize,
@@ -80,7 +88,8 @@ impl Reader<'_> {
                 let name = rest.trim().trim_matches('"').replace('\\', "/");
                 self.includes += 1;
                 if depth < MAX_DEPTH && self.includes <= MAX_INCLUDES && self.used < MAX_TEXT {
-                    if let Some(text) = (self.include)(&self.replaced(&name)) {
+                    let name = self.replaced(&name);
+                    if let Some(text) = (self.include)(&name) {
                         self.read(&text, depth + 1);
                     }
                 }
@@ -89,11 +98,10 @@ impl Reader<'_> {
             if let Some(rest) = line.strip_prefix("#define") {
                 let mut words = rest.split_whitespace();
                 if let (Some(name), Some(value)) = (words.next(), words.next()) {
-                    if name.len() > 1 && name.starts_with('$') && value.len() <= MAX_VALUE {
-                        self.defines.retain(|(n, _)| n != name);
-                        self.defines.push((name.to_owned(), value.to_owned()));
-                        self.defines
-                            .sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+                    let key = (Reverse(name.len()), name.to_owned());
+                    let room = self.defines.len() < MAX_DEFINES || self.defines.contains_key(&key);
+                    if name.len() > 1 && name.starts_with('$') && value.len() <= MAX_VALUE && room {
+                        self.defines.insert(key, value.to_owned());
                     }
                 }
                 continue;
@@ -107,15 +115,20 @@ impl Reader<'_> {
         }
     }
 
-    fn replaced(&self, line: &str) -> String {
+    fn replaced(&mut self, line: &str) -> String {
         let most = line.len() + MAX_GROWTH;
         let mut line = line.to_owned();
         if line.contains('$') {
-            for (name, value) in &self.defines {
+            for ((_, name), value) in &self.defines {
+                // Every comparison costs something, however short the line is.
+                self.compared += line.len() + 50;
+                if self.compared > MAX_COMPARED {
+                    break;
+                }
                 if line.len() + line.matches(name.as_str()).count() * value.len() > most {
                     break;
                 }
-                line = line.replace(name, value);
+                line = line.replace(name.as_str(), value);
             }
         }
         line
@@ -179,29 +192,24 @@ fn value_end(text: &str) -> usize {
     text.len()
 }
 
+/// Without `// to the end of the line` and `/* anything */`. What begins first counts.
 fn without_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find("/*") {
-        // `//*` is an ordinary comment to the end of the line.
-        out.push_str(&rest[..start]);
-        let line = out.rfind('\n').map_or(0, |i| i + 1);
-        if out[line..].contains("//") || out.ends_with('/') {
-            out.push_str("/*");
-            rest = &rest[start + 2..];
-            continue;
-        }
-        rest = rest[start..]
-            .split_once("*/")
-            .map_or("", |(_, after)| after);
+    while let Some(slash) = rest.find('/') {
+        let (before, comment) = rest.split_at(slash);
+        out.push_str(before);
+        rest = if comment.starts_with("//") {
+            comment.find('\n').map_or("", |end| &comment[end..])
+        } else if let Some(inside) = comment.strip_prefix("/*") {
+            inside.split_once("*/").map_or("", |(_, after)| after)
+        } else {
+            out.push('/');
+            &comment[1..]
+        };
     }
     out.push_str(rest);
-    let line = |l: &str| {
-        l.split_once("//")
-            .map_or(l, |(before, _)| before)
-            .to_owned()
-    };
-    out.lines().map(line).collect::<Vec<_>>().join("\n")
+    out
 }
 
 /// Puts what headers say together with what those above them say.
@@ -490,6 +498,38 @@ mod tests {
         for text in ["", "h4", "c", "c#", "é4", "c99999999999", "c2147483647"] {
             assert_eq!(key(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn comments_end_where_they_should() {
+        for (text, kept) in [
+            ("a // b /* c\nd */ e", "a \nd */ e"),
+            ("a //* b\nc", "a \nc"),
+            ("a/b /* c // d\n e */f//", "a/b f"),
+            ("a /* b", "a "),
+            ("/", "/"),
+            ("a/* *//b", "a/b"),
+        ] {
+            assert_eq!(without_comments(text), kept, "{text}");
+        }
+    }
+
+    /// Each of these took minutes or hours.
+    #[test]
+    fn hostile_texts_do_not_take_forever() {
+        let end = "\n<region> sample=a.wav\n";
+        let many: String = (0..200_000).map(|i| format!("#define $a{i} 1\n")).collect();
+        let some: String = (0..9_000).map(|i| format!("#define $a{i} 1\n")).collect();
+        let start = std::time::Instant::now();
+        for (text, found) in [
+            (format!("//{}{end}", "/*".repeat(2_000_000)), 1),
+            (format!("{}{end}", "/*a*/b".repeat(1_000_000)), 1),
+            (format!("{many}{end}"), 1),
+            (format!("{end}{some}{}", "$b\n".repeat(2_000_000)), 1),
+        ] {
+            assert_eq!(read(&text).len(), found);
+        }
+        assert!(start.elapsed().as_secs() < 30);
     }
 
     #[test]

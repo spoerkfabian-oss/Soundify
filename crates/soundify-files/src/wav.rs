@@ -142,7 +142,9 @@ pub(crate) fn parse_recording(
     bytes: &[u8],
     seconds: f32,
 ) -> Result<WavRecording, WavError> {
-    let longest = |rate: u32| (seconds * rate as f32) as usize;
+    /// No recording has more samples per second, whatever it claims.
+    const HIGHEST_RATE: u32 = 384_000;
+    let longest = |rate: u32| (seconds * rate.min(HIGHEST_RATE) as f32) as usize;
     if !is_wav(bytes) {
         let (rate, frames) = decode(bytes, longest)?;
         return Ok(WavRecording {

@@ -7,6 +7,8 @@ use midly::{MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 
 /// Larger files are no MIDI files, or they contain hours of music.
 const MAX_BYTES: u64 = 10_000_000;
+/// More would not fit into the list to choose from.
+const MAX_TRACKS: usize = 1_000;
 
 /// Why a MIDI file cannot be used.
 #[derive(Debug, thiserror::Error)]
@@ -56,7 +58,10 @@ pub fn read_midi(path: &Path) -> Result<Vec<MidiTrack>, MidiError> {
 }
 
 fn tracks(bytes: &[u8]) -> Result<Vec<MidiTrack>, MidiError> {
-    let file = Smf::parse(bytes)?;
+    // The library calculates wrongly with some damaged headers (`midly` 0.5.3), and panics if
+    // overflows are checked. Nothing outside of the closure can be left half done.
+    let parsed = std::panic::catch_unwind(|| Smf::parse(bytes));
+    let file = parsed.map_err(|_| MidiError::NoBeats)??;
     let Timing::Metrical(per_beat) = file.header.timing else {
         return Err(MidiError::NoBeats);
     };
@@ -105,7 +110,7 @@ fn tracks(bytes: &[u8]) -> Result<Vec<MidiTrack>, MidiError> {
         }
         let used = channels.iter().filter(|c| !c.is_empty()).count();
         for (channel, notes) in channels.into_iter().enumerate() {
-            if !notes.is_empty() {
+            if !notes.is_empty() && tracks.len() < MAX_TRACKS {
                 let name = match used {
                     1 => name.clone(),
                     _ => format!("{name}, channel {}", channel + 1),
@@ -135,6 +140,20 @@ mod tests {
             all.extend([0, 0xFF, 0x2F, 0]);
         }
         all
+    }
+
+    #[test]
+    fn hostile_files_are_refused_or_cut() {
+        let note = b"\0\x90\x40\x40\x60\x80\x40\0";
+        let many = vec![&note[..]; 1];
+        let mut bytes = file(&many);
+        // Ticks per second in a way that no program writes.
+        bytes[12] = 0x80;
+        assert!(tracks(&bytes).is_err());
+        let track = file(&many).split_off(14);
+        let mut bytes = file(&many);
+        (0..3000).for_each(|_| bytes.extend(&track));
+        assert_eq!(tracks(&bytes).unwrap().len(), MAX_TRACKS);
     }
 
     #[test]
