@@ -1,6 +1,7 @@
 //! Presets of the user as files: one folder for each category.
 
 use std::collections::BTreeSet;
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -153,15 +154,11 @@ pub fn read_preset(path: &Path) -> io::Result<String> {
 
 /// Writes a file so that it is either complete or as before, whatever happens.
 pub fn write_whole(path: &Path, text: &str) -> io::Result<()> {
-    static COUNT: AtomicU64 = AtomicU64::new(0);
     let folder = path.parent().unwrap_or(Path::new(""));
     std::fs::create_dir_all(folder)?;
-    let n = COUNT.fetch_add(1, Ordering::Relaxed);
-    let unfinished = folder.join(format!(".{}-{n}.part", std::process::id()));
-    let written = std::fs::File::create(&unfinished).and_then(|mut file| {
-        io::Write::write_all(&mut file, text.as_bytes())?;
-        file.sync_all()
-    });
+    let (unfinished, mut file) = new_file(folder)?;
+    let written = io::Write::write_all(&mut file, text.as_bytes()).and_then(|()| file.sync_all());
+    drop(file);
     let result = written.and_then(|()| std::fs::rename(&unfinished, path));
     if result.is_err() {
         // Best effort: the problem itself is reported.
@@ -170,9 +167,49 @@ pub fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     result
 }
 
+/// Creates a file for a while under a name that nothing else has: what is there already, also
+/// a link, stays untouched.
+fn new_file(folder: &Path) -> io::Result<(PathBuf, File)> {
+    /// A program that crashed can leave a few behind.
+    const TRIES: usize = 100;
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut taken = io::ErrorKind::AlreadyExists.into();
+    for _ in 0..TRIES {
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let path = folder.join(format!(".{}-{n}.part", std::process::id()));
+        match File::create_new(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => taken = e,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(taken)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_has_the_name_of_an_unfinished_file_stays() {
+        let root = std::env::temp_dir().join(format!("soundify-parts-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        // Other tests count too, so more names than they use up.
+        let parts: Vec<_> = (0..90)
+            .map(|n| root.join(format!(".{}-{n}.part", std::process::id())))
+            .collect();
+        for part in &parts {
+            std::fs::write(part, "other").unwrap();
+        }
+        write_whole(&root.join("a.txt"), "mine").unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "mine");
+        for part in &parts {
+            assert_eq!(std::fs::read_to_string(part).unwrap(), "other");
+        }
+        // Nothing unfinished is left behind.
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), parts.len() + 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn favourites_of_app_and_plugin_at_the_same_time_are_all_kept() {
