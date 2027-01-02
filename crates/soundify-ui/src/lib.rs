@@ -19,6 +19,7 @@ mod lfo_view;
 mod macro_field;
 mod matrix_panel;
 mod meter;
+mod midi_menu;
 mod mixer;
 mod number;
 mod piano_roll;

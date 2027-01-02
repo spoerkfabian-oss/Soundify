@@ -158,6 +158,8 @@ Soundify ist auch ein Plugin (VST3 und CLAP) für Programme wie Musiton.
 ## Es knackt
 - App: Klick auf **⚙**, **Sound** und wähle eine größere **Block size**. In einer DAW machst du dasselbe in ihren Einstellungen.
 - Weniger **UNISON** und ein kürzeres **RELEASE** helfen einem langsamen Computer.
+## Regler mit dem MIDI-Keyboard drehen
+- App: Rechtsklick auf einen Regler, **Learn MIDI control** wählen und am Keyboard einen Regler bewegen. In einer DAW verbindest du ihn dort.
 ## Das MIDI-Keyboard spielt nicht
 - App: Klick auf **⚙** und **MIDI**. Unter Windows kann oft nur ein Programm zugleich ein Keyboard benutzen. Schließ das andere.
 ## Mein Klang ist weg

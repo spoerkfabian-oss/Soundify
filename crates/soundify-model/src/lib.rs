@@ -11,6 +11,7 @@ mod instrument;
 mod instrument_store;
 mod matrix;
 mod midi;
+mod midi_knobs;
 mod own_room;
 mod own_sample;
 mod own_store;
@@ -36,6 +37,7 @@ pub use instrument_store::{
 };
 pub use matrix::{source_key, source_name, Assignment, ModMatrix};
 pub use midi::{MidiMessage, MidiSource};
+pub use midi_knobs::MidiKnobs;
 pub use own_room::{OwnRoom, RoomStore};
 pub use own_sample::OwnSample;
 pub use own_store::{OwnSamples, OwnSound, OwnStore, OwnTables, Ready};

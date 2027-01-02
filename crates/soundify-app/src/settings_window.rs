@@ -59,6 +59,8 @@ pub struct Parts<'a> {
 
 /// The settings and the window that changes them.
 pub struct SettingsWindow {
+    /// The connections of MIDI controls that are in the settings.
+    midi_knobs_revision: u64,
     settings: Settings,
     open: bool,
     page: Page,
@@ -78,8 +80,10 @@ impl SettingsWindow {
         rules.set_channel(settings.midi_channel);
         let touch = Touch::ALL.into_iter().find(|t| t.name() == settings.touch);
         rules.set_touch(touch.unwrap_or_default());
+        shared.midi_knobs().load(&settings.midi_knobs);
         show_hints(ctx, settings.hints);
         Self {
+            midi_knobs_revision: shared.midi_knobs().revision(),
             settings,
             open: false,
             page: Page::Sound,
@@ -114,6 +118,16 @@ impl SettingsWindow {
         self.settings.midi = !midi.is_on();
         midi.switch(self.settings.midi);
         self.save();
+    }
+
+    /// Saves the connections of MIDI controls after a change.
+    pub fn keep_midi_knobs(&mut self, shared: &SharedState) {
+        let revision = shared.midi_knobs().revision();
+        if revision != self.midi_knobs_revision {
+            self.midi_knobs_revision = revision;
+            self.settings.midi_knobs = shared.midi_knobs().save();
+            self.save();
+        }
     }
 
     /// Draws the button that opens and closes the window.
@@ -352,6 +366,30 @@ impl SettingsWindow {
             ui,
             "What you assign to WHEEL moves in any case. In a DAW, the plugin always makes it.",
         );
+        ui.separator();
+        let knobs = parts.shared.midi_knobs();
+        let connected = knobs.all();
+        if connected.is_empty() {
+            hint(
+                ui,
+                "Controls of your keyboard can turn knobs: right-click a knob and choose Learn MIDI control.",
+            );
+            return;
+        }
+        ui.label("Controls that turn knobs");
+        egui::ScrollArea::vertical()
+            .id_salt("connected controls")
+            .max_height(110.0)
+            .show(ui, |ui| {
+                for (cc, id) in connected {
+                    ui.horizontal(|ui| {
+                        if ui.button("✖").on_hover_text("Remove").clicked() {
+                            knobs.forget(cc);
+                        }
+                        ui.label(format!("{cc} ➡ {}", id.spec().name));
+                    });
+                }
+            });
     }
 
     fn look(&mut self, ui: &mut Ui, parts: &mut Parts) {

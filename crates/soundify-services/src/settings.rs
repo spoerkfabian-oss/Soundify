@@ -1,5 +1,6 @@
 //! What the app remembers for its next start, apart from the sound.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,8 @@ pub struct Settings {
     pub midi_off: Vec<String>,
     /// The only MIDI channel to listen to, 1 to 16.
     pub midi_channel: Option<u8>,
+    /// Which MIDI controls turn which knobs: numbers and keys of parameters.
+    pub midi_knobs: BTreeMap<u8, String>,
     /// Name of the touch of MIDI keyboards.
     pub touch: String,
     /// The mod wheel makes a vibrato.
@@ -49,6 +52,7 @@ impl Default for Settings {
             midi: true,
             midi_off: Vec::new(),
             midi_channel: None,
+            midi_knobs: BTreeMap::new(),
             touch: String::new(),
             vibrato: true,
             flat_waves: false,
@@ -72,6 +76,7 @@ impl Settings {
         let number = |v: &Value| u32::try_from(v.as_u64()?).ok();
         let text = |v: &Value| v.as_str().map(str::to_owned);
         let side = |i: usize| number(&value["window_size"][i]);
+        let connected = value["midi_knobs"].as_object().into_iter().flatten();
         let names = value["midi_off"].as_array().into_iter().flatten();
         Self {
             timesaver: switch("timesaver", default.timesaver),
@@ -90,6 +95,9 @@ impl Settings {
             midi_channel: number(&value["midi_channel"])
                 .and_then(|c| u8::try_from(c).ok())
                 .filter(|c| (1..=16).contains(c)),
+            midi_knobs: connected
+                .filter_map(|(cc, key)| Some((cc.parse().ok()?, text(key)?)))
+                .collect(),
             touch: text(&value["touch"]).unwrap_or_default(),
             vibrato: switch("vibrato", default.vibrato),
             flat_waves: switch("flat_waves", default.flat_waves),
@@ -115,6 +123,7 @@ impl Settings {
             "midi": self.midi,
             "midi_off": self.midi_off,
             "midi_channel": self.midi_channel,
+            "midi_knobs": self.midi_knobs,
             "touch": self.touch,
             "vibrato": self.vibrato,
             "flat_waves": self.flat_waves,
@@ -155,6 +164,7 @@ mod tests {
             midi: false,
             midi_off: vec!["Keys".into(), "Pads \"2\"".into()],
             midi_channel: Some(16),
+            midi_knobs: BTreeMap::from([(1, "a".into()), (74, "b".into())]),
             touch: "Heavy".into(),
             vibrato: false,
             flat_waves: true,
@@ -167,7 +177,7 @@ mod tests {
             "",
             "{",
             "[1]",
-            r#"{"timesaver": 3, "window_size": [1, -2], "midi_channel": 99, "voices": "a", "midi_off": 5, "block": 0}"#,
+            r#"{"timesaver": 3, "window_size": [1, -2], "midi_channel": 99, "voices": "a", "midi_off": 5, "midi_knobs": {"300": "a", "x": "b", "7": 1}, "block": 0}"#,
         ] {
             std::fs::write(&file, damaged).unwrap();
             assert_eq!(Settings::load(&file), Settings::default());

@@ -242,6 +242,14 @@ impl ParamSpec {
         self.format.exact(self.curve.value(position))
     }
 
+    /// The nearest position the parameter can have.
+    pub fn nearest(&self, position: f32) -> f32 {
+        match self.curve.step_count() {
+            Some(_) => self.curve.position(self.curve.value(position)),
+            None => position,
+        }
+    }
+
     /// Knob position for a typed text, if it makes sense.
     pub fn parse(&self, text: &str) -> Option<f32> {
         let value = self.format.parse(text)?;

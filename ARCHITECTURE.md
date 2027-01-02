@@ -64,6 +64,8 @@ Effect parameters have one table row each in `effect_params.rs`: key, range, tex
 
 **Mono and glide** (`voicing.rs`). `HeldKeys` remembers the held keys in their order while only one note may sound; `Engine::play_alone` keeps it in one slot, so nothing clicks. A `Glide` belongs to a voice and is an offset in semitones that runs to 0. Keys, sequencer, arpeggiator and self-test all go through `start_note` and `release`, so it works the same for all of them.
 
+**MIDI controls.** `MidiKnobs` in `SharedState` knows which control turns which parameter, and which knob waits for the next one. `MidiSource::receive` returns the new position, and the app puts it into its `ParamStore`. It contains a lock, so the audio thread must not touch it. The app saves it in `settings.json` by the keys of the parameters.
+
 **Settings of the app.** `SettingsWindow` owns the `Settings` and writes `settings.json` at every change. What concerns playing goes to `PlayerRules` in `SharedState`, a few atomics that MIDI keyboards and the audio thread read; the plugin leaves them at rest. `AudioOutput::open` takes an `OutputWish` and falls back step by step: the wanted device as wished, the same with its own settings, the one of the system.
 
 **Learning book.** The chapters are text (`soundify-ui/book/en.md` and `de.md`, format in its `README.md`) and are built in. Knobs in it are the usual ones, and "try" buttons use the language of the factory sounds (`sound_from_text`). A test makes sure that both languages have the same chapters, sounds and knobs, and that every name in them exists.

@@ -4,6 +4,7 @@ use crate::clip_store::ClipStore;
 use crate::instrument_store::InstrumentStore;
 use crate::matrix::ModMatrix;
 use crate::midi::MidiState;
+use crate::midi_knobs::MidiKnobs;
 use crate::own_room::RoomStore;
 use crate::own_store::{OwnSamples, OwnTables};
 use crate::params::ParamId;
@@ -86,6 +87,7 @@ pub struct SharedState {
     arp_step: AtomicU32,
     scope: Scope,
     rules: PlayerRules,
+    midi_knobs: MidiKnobs,
 }
 
 /// Where the modulation of the newest note stands, as `f32` bits. NaN if there is none.
@@ -107,6 +109,11 @@ impl Default for Modulated {
 }
 
 impl SharedState {
+    /// Which controls of MIDI keyboards turn which knobs.
+    pub fn midi_knobs(&self) -> &MidiKnobs {
+        &self.midi_knobs
+    }
+
     /// How the app plays, whatever the sound is.
     pub fn rules(&self) -> &PlayerRules {
         &self.rules

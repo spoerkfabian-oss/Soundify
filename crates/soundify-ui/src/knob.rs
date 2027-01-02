@@ -7,7 +7,8 @@ use egui::{pos2, vec2, Align2, Color32, LayerId, Order, Pos2, Rect, Response, Se
 use egui::{Stroke, StrokeKind, Ui, Vec2};
 use soundify_model::{ParamAccess, ParamId, ParamSpec};
 
-use crate::sources::{assignment_menu, light_up, paint_movement, take_dropped, Sound};
+use crate::midi_menu::knob_menu;
+use crate::sources::{light_up, paint_movement, take_dropped, Sound};
 use crate::theme;
 
 /// Width of a knob with its texts.
@@ -53,9 +54,7 @@ pub fn knob(ui: &mut Ui, sound: &Sound, id: ParamId, accent: Color32) -> Respons
         center + direction(p) * (RADIUS + further)
     });
     take_dropped(ui, &response, sound, id);
-    if id.part().is_some() {
-        response.context_menu(|ui| assignment_menu(ui, sound, id));
-    }
+    knob_menu(ui, &response, sound, id);
     let text = |y: f32, text: &str, color: Color32| {
         let at = pos2(rect.center().x, rect.top() + y);
         ui.painter()
@@ -70,10 +69,11 @@ pub fn knob(ui: &mut Ui, sound: &Sound, id: ParamId, accent: Color32) -> Respons
     response.on_hover_text(format!(
         "{}\nDrag up/down, Shift = fine, double-click = default{}",
         spec.name,
-        if id.part().is_some() {
-            "\nRight-click = modulation"
-        } else {
-            ""
+        match (id.part().is_some(), sound.shared.midi_knobs().is_offered()) {
+            (true, true) => "\nRight-click = modulation and MIDI control",
+            (true, false) => "\nRight-click = modulation",
+            (false, true) => "\nRight-click = MIDI control",
+            (false, false) => "",
         }
     ))
 }
@@ -97,7 +97,7 @@ pub fn respond(ui: &Ui, response: &Response, params: &dyn ParamAccess, id: Param
         let after = dragged(before, movement, fine);
         if after != before {
             ui.data_mut(|d| d.insert_temp(drag_id, after));
-            params.set(id, snapped(spec, after));
+            params.set(id, spec.nearest(after));
         }
     }
     if response.drag_stopped() {
@@ -133,7 +133,7 @@ pub fn respond(ui: &Ui, response: &Response, params: &dyn ParamAccess, id: Param
 }
 
 /// The value right beside a control, above everything else.
-fn show_value(ui: &Ui, control: Rect, mouse: Option<Pos2>, text: &str) {
+pub fn show_value(ui: &Ui, control: Rect, mouse: Option<Pos2>, text: &str) {
     let layer = LayerId::new(Order::Tooltip, egui::Id::new("value of a knob"));
     let painter = ui.ctx().layer_painter(layer);
     let font = egui::FontId::proportional(14.0);
@@ -197,21 +197,13 @@ fn dragged(position: f32, movement: f32, fine: bool) -> f32 {
     (position + movement * speed).clamp(0.0, 1.0)
 }
 
-/// The nearest position the parameter can have.
-fn snapped(spec: &ParamSpec, position: f32) -> f32 {
-    match spec.curve.step_count() {
-        Some(_) => spec.curve.position(spec.curve.value(position)),
-        None => position,
-    }
-}
-
 /// Knob position after turning the wheel: at least one whole step for stepped parameters.
 fn wheeled(spec: &ParamSpec, position: f32, notches: f32) -> f32 {
     let moved = match spec.curve.step_count() {
         Some(steps) => position + notches.signum() / steps.max(1) as f32,
         None => position + notches * WHEEL_STEP,
     };
-    snapped(spec, moved.clamp(0.0, 1.0))
+    spec.nearest(moved.clamp(0.0, 1.0))
 }
 
 /// Where the lit part of the ring starts: at the centre for values around zero, else left.
