@@ -25,12 +25,12 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6 # older ones cannot read this repository (SHA-256 commits)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0; older ones cannot read this repository (SHA-256 commits)
         with:
           persist-credentials: false
       - name: Install toolchain (from rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Format, lint, test
         run: cargo xtask check
       # The installer and the list of installed programs show the version.
@@ -81,7 +81,7 @@ jobs:
           foreach ($f in 'Soundify.vst3\Contents\x86_64-win\Soundify.vst3', 'Soundify.clap', 'LICENSE', 'THIRD-PARTY.txt') {
             if (-not (Test-Path "target/zip-test/$f" -PathType Leaf)) { throw "$f is not in the archive" }
           }
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: Soundify-windows
           path: |
@@ -93,14 +93,14 @@ jobs:
     # An older system, so that the program also runs on older systems.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v6 # older ones cannot read this repository (SHA-256 commits)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0; older ones cannot read this repository (SHA-256 commits)
         with:
           persist-credentials: false
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libgl-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
       - name: Install toolchain (from rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Format, lint, test
         run: cargo xtask check
       # The updater relies on every package having a higher version than the one before.
@@ -159,7 +159,7 @@ jobs:
           for f in Soundify.vst3/Contents/x86_64-linux/Soundify.so Soundify.clap LICENSE THIRD-PARTY.txt; do
             test -f "target/zip-test/$f" || { echo "$f is not in the archive"; exit 1; }
           done
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: Soundify-linux
           path: |
@@ -176,7 +176,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           path: files
           merge-multiple: true

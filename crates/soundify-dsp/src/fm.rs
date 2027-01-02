@@ -51,6 +51,15 @@ fn largest_shift(steps: f32) -> f32 {
     x.max(0.0).powi(3)
 }
 
+/// Largest depth in cycles whose tones stay within `steps` steps. `fastest` is the fastest
+/// change by the modulator in cycles per sample, for a depth of one cycle.
+fn largest_depth(steps: f32, modulator_pitch: f32, fastest: f32) -> f32 {
+    // Radians times pitch is the fastest change in cycles per sample as well: the steepness
+    // of a sine is 2 pi.
+    let largest = largest_shift(steps) * modulator_pitch;
+    (largest / fastest.max(1.0e-9)).min(1.0)
+}
+
 /// What one oscillator plays during a block.
 #[derive(Debug, Clone, Copy)]
 pub struct FmInput<'a> {
@@ -128,8 +137,7 @@ impl Fm {
         // Even the fundamental of the carrier must not fold back.
         let modulator_pitch = input.modulator_pitch.max(1.0e-9);
         let steps = (highest - input.pitch * highest_ratio) / modulator_pitch;
-        let largest = largest_shift(steps) * modulator_pitch;
-        let limit = audible * (largest / fastest.max(1.0e-9)).min(1.0);
+        let limit = audible * largest_depth(steps, modulator_pitch, fastest);
         // The limit follows the pitch, which can move: a step would click.
         let depth = Ramp {
             from: input.depth.from * self.last_limit.replace(limit).unwrap_or(limit),
@@ -233,5 +241,44 @@ impl Fm {
     /// Call when no frequency modulation is played: lets the filter ring out.
     pub fn finish(&mut self, filter: &Halfband, len: usize, out: &mut StereoBlock) {
         self.output.finish(filter, len, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::TAU;
+
+    /// Computes FM with two sines at the largest allowed depth and measures the tones above
+    /// the reach that the limit was computed for. Radians mixed up with cycles would show.
+    #[test]
+    fn the_largest_depth_makes_no_tones_above_the_reach() {
+        let cycle: Vec<f32> = (0..2048).map(|i| (i as f32 / 2048.0 * TAU).sin()).collect();
+        let sine = Wavetable::from_cycles("Sine", &[cycle]);
+        let pitch = 0.001;
+        let fastest = sine.steepness(sine.level_for_speed(pitch, FASTEST_MODULATION)) * pitch;
+        for steps in [3_usize, 5, 8, 10] {
+            let cycles = largest_depth(steps as f32, pitch, fastest);
+            assert!(cycles < 1.0, "{steps} steps are not limited");
+            // One turn of the modulator; the carrier stands still, so bin n is step n.
+            let len = 256;
+            let wave = |i: usize| {
+                let turn = i as f32 / len as f32;
+                TAU * cycles * (turn * TAU).sin()
+            };
+            let level = |bin: usize| {
+                let (mut re, mut im) = (0.0, 0.0);
+                for i in 0..len {
+                    let at = wave(i) - TAU * (bin * i % len) as f32 / len as f32;
+                    re += at.cos();
+                    im += at.sin();
+                }
+                (re * re + im * im).sqrt() / len as f32
+            };
+            let above = (steps + 1..steps + 20).map(level).fold(0.0, f32::max);
+            assert!(above < 0.002, "{steps} steps: {above}");
+            // It is no more careful than needed.
+            assert!(level(steps - 1) > 0.002, "{steps} steps");
+        }
     }
 }

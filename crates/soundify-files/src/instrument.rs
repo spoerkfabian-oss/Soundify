@@ -135,17 +135,35 @@ fn read_file(path: &Path, most: u64) -> Option<Vec<u8>> {
     (size <= most).then(|| std::fs::read(path).ok())?
 }
 
-/// The file `name` inside of `folder`. Many instruments come from systems that do not tell
-/// capitals apart.
+/// The file `name` inside of `folder` or beside it: many instruments keep their recordings in
+/// `../Samples`. Files further away are refused, because an instrument from the internet must
+/// not read just anything. Many come from systems that do not tell capitals apart.
 fn find(folder: &Path, name: &str) -> Option<PathBuf> {
-    let direct = folder.join(name);
-    if direct.is_file() {
-        return Some(direct);
-    }
     let mut place = folder.to_owned();
-    for part in name.split('/').filter(|p| !p.is_empty() && *p != ".") {
+    // Folders entered, and whether the way went out of `folder`.
+    let (mut entered, mut outside) = (0, false);
+    let parts = name.split(['/', '\\']);
+    for part in parts.filter(|p| !p.is_empty() && *p != ".") {
+        if part == ".." {
+            if entered > 0 {
+                // Back to where the name was found, also if it is a link.
+                entered -= 1;
+                place.pop();
+            } else if outside {
+                return None;
+            } else {
+                outside = true;
+                place.push(part);
+            }
+            continue;
+        }
+        // The name of a drive would lead away from the folder.
+        if cfg!(windows) && part.contains(':') {
+            return None;
+        }
+        entered += 1;
         let next = place.join(part);
-        if part == ".." || next.exists() {
+        if next.exists() {
             place = next;
             continue;
         }
@@ -304,6 +322,40 @@ mod tests {
         let gone = load_sfz(&folder.join("d.sfz"));
         assert!(matches!(gone, Err(InstrumentError::NoFile(_))));
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn recordings_are_found_beside_the_folder_but_not_further_away() {
+        let all = std::env::temp_dir().join(format!("soundify-find-{}", std::process::id()));
+        let folder = all.join("Library/Programs");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(all.join("Library/Samples")).unwrap();
+        for file in ["Library/Programs/a.wav", "Library/Samples/b.wav", "far.wav"] {
+            std::fs::write(all.join(file), "x").unwrap();
+        }
+        let far = all.join("far.wav").display().to_string();
+        let found = |name: &str| find(&folder, name).is_some();
+        for name in ["a.wav", "/A.WAV", "../Samples/b.wav", "..\\samples\\B.wav"] {
+            assert!(found(name), "{name}");
+        }
+        for name in [
+            "../../far.wav",
+            "..\\..\\far.wav",
+            "../Samples/../../far.wav",
+            "../Samples",
+            &far,
+        ] {
+            assert!(!found(name), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(all.join("Disk/Deep")).unwrap();
+            std::fs::write(all.join("Disk/Deep/c.wav"), "x").unwrap();
+            std::os::unix::fs::symlink(all.join("Disk/Deep"), folder.join("Link")).unwrap();
+            assert!(found("Link/c.wav"));
+            assert!(!found("Link/../../far.wav") && !found("../Programs/Link/../../far.wav"));
+        }
+        std::fs::remove_dir_all(&all).unwrap();
     }
 
     #[test]

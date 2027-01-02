@@ -24,6 +24,9 @@ const PKEXEC: &str = "/usr/bin/pkexec";
 /// A connection that stays silent for this long is given up.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Packages are about 25 MB. Anything far above is none, and must not fill the disk.
+const MAX_SETUP: u64 = 400_000_000;
+
 /// How Soundify was installed on Linux.
 #[derive(Debug, PartialEq)]
 struct LinuxPackage {
@@ -239,13 +242,16 @@ pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, 
         return Err(UpdateError::Status(status));
     }
     let length = response.body().content_length().unwrap_or(0);
+    if length > MAX_SETUP {
+        return Err(UpdateError::Damaged);
+    }
     progress.total.store(length, Ordering::Relaxed);
     // A name of its own: a cancelled download may still be about to end on its thread.
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
     let file = folder.join(format!("{}-{n}-{}", std::process::id(), setup_name()));
     let body = response.body_mut().with_config().limit(u64::MAX).reader();
-    let result = save(body, &file, &release.setup.sha256, progress);
+    let result = save(body, &file, &release.setup.sha256, MAX_SETUP, progress);
     if result.is_err() {
         // Best effort: the next try overwrites the file anyway.
         let _ = std::fs::remove_file(&file);
@@ -253,13 +259,15 @@ pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, 
     result.map(|()| file)
 }
 
-/// Writes `source` to `file` and compares the checksum.
+/// Writes `source`, at most `most` bytes, to `file` and compares the checksum.
 fn save(
     mut source: impl Read,
     file: &Path,
     sha256: &str,
+    most: u64,
     progress: &Progress,
 ) -> Result<(), UpdateError> {
+    let mut written = 0;
     let mut out = std::fs::File::create(file)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1 << 16];
@@ -270,6 +278,10 @@ fn save(
         let n = source.read(&mut buffer)?;
         if n == 0 {
             break;
+        }
+        written += n as u64;
+        if written > most {
+            return Err(UpdateError::Damaged);
         }
         out.write_all(&buffer[..n])?;
         hasher.update(&buffer[..n]);
@@ -391,7 +403,7 @@ mod tests {
 
     fn save_abc(name: &str, sha256: &str, progress: &Progress) -> Result<Vec<u8>, UpdateError> {
         let file = std::env::temp_dir().join(format!("soundify-{name}-{}", std::process::id()));
-        let result = save(&b"abc"[..], &file, sha256, progress);
+        let result = save(&b"abc"[..], &file, sha256, 3, progress);
         let content = std::fs::read(&file)?;
         std::fs::remove_file(&file)?;
         result.map(|()| content)
@@ -404,6 +416,17 @@ mod tests {
         assert_eq!(progress.bytes().0, 3);
         let wrong = save_abc("bad", "00", &Progress::default());
         assert!(matches!(wrong, Err(UpdateError::Damaged)));
+    }
+
+    #[test]
+    fn a_download_that_does_not_end_is_stopped() {
+        let file = std::env::temp_dir().join(format!("soundify-endless-{}", std::process::id()));
+        let progress = Progress::default();
+        let result = save(std::io::repeat(1), &file, ABC, 100_000, &progress);
+        let written = std::fs::metadata(&file).unwrap().len();
+        std::fs::remove_file(&file).unwrap();
+        assert!(matches!(result, Err(UpdateError::Damaged)));
+        assert!(written <= 100_000);
     }
 
     #[test]
