@@ -58,6 +58,9 @@ impl MidiButton {
 
     /// Starts or stops to listen.
     pub fn switch(&mut self, on: bool) {
+        if !on {
+            self.shared.midi_knobs().wait_for(None);
+        }
         self.inputs = on.then(|| {
             let (params, shared) = (self.params.clone(), self.shared.clone());
             MidiInputs::start(self.off.clone(), move || {

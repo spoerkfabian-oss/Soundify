@@ -23,7 +23,7 @@ pub fn knob_menu(ui: &Ui, response: &Response, sound: &Sound, id: ParamId) {
             }
         });
     }
-    if knobs.waiting() == Some(id) {
+    if knobs.waits(id) {
         let line = Stroke::new(1.5_f32, theme::ACCENT_MAIN);
         let painter = ui.painter();
         painter.rect_stroke(response.rect, 6.0, line, StrokeKind::Inside);

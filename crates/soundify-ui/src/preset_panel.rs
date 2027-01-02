@@ -60,6 +60,10 @@ pub struct Presets {
     history: History,
     /// Counts down after a click or key.
     touched: u32,
+    /// How often controls of MIDI keyboards had turned a knob in the last picture.
+    turns: u64,
+    /// They count as turning until then, in seconds.
+    turned_until: Option<f64>,
     /// The two sounds to compare, and which one is heard. That one is kept only when leaving.
     sides: [Option<Snapshot>; 2],
     side: usize,
@@ -115,6 +119,8 @@ impl Presets {
             wildness: 1.0,
             history: History::default(),
             touched: 0,
+            turns: 0,
+            turned_until: None,
             sides: [None, None],
             side: 0,
             loaded: None,
@@ -163,8 +169,22 @@ impl Presets {
         }
     }
 
+    /// Whether a control of a MIDI keyboard turns a knob. It does not say when it is let go, so
+    /// it counts as turning for a moment longer.
+    fn midi_turns(&mut self, ui: &Ui, shared: &SharedState) -> bool {
+        /// Seconds.
+        const PAUSE: f64 = 0.5;
+        let (turns, now) = (shared.midi_knobs().turns(), ui.input(|i| i.time));
+        if turns != self.turns {
+            self.turns = turns;
+            self.turned_until = Some(now + PAUSE);
+        }
+        self.turned_until.is_some_and(|until| now < until)
+    }
+
     /// Notices changes of the sound. Call in every picture, before anything is drawn.
     pub fn watch(&mut self, ui: &Ui, params: &dyn ParamAccess, shared: &SharedState) {
+        let turned = self.midi_turns(ui, shared);
         let (down, touched, scrolls) = ui.input(|i| {
             let keys = i
                 .events
@@ -175,7 +195,7 @@ impl Presets {
             (i.pointer.any_down(), pointer || keys || scrolls, scrolls)
         });
         // One movement is one step, however long it takes.
-        let busy = down || scrolls;
+        let busy = down || scrolls || turned;
         if touched || busy {
             self.touched = AFTER_TOUCH;
         }
@@ -697,6 +717,46 @@ mod tests {
         presets.history.undo(&params, &shared);
         assert_eq!(params.get(ParamId::MASTER), 0.9);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_turn_of_a_midi_control_is_one_step() {
+        let (mut presets, params, shared, _) = setup();
+        let shared = std::sync::Arc::new(shared);
+        let mut keyboard = soundify_model::MidiSource::new(shared.clone());
+        let (ctx, start) = (egui::Context::default(), params.get(ParamId::MASTER));
+        let mut time = 0.0;
+        let mut picture = |presets: &mut Presets| {
+            time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                time: Some(time),
+                // The user plays on the computer keys meanwhile.
+                events: vec![egui::Event::Key {
+                    key: Key::A,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| presets.watch(ui, &params, &shared));
+            });
+        };
+        picture(&mut presets);
+        shared.midi_knobs().wait_for(Some(ParamId::MASTER));
+        for value in 0..100 {
+            let (id, position) = keyboard.receive(&[0xB0, 74, value]).unwrap();
+            params.change(id, position);
+            picture(&mut presets);
+        }
+        for _ in 0..60 {
+            picture(&mut presets);
+        }
+        presets.history.undo(&params, &shared);
+        assert_eq!(params.get(ParamId::MASTER), start);
+        assert!(!presets.history.can_undo());
     }
 
     #[test]

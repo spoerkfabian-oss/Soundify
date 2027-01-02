@@ -12,7 +12,11 @@ struct State {
     knobs: BTreeMap<u8, ParamId>,
     /// Gets the next control that moves.
     waiting: Option<ParamId>,
+    /// The waiting knob was seen in this picture.
+    seen: bool,
     revision: u64,
+    /// How often a control turned a knob.
+    turns: u64,
 }
 
 /// The connections. Contains a lock, so the audio thread must not touch it.
@@ -77,7 +81,33 @@ impl MidiKnobs {
 
     /// The next control that moves turns this knob. `None` waits no more.
     pub fn wait_for(&self, id: Option<ParamId>) {
-        self.lock().waiting = id;
+        let mut state = self.lock();
+        state.waiting = id;
+        // It may have been drawn before it began to wait.
+        state.seen = true;
+    }
+
+    /// Call when a knob is drawn. Whether it is the one that waits.
+    pub fn waits(&self, id: ParamId) -> bool {
+        let mut state = self.lock();
+        let waits = state.waiting == Some(id);
+        state.seen |= waits;
+        waits
+    }
+
+    /// Call at the end of every picture. A knob that is not on the screen any more waits no
+    /// longer, or a control would take it much later, unnoticed.
+    pub fn end_picture(&self) {
+        let mut state = self.lock();
+        if !state.seen {
+            state.waiting = None;
+        }
+        state.seen = false;
+    }
+
+    /// Counts how often a control turned a knob.
+    pub fn turns(&self) -> u64 {
+        self.lock().turns
     }
 
     /// The knob that waits for a control.
@@ -105,7 +135,9 @@ impl MidiKnobs {
             state.knobs.insert(cc, id);
             state.revision += 1;
         }
-        state.knobs.get(&cc).copied()
+        let id = state.knobs.get(&cc).copied()?;
+        state.turns += 1;
+        Some(id)
     }
 }
 
@@ -136,6 +168,20 @@ mod tests {
         assert_eq!(knobs.all(), [(20, ParamId::MASTER)]);
         knobs.forget(20);
         assert_eq!((knobs.moved(20), knobs.revision()), (None, 4));
+    }
+
+    #[test]
+    fn a_knob_that_left_the_screen_waits_no_longer() {
+        let knobs = MidiKnobs::default();
+        knobs.wait_for(Some(ParamId::MASTER));
+        knobs.end_picture();
+        for _ in 0..3 {
+            assert!(knobs.waits(ParamId::MASTER) && !knobs.waits(ParamId::FILTER_CUTOFF));
+            knobs.end_picture();
+        }
+        assert!(!knobs.waits(ParamId::FILTER_CUTOFF));
+        knobs.end_picture();
+        assert_eq!((knobs.waiting(), knobs.moved(74)), (None, None));
     }
 
     #[test]
