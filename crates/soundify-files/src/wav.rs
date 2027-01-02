@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::aiff;
 use crate::decode::decode;
+use crate::limited::read_within;
 
 /// Larger files are certainly neither wavetables nor single sounds.
 const MAX_BYTES: u64 = 100_000_000;
@@ -78,10 +79,7 @@ pub fn read_recording(path: &Path, seconds: f32) -> Result<WavRecording, WavErro
 }
 
 fn load(path: &Path) -> Result<(String, Vec<u8>), WavError> {
-    if std::fs::metadata(path)?.len() > MAX_BYTES {
-        return Err(WavError::TooLarge);
-    }
-    let bytes = std::fs::read(path)?;
+    let bytes = read_within(path, MAX_BYTES)?.ok_or(WavError::TooLarge)?;
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     Ok((name.into_owned(), bytes))
 }

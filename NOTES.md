@@ -127,6 +127,8 @@
 | 2027-01-02 | The depth limit of FM stays as it is | an audit suspected radians mixed up with cycles; the steepness of the wave converts them, and a test now measures it |
 | 2027-01-02 | Update downloads end at 400 MB, GitHub Actions are pinned to commits | findings of the same audit |
 | 2027-01-02 | SFZ files may use recordings in their folder and one step outside (`../a.wav`, `../Samples/a.wav`), nothing further away | owner's answer; many libraries use `../Samples`. Links that the user made in these folders are followed |
+| 2027-01-02 | Favourites are changed under a file lock; files are read through `read_within`; at most two threads load instruments for an oscillator | audit: app and plugin may be open together, files may be anything |
+| 2027-01-02 | Not changed after the audit: `outbox.rs` may replace a file that another program creates under the same name while a sound is being written | only Soundify uses these names, and it reserves them; a rename that never replaces is not available everywhere |
 
 ## Open issues
 - **Load of recordings:** 16 notes on two oscillators take about 25 % of a core with 5 unison voices, and 50 to 60 % with 16 or with a dense cloud (16 grains at once), a little over the goal of 50 %. At the start settings only two grains sound at once. Spectral with 128 tones (noise): about 40 % without and 55 % with unison. 10 seconds of recording are ready in about 0.15 s.

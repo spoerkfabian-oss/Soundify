@@ -1,7 +1,7 @@
 //! A server for the Model Context Protocol: JSON-RPC 2.0 on standard input and output, one
 //! message per line.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 
 use anyhow::Result;
 use base64::{prelude::BASE64_STANDARD, Engine as _};
@@ -12,6 +12,9 @@ use crate::session::Session;
 
 /// Versions of the protocol that work the same for what this server does, newest first.
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Far more than the largest useful one, a wavetable as numbers.
+const LONGEST_MESSAGE: u64 = 32_000_000;
 
 const INSTRUCTIONS: &str = "Soundify is a wavetable synthesizer. If its app is open, these \
     tools change the sound the person hears there; otherwise they work on a sound of this \
@@ -24,15 +27,13 @@ const INSTRUCTIONS: &str = "Soundify is a wavetable synthesizer. If its app is o
 pub fn serve(session: &mut Session) -> Result<()> {
     let mut output = std::io::stdout().lock();
     let mut input = std::io::stdin().lock();
-    let mut bytes = Vec::new();
-    while input.read_until(b'\n', &mut bytes)? > 0 {
-        // Broken letters must not end the server: at worst the message is refused.
-        let line = String::from_utf8_lossy(&bytes).into_owned();
-        bytes.clear();
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some(answer) = answer(session, &line) {
+    while let Some(line) = next_line(&mut input, LONGEST_MESSAGE)? {
+        let answer = match line {
+            Line::TooLong => refusal(Value::Null, -32600, "the message is too long"),
+            Line::Text(line) if line.trim().is_empty() => continue,
+            Line::Text(line) => answer(session, &line),
+        };
+        if let Some(answer) = answer {
             writeln!(output, "{answer}")?;
             output.flush()?;
         }
@@ -40,11 +41,34 @@ pub fn serve(session: &mut Session) -> Result<()> {
     Ok(())
 }
 
+enum Line {
+    Text(String),
+    TooLong,
+}
+
+/// The next line; `None` at the end. One with more than `most` bytes is skipped.
+fn next_line(input: &mut impl BufRead, most: u64) -> std::io::Result<Option<Line>> {
+    let mut bytes = Vec::new();
+    if input.take(most).read_until(b'\n', &mut bytes)? == 0 {
+        return Ok(None);
+    }
+    if bytes.len() as u64 == most && !bytes.ends_with(b"\n") {
+        input.skip_until(b'\n')?;
+        return Ok(Some(Line::TooLong));
+    }
+    // Broken letters must not end the server: at worst the message is refused.
+    Ok(Some(Line::Text(
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )))
+}
+
+fn refusal(id: Value, code: i32, message: &str) -> Option<Value> {
+    Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}))
+}
+
 /// The answer to one message; `None` if it wants none.
 fn answer(session: &mut Session, line: &str) -> Option<Value> {
-    let error = |id: Value, code: i32, message: String| {
-        Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}))
-    };
+    let error = |id, code, message: String| refusal(id, code, &message);
     let Ok(message) = serde_json::from_str::<Value>(line) else {
         return error(Value::Null, -32700, "not JSON".into());
     };
@@ -168,6 +192,19 @@ mod tests {
         let rendered = call("render", json!({}));
         assert_eq!(rendered["content"][1]["mimeType"], "image/png");
         assert_eq!(call("play", json!({}))["isError"], true); // no app, no loudspeakers
+    }
+
+    #[test]
+    fn a_message_that_is_too_long_is_skipped() {
+        let mut input = &b"12345678\n1234\n123456789012345678901234567890\nab\nend"[..];
+        let mut lines = Vec::new();
+        while let Some(line) = next_line(&mut input, 10).unwrap() {
+            lines.push(match line {
+                Line::Text(text) => text.trim().to_owned(),
+                Line::TooLong => "-".into(),
+            });
+        }
+        assert_eq!(lines, ["12345678", "1234", "-", "ab", "end"]);
     }
 
     #[test]

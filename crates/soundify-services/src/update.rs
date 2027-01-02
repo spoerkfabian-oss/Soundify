@@ -27,6 +27,9 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// Packages are about 25 MB. Anything far above is none, and must not fill the disk.
 const MAX_SETUP: u64 = 400_000_000;
 
+/// Installers of this age are left over from earlier updates.
+const OLD: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// How Soundify was installed on Linux.
 #[derive(Debug, PartialEq)]
 struct LinuxPackage {
@@ -230,12 +233,24 @@ fn parse(json: &str, name: &str) -> Option<Release> {
     })
 }
 
+/// Removes the installers of earlier updates. Younger ones stay: another Soundify, or a
+/// download that was just cancelled, may still be writing.
+fn remove_old(folder: &Path, age: Duration) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let changed = entry.metadata().and_then(|m| m.modified()).ok();
+        let old = changed.and_then(|c| c.elapsed().ok());
+        if old.is_some_and(|old| old >= age) {
+            // Best effort: one may still be in use.
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Downloads and checks the installer. Blocks: call it on a thread of its own.
 pub fn download(release: &Release, progress: &Arc<Progress>) -> Result<PathBuf, UpdateError> {
     let folder = download_folder();
-    // Installers of earlier updates. Best effort: one may still be in use.
-    let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)?;
+    remove_old(&folder, OLD);
     let mut response = agent().get(&release.setup.url).call()?;
     let status = response.status().as_u16();
     if status != 200 {
@@ -427,6 +442,21 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         assert!(matches!(result, Err(UpdateError::Damaged)));
         assert!(written <= 100_000);
+    }
+
+    #[test]
+    fn a_new_download_leaves_the_one_before_alone() {
+        let folder = std::env::temp_dir().join(format!("soundify-old-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (young, old) = (folder.join("young"), folder.join("old"));
+        std::fs::write(&young, "").unwrap();
+        let file = std::fs::File::create(&old).unwrap();
+        let yesterday = std::time::SystemTime::now() - OLD * 2;
+        file.set_modified(yesterday).unwrap();
+        drop(file);
+        remove_old(&folder, OLD);
+        assert!(young.exists() && !old.exists());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

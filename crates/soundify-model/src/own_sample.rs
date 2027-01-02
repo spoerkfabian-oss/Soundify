@@ -117,6 +117,11 @@ impl OwnSample {
             Some(2) => 2,
             _ => return Err(LoadError::Damaged),
         };
+        // Four letters hold three bytes, a sample has two.
+        let longest = MAX_SAMPLE_SECONDS as usize * *RATES.end() as usize * 2 * 2;
+        if samples.len() > longest.div_ceil(3) * 4 {
+            return Err(LoadError::Damaged);
+        }
         let bytes = BASE64_STANDARD
             .decode(samples)
             .map_err(|_| LoadError::Damaged)?;

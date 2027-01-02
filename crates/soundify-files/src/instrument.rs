@@ -10,6 +10,7 @@ use soundify_dsp::{Multisample, Recording};
 use soundify_model::{InstrumentSource, LoadedInstrument};
 
 use crate::catalog::{built_in, catalog_file};
+use crate::limited::read_within;
 use crate::sfz::{parse_sfz, Loop, Region};
 use crate::wav::{parse_recording, WavRecording};
 
@@ -19,6 +20,9 @@ const MAX_SECONDS: f32 = 60.0;
 const MAX_BYTES: usize = 1_500_000_000;
 /// Larger ones are no lists of recordings.
 const MAX_TEXT: u64 = 16_000_000;
+/// Files above this size are read one after the other, or several together could take far more
+/// memory than [`MAX_BYTES`] before it is noticed.
+const LARGE_FILE: u64 = 32_000_000;
 /// Larger files are no single tones.
 const MAX_FILE: u64 = 400_000_000;
 
@@ -131,8 +135,7 @@ fn shared(
 }
 
 fn read_file(path: &Path, most: u64) -> Option<Vec<u8>> {
-    let size = std::fs::metadata(path).ok().filter(|m| m.is_file())?.len();
-    (size <= most).then(|| std::fs::read(path).ok())?
+    read_within(path, most).ok()?
 }
 
 /// The file `name` inside of `folder` or beside it: many instruments keep their recordings in
@@ -237,16 +240,23 @@ struct Wanted {
 fn read_all(wanted: &[Wanted], files: Files) -> Result<Vec<Option<Recording>>, InstrumentError> {
     let (next, size) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let done = Mutex::new(Vec::new());
+    let large = Mutex::new(());
+    let full = || size.load(Ordering::Relaxed) > MAX_BYTES;
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 8));
     let work = || {
-        while size.load(Ordering::Relaxed) <= MAX_BYTES {
+        while !full() {
             let i = next.fetch_add(1, Ordering::Relaxed);
             let Some(wanted) = wanted.get(i) else { return };
-            let bytes = files(&wanted.sample, MAX_FILE);
+            let mut alone = None;
+            let bytes = files(&wanted.sample, LARGE_FILE).or_else(|| {
+                alone = Some(large.lock().unwrap_or_else(PoisonError::into_inner));
+                (!full()).then(|| files(&wanted.sample, MAX_FILE))?
+            });
             let sound = bytes.and_then(|b| parse_recording("", &b, MAX_SECONDS).ok());
             let recording = sound.map(|s| prepare(&s, wanted));
             let bytes = recording.as_ref().map_or(0, Recording::size);
             size.fetch_add(bytes, Ordering::Relaxed);
+            drop(alone);
             let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
             done.push((i, recording));
         }
@@ -256,7 +266,7 @@ fn read_all(wanted: &[Wanted], files: Files) -> Result<Vec<Option<Recording>>, I
             scope.spawn(work);
         }
     });
-    if size.load(Ordering::Relaxed) > MAX_BYTES {
+    if full() {
         return Err(InstrumentError::TooLarge);
     }
     let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
