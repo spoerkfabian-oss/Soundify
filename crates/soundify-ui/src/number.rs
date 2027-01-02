@@ -4,7 +4,7 @@ use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Response, Sense, Stroke, S
 use soundify_model::ParamId;
 
 use crate::knob::respond;
-use crate::midi_menu::knob_menu;
+use crate::knob_menu::{knob_menu, menu_hint};
 use crate::sources::{light_up, source_color, take_dropped, Sound};
 use crate::theme;
 
@@ -76,8 +76,9 @@ pub fn number(ui: &mut Ui, sound: &Sound, id: ParamId, width: f32, accent: Color
     take_dropped(ui, &response, sound, id);
     knob_menu(ui, &response, sound, id);
     response.on_hover_text(format!(
-        "{}: {}\nDrag up/down, Shift = fine, double-click = default",
+        "{}: {}\nDrag up/down, Shift = fine, double-click = default\n{}",
         spec.name,
-        spec.text(shown)
+        spec.text(shown),
+        menu_hint(sound, id)
     ))
 }

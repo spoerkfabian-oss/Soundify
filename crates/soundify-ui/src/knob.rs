@@ -7,7 +7,7 @@ use egui::{pos2, vec2, Align2, Color32, LayerId, Order, Pos2, Rect, Response, Se
 use egui::{Stroke, StrokeKind, Ui, Vec2};
 use soundify_model::{ParamAccess, ParamId, ParamSpec};
 
-use crate::midi_menu::knob_menu;
+use crate::knob_menu::{knob_menu, menu_hint};
 use crate::sources::{light_up, paint_movement, take_dropped, Sound};
 use crate::theme;
 
@@ -67,14 +67,9 @@ pub fn knob(ui: &mut Ui, sound: &Sound, id: ParamId, accent: Color32) -> Respons
         if active { accent } else { theme::TEXT },
     );
     response.on_hover_text(format!(
-        "{}\nDrag up/down, Shift = fine, double-click = default{}",
+        "{}\nDrag up/down, Shift = fine, double-click = default\n{}",
         spec.name,
-        match (id.part().is_some(), sound.shared.midi_knobs().is_offered()) {
-            (true, true) => "\nRight-click = modulation and MIDI control",
-            (true, false) => "\nRight-click = modulation",
-            (false, true) => "\nRight-click = MIDI control",
-            (false, false) => "",
-        }
+        menu_hint(sound, id)
     ))
 }
 

@@ -129,6 +129,7 @@
 | 2027-01-02 | SFZ files may use recordings in their folder and one step outside (`../a.wav`, `../Samples/a.wav`), nothing further away | owner's answer; many libraries use `../Samples`. Links that the user made in these folders are followed |
 | 2027-01-02 | Favourites are changed under a file lock; files are read through `read_within`; at most two threads load instruments for an oscillator | audit: app and plugin may be open together, files may be anything |
 | 2027-01-02 | Not changed after the audit: `outbox.rs` may replace a file that another program creates under the same name while a sound is being written | only Soundify uses these names, and it reserves them; a rename that never replaces is not available everywhere |
+| 2027-01-02 | The right mouse button offers a field for the exact value at every knob; a comma counts as a point | double-click is the default already; the owner's language writes commas |
 | 2027-01-02 | Controls of MIDI keyboards turn knobs (**Learn MIDI control**); saved in the settings of the app, not in sounds | the same keyboard fits every sound; a DAW connects knobs itself, so the plugin does not offer it. A knob jumps to the control's position (the engine smooths it). The MIDI thread writes the value, never the audio thread |
 
 ## Open issues
