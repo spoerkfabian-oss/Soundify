@@ -32,7 +32,7 @@ pub enum InstrumentError {
     /// The file is gone or cannot be opened.
     #[error("cannot open {0}")]
     NoFile(String),
-    /// See [`is_network`].
+    /// See [`has_drive`].
     #[error("instruments in a network need a drive letter (Windows: Map network drive)")]
     Network,
     /// Text without anything to play.
@@ -58,6 +58,10 @@ pub fn load_instrument(source: &InstrumentSource) -> Result<LoadedInstrument, St
     let loaded = match source {
         InstrumentSource::BuiltIn(id) => load_built_in(id),
         InstrumentSource::Catalog(id) => load_from_catalog(id),
+        // Before anything touches the path.
+        InstrumentSource::File(path) if cfg!(windows) && !has_drive(path) => {
+            Err(InstrumentError::Network)
+        }
         InstrumentSource::File(path) => load_sfz(Path::new(path)),
     };
     loaded.map_err(|e| e.to_string())
@@ -65,10 +69,6 @@ pub fn load_instrument(source: &InstrumentSource) -> Result<LoadedInstrument, St
 
 /// Loads an SFZ file. Slow. One that is still in use somewhere is not loaded again.
 fn load_sfz(path: &Path) -> Result<LoadedInstrument, InstrumentError> {
-    // Before anything touches the path.
-    if cfg!(windows) && is_network(&path.to_string_lossy()) {
-        return Err(InstrumentError::Network);
-    }
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     let place = path.canonicalize().unwrap_or_else(|_| path.to_owned());
     // One that was changed is read again.
@@ -141,10 +141,11 @@ fn shared(
     Ok(loaded)
 }
 
-/// Whether a path of Windows leads to another computer (`\\server\folder`) or a device. A sound
-/// from a stranger can name one, and Windows would log in there by itself.
-fn is_network(path: &str) -> bool {
-    path.starts_with(['/', '\\']) && path[1..].starts_with(['/', '\\'])
+/// Whether a path of Windows begins with the letter of a drive. All others can lead to another
+/// computer (`\\server\folder`, `\??\UNC\server`) or a device: a sound from a stranger can name
+/// one, and Windows would log in there by itself.
+fn has_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic())
 }
 
 fn read_file(path: &Path, most: u64) -> Option<Vec<u8>> {
@@ -304,31 +305,28 @@ fn prepare(sound: &WavRecording, wanted: &Wanted) -> Recording {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wav::write;
 
     #[test]
     fn paths_to_other_computers_are_recognised() {
         for other in [
             r"\\evil\a.sfz",
             "//evil/a.sfz",
-            r"/\evil\a",
             r"\\?\UNC\evil\a",
+            r"\??\UNC\evil\a",
             r"\\.\COM1",
-        ] {
-            assert!(is_network(other), "{other}");
-        }
-        for own in [
-            r"C:\a.sfz",
-            r"Z:\Music\a.sfz",
-            "/home/me/a.sfz",
             r"\a",
+            "a.sfz",
+            "C:",
+            "ä:\\a",
             "",
-            "/",
-            "ä",
         ] {
-            assert!(!is_network(own), "{own}");
+            assert!(!has_drive(other), "{other}");
+        }
+        for own in [r"C:\a.sfz", r"Z:\Music\a.sfz", "d:/a.sfz"] {
+            assert!(has_drive(own), "{own}");
         }
     }
-    use crate::wav::write;
 
     #[test]
     fn an_instrument_is_loaded_with_its_recordings_and_shared() {

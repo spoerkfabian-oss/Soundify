@@ -16,7 +16,7 @@ pub(crate) fn read_json(text: &str) -> Result<Value, LoadError> {
     serde_json::from_str(text).map_err(|_| LoadError::Damaged)
 }
 
-/// Commas outside of quoted texts.
+/// Commas, lists and groups outside of quoted texts.
 fn entries(text: &str) -> usize {
     let (mut count, mut quoted, mut escaped) = (0, false, false);
     for byte in text.bytes() {
@@ -24,7 +24,7 @@ fn entries(text: &str) -> usize {
             _ if escaped => escaped = false,
             b'\\' => escaped = quoted,
             b'"' => quoted = !quoted,
-            b',' if !quoted => count += 1,
+            b',' | b'[' | b'{' if !quoted => count += 1,
             _ => {}
         }
     }
@@ -37,10 +37,12 @@ mod tests {
 
     #[test]
     fn texts_with_countless_entries_are_refused() {
-        assert_eq!(entries(r#"{"a,\\\",,": [1, 2, "x,\\", 3], "b": 1}"#), 4);
+        assert_eq!(entries(r#"{"a,\\\",,": [1, 2, "x,\\", 3], "b": 1}"#), 6);
         let list = |count: usize| format!("[{}0]", "0,".repeat(count));
-        assert!(read_json(&list(MAX_ENTRIES)).is_ok());
-        assert_eq!(read_json(&list(MAX_ENTRIES + 1)), Err(LoadError::Damaged));
+        assert!(read_json(&list(MAX_ENTRIES - 1)).is_ok());
+        assert_eq!(read_json(&list(MAX_ENTRIES)), Err(LoadError::Damaged));
+        let nested = format!("[{}0]", "[[[[0]]]],".repeat(MAX_ENTRIES / 4));
+        assert_eq!(read_json(&nested), Err(LoadError::Damaged));
         // A recording may hold as many letters as it likes.
         let long = format!("[\"{}\"]", ",".repeat(2 * MAX_ENTRIES));
         assert!(read_json(&long).is_ok());
