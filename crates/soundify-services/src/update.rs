@@ -236,6 +236,10 @@ fn parse(json: &str, name: &str) -> Option<Release> {
 /// Removes the installers of earlier updates. Younger ones stay: another Soundify, or a
 /// download that was just cancelled, may still be writing.
 fn remove_old(folder: &Path, age: Duration) {
+    // Nothing is removed through a link to another folder.
+    if !std::fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let changed = entry.metadata().and_then(|m| m.modified()).ok();
         let old = changed.and_then(|c| c.elapsed().ok());

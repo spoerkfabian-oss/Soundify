@@ -242,8 +242,11 @@ impl InstrumentStore {
         let Some(slot) = state.slots.get(which) else {
             return;
         };
-        // One that is busy takes the newest choice when it is done.
-        if slot.threads >= MOST_THREADS {
+        // One that is busy takes the newest choice when it is done. Built-in ones are quick and
+        // do not wait: the others may hang on a network that does not answer.
+        let built_in = slot.choice.as_ref().map(|c| &c.source);
+        let built_in = matches!(built_in, Some(InstrumentSource::BuiltIn(_)));
+        if slot.threads >= MOST_THREADS && !built_in {
             return;
         }
         let Some(mut job) = state.take_job(which) else {
@@ -455,6 +458,29 @@ mod tests {
     }
 
     #[test]
+    fn a_built_in_one_does_not_wait_for_files_that_hang() {
+        static GATE: Mutex<()> = Mutex::new(());
+        fn hanging(source: &InstrumentSource) -> Result<LoadedInstrument, String> {
+            if let InstrumentSource::File(_) = source {
+                drop(GATE.lock());
+            }
+            loader(source)
+        }
+        let gate = GATE.lock().unwrap();
+        let store = InstrumentStore::default();
+        store.set_loader(hanging);
+        for _ in 0..3 {
+            let source = InstrumentSource::File("far away".into());
+            let name = "a".into();
+            store.set(0, Some(InstrumentChoice { name, source }));
+        }
+        store.set(0, choice("b"));
+        store.wait();
+        assert!(matches!(store.status(0), InstrumentStatus::Ready(l) if l.name == "b"));
+        drop(gate);
+    }
+
+    #[test]
     fn clicking_through_a_list_does_not_load_everything() {
         static NOW: AtomicUsize = AtomicUsize::new(0);
         static MOST: AtomicUsize = AtomicUsize::new(0);
@@ -465,12 +491,16 @@ mod tests {
             MOST.fetch_max(now, Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(50));
             NOW.fetch_sub(1, Ordering::SeqCst);
-            loader(source)
+            match source {
+                InstrumentSource::File(name) => loader(&InstrumentSource::BuiltIn(name.clone())),
+                other => loader(other),
+            }
         }
         let store = InstrumentStore::default();
         store.set_loader(counted);
         for i in 0..50 {
-            store.set(0, choice(&i.to_string()));
+            let (name, source) = (String::new(), InstrumentSource::File(i.to_string()));
+            store.set(0, Some(InstrumentChoice { name, source }));
         }
         store.wait();
         assert!(matches!(store.status(0), InstrumentStatus::Ready(l) if l.name == "49"));
