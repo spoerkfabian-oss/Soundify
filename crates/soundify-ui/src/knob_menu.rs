@@ -18,7 +18,7 @@ pub fn knob_menu(ui: &Ui, response: &Response, sound: &Sound, id: ParamId) {
     response.context_menu(|ui| {
         ui.set_min_width(WIDTH);
         ui.label(RichText::new(&id.spec().name).strong());
-        value_field(ui, sound, id);
+        value_field(ui, sound, id, response.secondary_clicked());
         if id.part().is_some() {
             assignment_menu(ui, sound, id);
         }
@@ -52,24 +52,29 @@ pub fn menu_hint(sound: &Sound, id: ParamId) -> &'static str {
     }
 }
 
-/// The position for a typed value. Germans type a comma.
-fn typed_position(id: ParamId, text: &str) -> Option<f32> {
+/// The position for a typed value. Germans type a comma, and a time without a unit has the one
+/// that the knob shows at `now`.
+fn typed_position(id: ParamId, now: f32, text: &str) -> Option<f32> {
     let spec = id.spec();
-    let position = spec.parse(&text.replace(',', "."))?;
+    let mut text = text.trim().replace(',', ".");
+    if spec.exact_text(now).ends_with(" ms") && text.parse::<f32>().is_ok() {
+        text.push_str(" ms");
+    }
+    let position = spec.parse(&text)?;
     Some(spec.nearest(position.clamp(0.0, 1.0)))
 }
 
-/// Takes a typed value with Enter.
-fn value_field(ui: &mut Ui, sound: &Sound, id: ParamId) {
+/// Takes a typed value with Enter. `clicked`: the menu was just asked for, maybe again.
+fn value_field(ui: &mut Ui, sound: &Sound, id: ParamId, clicked: bool) {
     // The text, and the picture in which it was shown last: a menu that opens starts anew.
     let place = egui::Id::new(("typed value", id));
     let picture = ui.ctx().cumulative_pass_nr();
     let kept = ui.data(|d| d.get_temp::<(String, u64)>(place));
-    let kept = kept.filter(|(_, last)| last + 1 >= picture);
+    let kept = kept.filter(|(_, last)| !clicked && last + 1 >= picture);
     let opened = kept.is_none();
-    let now = || id.spec().exact_text(sound.params.get(id));
-    let mut text = kept.map_or_else(now, |(text, _)| text);
-    let position = typed_position(id, &text);
+    let now = sound.params.get(id);
+    let mut text = kept.map_or_else(|| id.spec().exact_text(now), |(text, _)| text);
+    let position = typed_position(id, now, &text);
     let color = position.map_or(theme::WARNING, |_| theme::TEXT);
     let edit = egui::TextEdit::singleline(&mut text)
         .char_limit(40)
@@ -84,7 +89,7 @@ fn value_field(ui: &mut Ui, sound: &Sound, id: ParamId) {
         output.state.store(ui.ctx(), response.id);
     }
     if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        match typed_position(id, &text) {
+        match typed_position(id, now, &text) {
             Some(position) => {
                 sound.params.change(id, position);
                 ui.close_menu();
@@ -129,22 +134,34 @@ mod tests {
     #[test]
     fn typed_values_are_understood_and_stay_in_range() {
         let master = ParamId::MASTER;
-        let value = |text: &str| typed_position(master, text).map(|p| master.spec().text(p));
+        let value = |text: &str| typed_position(master, 0.5, text).map(|p| master.spec().text(p));
         assert_eq!(value("-6,5 dB").as_deref(), Some("-6.5 dB"));
         assert_eq!(value("-6.5"), value("-6,5 dB"));
         assert_eq!(value("much"), None);
         assert_eq!(value(""), None);
         for id in ParamId::all() {
             for text in ["-1e9", "99999999", "1", "0,5", "nan", "inf"] {
-                let position = typed_position(id, text);
+                let position = typed_position(id, 0.5, text);
                 assert!(position.is_none_or(|p| (0.0..=1.0).contains(&p)));
             }
             // What the field shows at first can be typed.
             let spec = id.spec();
-            let position = typed_position(id, &spec.exact_text(spec.default));
+            let position = typed_position(id, spec.default, &spec.exact_text(spec.default));
             let position = position.unwrap_or_else(|| panic!("{}", spec.key));
             assert!((position - spec.default).abs() < 0.01, "{}", spec.key);
         }
+    }
+
+    #[test]
+    fn a_time_without_a_unit_has_the_one_on_the_screen() {
+        let attack = ParamId::envelope(0)[0];
+        let (short, long) = [5.0, 2000.0]
+            .map(|ms| attack.spec().parse(&format!("{ms} ms")).unwrap())
+            .into();
+        let typed = |now, text| typed_position(attack, now, text);
+        assert_eq!(typed(short, "200"), attack.spec().parse("200 ms"));
+        assert_eq!(typed(short, "0,2 s"), typed(short, "200"));
+        assert_eq!(typed(long, "1.5"), attack.spec().parse("1500 ms"));
     }
 
     #[test]
@@ -163,7 +180,7 @@ mod tests {
             };
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default()
-                    .show(ctx, |ui| value_field(ui, &sound, ParamId::MASTER));
+                    .show(ctx, |ui| value_field(ui, &sound, ParamId::MASTER, false));
             });
         };
         let enter = || egui::Event::Key {
@@ -192,7 +209,7 @@ mod tests {
         let master = ParamId::MASTER.spec();
         assert_eq!(
             master.text(params.get(ParamId::MASTER)),
-            master.text(typed_position(ParamId::MASTER, "-12").unwrap())
+            master.text(typed_position(ParamId::MASTER, before, "-12").unwrap())
         );
     }
 

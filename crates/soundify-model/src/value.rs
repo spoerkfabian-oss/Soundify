@@ -185,8 +185,11 @@ impl Format {
             Format::Percent => number.ok()? / 100.0,
             Format::Pan => match unit {
                 "c" => 0.0,
-                "l" => -number.ok()? / 100.0,
-                _ => number.ok()? / 100.0,
+                "" | "%" => number.ok()? / 100.0,
+                // Also "50 left" and "50 links".
+                _ if unit.starts_with('l') => -number.ok()?.abs() / 100.0,
+                _ if unit.starts_with('r') => number.ok()?.abs() / 100.0,
+                _ => return None,
             },
             Format::Decibels if text.starts_with("-inf") => 0.0,
             Format::Decibels => 10.0_f32.powf(number.ok()? / 20.0),
@@ -217,6 +220,18 @@ impl Format {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sides_are_understood_however_they_are_written() {
+        let pan = |text: &str| Format::Pan.parse(text);
+        for left in ["50 L", "-50 L", "50 left", "50 links", "-50"] {
+            assert_eq!(pan(left), Some(-0.5), "{left}");
+        }
+        for right in ["50 R", "50 rechts", "50", "+50"] {
+            assert_eq!(pan(right), Some(0.5), "{right}");
+        }
+        assert_eq!((pan("C"), pan("50 x")), (Some(0.0), None));
+    }
 
     const CHOICE: Format = Format::Choice(&["Saw", "Saw to Square"]);
 
