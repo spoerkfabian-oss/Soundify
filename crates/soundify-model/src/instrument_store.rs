@@ -86,6 +86,10 @@ pub struct LoadedInstrument {
 /// Loads an instrument, or says why it cannot. Slow.
 pub type InstrumentLoader = fn(&InstrumentSource) -> Result<LoadedInstrument, String>;
 
+/// Threads for one oscillator. The second one lets a new choice overtake a slow one; who
+/// clicks through a list must not start dozens.
+const MOST_THREADS: usize = 2;
+
 /// How far the instrument of an oscillator is.
 #[derive(Debug, Clone, Default)]
 pub enum InstrumentStatus {
@@ -108,6 +112,10 @@ struct Slot {
     unreadable: Option<String>,
     /// Counts the choices: a slow thread must not replace a newer one.
     turn: u64,
+    /// The newest choice that a thread has taken.
+    taken: Option<u64>,
+    /// Threads that are loading.
+    threads: usize,
 }
 
 #[derive(Default)]
@@ -121,7 +129,31 @@ struct State {
     revision: u64,
 }
 
+/// An instrument that a thread shall load.
+struct Job {
+    loader: InstrumentLoader,
+    source: InstrumentSource,
+    turn: u64,
+}
+
 impl State {
+    /// The choice of an oscillator, if it waits to be loaded and no thread has it.
+    fn take_job(&mut self, which: usize) -> Option<Job> {
+        let loader = self.loader?;
+        let slot = self.slots.get_mut(which)?;
+        let waits = matches!(slot.status, InstrumentStatus::Loading);
+        if !waits || slot.taken == Some(slot.turn) {
+            return None;
+        }
+        let source = slot.choice.as_ref()?.source.clone();
+        slot.taken = Some(slot.turn);
+        Some(Job {
+            loader,
+            source,
+            turn: slot.turn,
+        })
+    }
+
     fn hand_over(&mut self, which: usize, playable: Option<Arc<Multisample>>) {
         // Every one only once, or they would keep each other.
         let new = playable
@@ -206,37 +238,54 @@ impl InstrumentStore {
     }
 
     fn start(&self, which: usize) {
-        let state = lock(&self.0 .0);
+        let mut state = lock(&self.0 .0);
         let Some(slot) = state.slots.get(which) else {
             return;
         };
-        let (InstrumentStatus::Loading, Some(choice), Some(loader)) =
-            (&slot.status, &slot.choice, state.loader)
-        else {
+        // One that is busy takes the newest choice when it is done. Built-in ones are quick and
+        // do not wait: the others may hang on a network that does not answer.
+        let built_in = slot.choice.as_ref().map(|c| &c.source);
+        let built_in = matches!(built_in, Some(InstrumentSource::BuiltIn(_)));
+        if slot.threads >= MOST_THREADS && !built_in {
+            return;
+        }
+        let Some(mut job) = state.take_job(which) else {
             return;
         };
-        let (source, turn) = (choice.source.clone(), slot.turn);
+        state.slots[which].threads += 1;
         drop(state);
         let shared = self.0.clone();
         std::thread::spawn(move || {
             soundify_profiling::register_thread("Instrument");
             soundify_profiling::zone!("Load instrument");
-            // Files come from anywhere. Whatever happens, the interface must not wait for ever.
-            let loaded = catch_unwind(AssertUnwindSafe(|| loader(&source)));
-            let loaded = loaded.unwrap_or_else(|_| Err("the instrument is damaged".into()));
-            let mut state = lock(&shared.0);
-            let slot = &mut state.slots[which];
-            if slot.turn != turn {
-                return;
+            loop {
+                let Job {
+                    loader,
+                    source,
+                    turn,
+                } = job;
+                // Files come from anywhere. Whatever happens, the interface must not wait for
+                // ever.
+                let loaded = catch_unwind(AssertUnwindSafe(|| loader(&source)));
+                let loaded = loaded.unwrap_or_else(|_| Err("the instrument is damaged".into()));
+                let mut state = lock(&shared.0);
+                let slot = &mut state.slots[which];
+                if slot.turn == turn {
+                    let playable = loaded.as_ref().ok().map(|l| l.playable.clone());
+                    slot.status = match loaded {
+                        Ok(loaded) => InstrumentStatus::Ready(loaded),
+                        Err(problem) => InstrumentStatus::Failed(problem),
+                    };
+                    state.hand_over(which, playable);
+                }
+                let Some(next) = state.take_job(which) else {
+                    state.slots[which].threads -= 1;
+                    drop(state);
+                    shared.1.notify_all();
+                    return;
+                };
+                job = next;
             }
-            let playable = loaded.as_ref().ok().map(|l| l.playable.clone());
-            slot.status = match loaded {
-                Ok(loaded) => InstrumentStatus::Ready(loaded),
-                Err(problem) => InstrumentStatus::Failed(problem),
-            };
-            state.hand_over(which, playable);
-            drop(state);
-            shared.1.notify_all();
         });
     }
 
@@ -335,6 +384,7 @@ impl InstrumentStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn choice(id: &str) -> Option<InstrumentChoice> {
         Some(InstrumentChoice {
@@ -405,6 +455,61 @@ mod tests {
         store.set(0, None);
         assert!(audio.read()[0].is_none() && store.save(0).is_none());
         store.set(9, choice("a"));
+    }
+
+    #[test]
+    fn a_built_in_one_does_not_wait_for_files_that_hang() {
+        static GATE: Mutex<()> = Mutex::new(());
+        fn hanging(source: &InstrumentSource) -> Result<LoadedInstrument, String> {
+            if let InstrumentSource::File(_) = source {
+                drop(GATE.lock());
+            }
+            loader(source)
+        }
+        let gate = GATE.lock().unwrap();
+        let store = InstrumentStore::default();
+        store.set_loader(hanging);
+        for _ in 0..3 {
+            let source = InstrumentSource::File("far away".into());
+            let name = "a".into();
+            store.set(0, Some(InstrumentChoice { name, source }));
+        }
+        store.set(0, choice("b"));
+        store.wait();
+        assert!(matches!(store.status(0), InstrumentStatus::Ready(l) if l.name == "b"));
+        drop(gate);
+    }
+
+    #[test]
+    fn clicking_through_a_list_does_not_load_everything() {
+        static NOW: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        static ALL: AtomicUsize = AtomicUsize::new(0);
+        fn counted(source: &InstrumentSource) -> Result<LoadedInstrument, String> {
+            ALL.fetch_add(1, Ordering::SeqCst);
+            let now = NOW.fetch_add(1, Ordering::SeqCst) + 1;
+            MOST.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            NOW.fetch_sub(1, Ordering::SeqCst);
+            match source {
+                InstrumentSource::File(name) => loader(&InstrumentSource::BuiltIn(name.clone())),
+                other => loader(other),
+            }
+        }
+        let store = InstrumentStore::default();
+        store.set_loader(counted);
+        for i in 0..50 {
+            let (name, source) = (String::new(), InstrumentSource::File(i.to_string()));
+            store.set(0, Some(InstrumentChoice { name, source }));
+        }
+        store.wait();
+        assert!(matches!(store.status(0), InstrumentStatus::Ready(l) if l.name == "49"));
+        assert!(MOST.load(Ordering::SeqCst) <= MOST_THREADS);
+        assert!(ALL.load(Ordering::SeqCst) < 10);
+        // Another one afterwards is loaded as usual.
+        store.set(0, choice("z"));
+        store.wait();
+        assert!(matches!(store.status(0), InstrumentStatus::Ready(l) if l.name == "z"));
     }
 
     #[test]

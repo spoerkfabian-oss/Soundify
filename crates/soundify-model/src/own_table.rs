@@ -178,6 +178,10 @@ impl OwnTable {
             .as_str()
             .zip(value["samples"].as_str())
             .ok_or(LoadError::Damaged)?;
+        // Four letters hold three bytes, a sample has two.
+        if samples.len() > (MAX_FRAMES * FRAME_LEN * 2).div_ceil(3) * 4 {
+            return Err(LoadError::Damaged);
+        }
         let bytes = BASE64_STANDARD
             .decode(samples)
             .map_err(|_| LoadError::Damaged)?;

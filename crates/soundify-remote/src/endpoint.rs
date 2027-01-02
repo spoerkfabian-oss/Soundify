@@ -62,7 +62,10 @@ pub fn default_file() -> PathBuf {
 impl Endpoint {
     /// The app that has written `file`, if there is one.
     pub fn read(file: &Path) -> Option<Self> {
-        let value: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        let value: Value = {
+            let file = std::fs::File::open(file).ok()?;
+            serde_json::from_reader(BufReader::new(file.take(MAX_LINE))).ok()?
+        };
         Some(Self {
             port: u16::try_from(value["port"].as_u64()?).ok()?,
             token: value["token"].as_str()?.to_owned(),

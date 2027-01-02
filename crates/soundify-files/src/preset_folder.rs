@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::dialog::file_name;
 use crate::folder::settings_folder;
+use crate::limited::read_within;
 
 /// Ending of the files.
 const ENDING: &str = "soundify";
@@ -97,6 +98,16 @@ impl PresetFolder {
     /// Adds a favourite, or takes it away. Reads the file again before: app and plugin may
     /// both be open. Returns all of them.
     pub fn toggle_favourite(&self, name: &str) -> io::Result<BTreeSet<String>> {
+        // Nobody else may read and write in between, or one of the two changes is lost. Where
+        // the system cannot lock files, this is rather risked than favourites refused.
+        std::fs::create_dir_all(&self.0)?;
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.0.join("favourites.lock"));
+        // Held until the end of this function.
+        let _lock = lock.and_then(|file| file.lock().map(|()| file));
         let mut all = self.favourites()?;
         if !all.remove(name) {
             all.insert(name.to_owned());
@@ -135,10 +146,9 @@ impl PresetFolder {
 
 /// Reads a preset file.
 pub fn read_preset(path: &Path) -> io::Result<String> {
-    if std::fs::metadata(path)?.len() > MAX_FILE {
-        return Err(io::Error::other("the file is too large"));
-    }
-    std::fs::read_to_string(path)
+    let bytes = read_within(path, MAX_FILE)?;
+    let bytes = bytes.ok_or_else(|| io::Error::other("the file is too large"))?;
+    String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// Writes a file so that it is either complete or as before, whatever happens.
@@ -163,6 +173,24 @@ pub fn write_whole(path: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn favourites_of_app_and_plugin_at_the_same_time_are_all_kept() {
+        let root = std::env::temp_dir().join(format!("soundify-stars-{}", std::process::id()));
+        std::thread::scope(|scope| {
+            for program in 0..4 {
+                let root = &root;
+                scope.spawn(move || {
+                    for i in 0..10 {
+                        let folder = PresetFolder::at(root);
+                        folder.toggle_favourite(&format!("{program}-{i}")).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(PresetFolder::at(&root).favourites().unwrap().len(), 40);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn presets_are_written_listed_and_read() {

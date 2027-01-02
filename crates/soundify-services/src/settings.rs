@@ -58,10 +58,14 @@ impl Default for Settings {
     }
 }
 
+/// The real one has less than a kilobyte.
+const MAX_FILE: u64 = 1_000_000;
+
 impl Settings {
     /// Reads a file. Without one, everything has its default.
     pub fn load(file: &Path) -> Self {
-        let text = std::fs::read(file).unwrap_or_default();
+        let text = soundify_files::read_within(file, MAX_FILE);
+        let text = text.ok().flatten().unwrap_or_default();
         let value: Value = serde_json::from_slice(&text).unwrap_or_default();
         let default = Self::default();
         let switch = |name: &str, default| value[name].as_bool().unwrap_or(default);

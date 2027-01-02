@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::limited::read_within;
 use midly::{MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 
 /// Larger files are no MIDI files, or they contain hours of music.
@@ -51,10 +52,7 @@ pub struct MidiTrack {
 
 /// Reads all tracks that contain notes.
 pub fn read_midi(path: &Path) -> Result<Vec<MidiTrack>, MidiError> {
-    if std::fs::metadata(path)?.len() > MAX_BYTES {
-        return Err(MidiError::TooLarge);
-    }
-    tracks(&std::fs::read(path)?)
+    tracks(&read_within(path, MAX_BYTES)?.ok_or(MidiError::TooLarge)?)
 }
 
 fn tracks(bytes: &[u8]) -> Result<Vec<MidiTrack>, MidiError> {
